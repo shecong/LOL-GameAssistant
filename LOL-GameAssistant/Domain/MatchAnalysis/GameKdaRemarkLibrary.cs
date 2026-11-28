@@ -5,6 +5,7 @@ public static class GameKdaRemarkLibrary
 {
     private static readonly object Sync = new();
     private static readonly Dictionary<RecentPerformanceLabel, string> Last = new();
+
     private static readonly Dictionary<RecentPerformanceLabel, string[]> BuiltIn = new()
     {
         [RecentPerformanceLabel.Upper] = [

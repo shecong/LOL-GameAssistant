@@ -1,4 +1,3 @@
-using System.Reflection;
 using LOL_GameAssistant.Application.LeagueClient;
 using LOL_GameAssistant.Application.Matches;
 using LOL_GameAssistant.Application.Players;
@@ -6,6 +5,7 @@ using LOL_GameAssistant.Domain.Matches;
 using LOL_GameAssistant.Domain.Players;
 using LOL_GameAssistant.Infrastructure.GameData;
 using LOL_GameAssistant.Infrastructure.LeagueClient;
+using System.Reflection;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;
@@ -210,24 +210,33 @@ public sealed class CacheConsistencyTests
         Assert.Equal("/lol-platform-config/v1/namespaces/LoginDataPacket/platformId", args[0]);
         return Task.FromResult<string?>(System.Text.Json.JsonSerializer.Serialize(platform()));
     }));
+
     private static MatchDetail Detail(long id, int duration) => new() { GameId = id, gameDuration = duration, participants = [new() { participantId = 1 }] };
+
     private static MatchHistoryResponse Page(long id) => new() { Games = new() { Games = [new() { GameId = id }] } };
+
     private static LocalDataCache<string> Strings(string path) => new(path, TimeSpan.FromDays(1), value => value.Length > 0);
+
     private static T Service<T>(Func<MethodInfo, object?[], object?> handler) where T : class
     {
         T proxy = DispatchProxy.Create<T, ChampSelectCompanionTests.ServiceProxy>();
         ((ChampSelectCompanionTests.ServiceProxy)(object)proxy).Handler = handler;
         return proxy;
     }
+
     private sealed class Session : IDisposable
     {
         private readonly string _client = (string)typeof(PlayerHistorySession).GetField("_client", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
         private readonly string _account = (string)typeof(PlayerHistorySession).GetField("_account", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
-        public void Dispose() { PlayerHistorySession.SetClient(_client); PlayerHistorySession.SetAccount(_account); }
+
+        public void Dispose()
+        { PlayerHistorySession.SetClient(_client); PlayerHistorySession.SetAccount(_account); }
     }
+
     private sealed class Folder : IDisposable
     {
         public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "cache-consistency-" + Guid.NewGuid().ToString("N"));
+
         public void Dispose()
         {
             string full = System.IO.Path.GetFullPath(Path);

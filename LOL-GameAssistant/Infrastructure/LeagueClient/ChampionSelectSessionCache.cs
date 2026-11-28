@@ -15,9 +15,16 @@ internal sealed class ChampionSelectSessionCache
     private Task<ChampSelectSession?>? _pending;
     private long _epoch;
     private readonly Dictionary<string, (DateTimeOffset At, Task<HashSet<int>?> Request)> _championSets = new();
-    internal long Revision { get { lock (_sync) return _revision; } }
-    internal void Clear() { lock (_sync) { _revision++; _epoch++; _value = null; _pending = null; _updated = default; _championSets.Clear(); } }
-    internal long Epoch { get { lock (_sync) return _epoch; } }
+
+    internal long Revision
+    { get { lock (_sync) return _revision; } }
+
+    internal void Clear()
+    { lock (_sync) { _revision++; _epoch++; _value = null; _pending = null; _updated = default; _championSets.Clear(); } }
+
+    internal long Epoch
+    { get { lock (_sync) return _epoch; } }
+
     internal Task<HashSet<int>?> GetChampionSetAsync(string route, Func<CancellationToken, Task<HashSet<int>?>> load, CancellationToken token)
     {
         Task<HashSet<int>?> request;
@@ -28,8 +35,10 @@ internal sealed class ChampionSelectSessionCache
         }
         return request.WaitAsync(token);
     }
+
     private static async Task<HashSet<int>?> ReadSet(Func<CancellationToken, Task<HashSet<int>?>> load)
     { using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8)); return await load(deadline.Token).ConfigureAwait(false); }
+
     internal void Observe(string data, string eventType)
     {
         if (eventType.Equals("Delete", StringComparison.OrdinalIgnoreCase) || data == "null") { Clear(); return; }
@@ -40,6 +49,7 @@ internal sealed class ChampionSelectSessionCache
         }
         catch (JsonException) { }
     }
+
     internal Task<ChampSelectSession?> GetAsync(Func<CancellationToken, Task<ChampSelectSession?>> load, CancellationToken token)
     {
         token.ThrowIfCancellationRequested(); Task<ChampSelectSession?> request;
@@ -51,6 +61,7 @@ internal sealed class ChampionSelectSessionCache
         }
         return request.WaitAsync(token);
     }
+
     private async Task<ChampSelectSession?> Read(Func<CancellationToken, Task<ChampSelectSession?>> load, long revision)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
@@ -61,6 +72,7 @@ internal sealed class ChampionSelectSessionCache
             _value = loaded; _updated = DateTimeOffset.UtcNow; _fromEvent = false; return _value;
         }
     }
+
     internal void MarkAction(long actionId, int championId, bool completed)
     {
         lock (_sync)

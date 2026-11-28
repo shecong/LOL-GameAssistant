@@ -1,9 +1,9 @@
-using System.Reflection;
 using LOL_GameAssistant.BaseViewForm;
 using LOL_GameAssistant.Domain.Settings;
 using LOL_GameAssistant.Entity;
 using LOL_GameAssistant.Helper;
 using Newtonsoft.Json;
+using System.Reflection;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;
@@ -27,6 +27,7 @@ public sealed class GameKdaHotkeyTests
         settings.BattleOverlayEnabled = true;
         Assert.True(WindowHoldController.HasBattleOverlayHotkeyConflict(settings));
     }
+
     [Fact]
     public void HomePickerRequiresCoreButDoesNotRequireCyclingHotkeys()
     {
@@ -56,6 +57,7 @@ public sealed class GameKdaHotkeyTests
         settings.SkinCoreEnabled = true; settings.SkinNextHotkey = "F9";
         Assert.True(WindowHoldController.HasGameHotkeyConflict(settings)); Assert.DoesNotContain(Bindings(settings).Values, value => value == QuickShoutHotkeyAction.SkinNext);
     }
+
     [Fact]
     public void NumpadDigitsMapToTenPlayersIndependentlyOfOtherActions()
     {
@@ -118,18 +120,18 @@ public sealed class GameKdaHotkeyTests
 
     [Fact]
     public void HotkeyEditorKeepsManualAndAutomaticSettingsIndependent() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        using var editor = new QuickShoutForm(null!, (_, _, _, _, _) => Task.FromResult(default(GameShoutSendResult)),
-            (_, _, _, _, _) => Task.FromResult(default(GameShoutSendResult)),
-            () => Task.FromResult(default(GameShoutSendResult)), () => { });
-        var settings = new AssistantSettings { GameKdaHotkey = "F11", GameKdaHotkeyEnabled = true, GameKdaAnnouncementEnabled = false };
-        editor.LoadSettings(settings);
-        var saved = new AssistantSettings();
-        editor.WriteSettings(saved);
-        Assert.True(saved.GameKdaHotkeyEnabled);
-        Assert.Equal("F11", saved.GameKdaHotkey);
-        Assert.False(saved.GameKdaAnnouncementEnabled);
-    });
+            {
+                using var editor = new QuickShoutForm(null!, (_, _, _, _, _) => Task.FromResult(default(GameShoutSendResult)),
+                    (_, _, _, _, _) => Task.FromResult(default(GameShoutSendResult)),
+                    () => Task.FromResult(default(GameShoutSendResult)), () => { });
+                var settings = new AssistantSettings { GameKdaHotkey = "F11", GameKdaHotkeyEnabled = true, GameKdaAnnouncementEnabled = false };
+                editor.LoadSettings(settings);
+                var saved = new AssistantSettings();
+                editor.WriteSettings(saved);
+                Assert.True(saved.GameKdaHotkeyEnabled);
+                Assert.Equal("F11", saved.GameKdaHotkey);
+                Assert.False(saved.GameKdaAnnouncementEnabled);
+            });
 
     private static Dictionary<Keys, QuickShoutHotkeyAction> Bindings(AssistantSettings settings) =>
         (Dictionary<Keys, QuickShoutHotkeyAction>)typeof(WindowHoldController)

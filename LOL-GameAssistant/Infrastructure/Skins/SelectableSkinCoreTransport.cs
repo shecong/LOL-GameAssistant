@@ -10,7 +10,10 @@ public sealed class SelectableSkinCoreTransport(ISkinCoreTransport classic, ISki
     private readonly object _sync = new();
     private SkinCoreMode _mode = Enum.IsDefined(initialMode) ? initialMode : SkinCoreMode.Classic;
     private int _active;
-    public SkinCoreMode Mode { get { lock (_sync) return _mode; } }
+
+    public SkinCoreMode Mode
+    { get { lock (_sync) return _mode; } }
+
     public void SetMode(SkinCoreMode mode)
     {
         if (!Enum.IsDefined(mode)) throw new SkinCoreException("invalid_core_mode");
@@ -20,6 +23,7 @@ public sealed class SelectableSkinCoreTransport(ISkinCoreTransport classic, ISki
             _mode = mode;
         }
     }
+
     public async Task<SkinCoreReply> InvokeAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken)
     {
         ISkinCoreTransport target;

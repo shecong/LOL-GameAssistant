@@ -21,7 +21,10 @@ internal sealed class LocalDataCache<T> : ILocalCacheStore where T : class
     private long _nextCleanup;
     private readonly ConcurrentDictionary<(int Generation, string Key, string Context), Lazy<Task<(T? Value, bool Cached, DateTimeOffset? AcquiredAt)>>> _latest = new();
     private int _generation;
-    private sealed class RequestOrder { public long Latest; public int Active; }
+
+    private sealed class RequestOrder
+    { public long Latest; public int Active; }
+
     private readonly Dictionary<(int Generation, string Key), RequestOrder> _orders = new();
     private long _requestSequence;
     public string DirectoryPath => _directory;
@@ -196,15 +199,15 @@ internal sealed class LocalDataCache<T> : ILocalCacheStore where T : class
                     await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(saved)).ConfigureAwait(false);
                     // 内容完整写入临时文件后再替换正式缓存，减少进程中断留下半份 JSON 的风险。
                     lock (_diskSync)
-                    lock (_sync)
-                    {
-                        // 清理前开始的下载可返回给原调用者，但不能把旧数据重新写回缓存。
-                        if (CanRemember())
+                        lock (_sync)
                         {
-                            File.Move(temporary, file, overwrite: true);
-                            Remember(key, saved);
+                            // 清理前开始的下载可返回给原调用者，但不能把旧数据重新写回缓存。
+                            if (CanRemember())
+                            {
+                                File.Move(temporary, file, overwrite: true);
+                                Remember(key, saved);
+                            }
                         }
-                    }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
                 finally
@@ -233,6 +236,7 @@ internal sealed class LocalDataCache<T> : ILocalCacheStore where T : class
         lock (_sync) snapshot = _memory.Values.ToArray();
         return (snapshot.Length, snapshot.Sum(entry => (long)JsonSerializer.SerializeToUtf8Bytes(entry.Value).Length));
     }
+
     public void Clear()
     {
         lock (_diskSync)
@@ -270,13 +274,13 @@ internal sealed class LocalDataCache<T> : ILocalCacheStore where T : class
                     string name = Path.GetFileName(file);
                     if (name.Length != 69 || !name.Take(64).All(Uri.IsHexDigit)) continue;
                     lock (_diskSync)
-                    lock (_sync)
-                    {
-                        if (File.Exists(file) && (File.GetAttributes(file) & FileAttributes.ReparsePoint) == 0 &&
-                            File.GetLastWriteTimeUtc(file) < cutoff.UtcDateTime &&
-                            !_orders.Keys.Any(active => CacheFileName(active.Key) == name))
-                            File.Delete(file);
-                    }
+                        lock (_sync)
+                        {
+                            if (File.Exists(file) && (File.GetAttributes(file) & FileAttributes.ReparsePoint) == 0 &&
+                                File.GetLastWriteTimeUtc(file) < cutoff.UtcDateTime &&
+                                !_orders.Keys.Any(active => CacheFileName(active.Key) == name))
+                                File.Delete(file);
+                        }
                 }
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }

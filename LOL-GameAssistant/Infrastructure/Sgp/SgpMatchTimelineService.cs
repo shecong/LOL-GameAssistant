@@ -71,6 +71,6 @@ public sealed class SgpMatchTimelineService(SgpClient client) : IMatchTimelineSe
         }
         return new(gameId, players.ToDictionary(p => p.Key,
             p => (IReadOnlyList<JungleObservation>)p.Value.Distinct().OrderBy(v => v.Seconds).Take(80).ToArray()))
-            { Events = events.OrderBy(v => v.Seconds).Take(300).ToArray() };
+        { Events = events.OrderBy(v => v.Seconds).Take(300).ToArray() };
     }
 }

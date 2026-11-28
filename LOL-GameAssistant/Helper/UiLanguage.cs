@@ -1,9 +1,9 @@
+using System.Collections.Concurrent;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using System.Runtime.CompilerServices;
-using System.Collections.Concurrent;
-using System.Runtime.InteropServices;
-using System.Reflection;
 
 namespace LOL_GameAssistant.Helper;
 
@@ -11,29 +11,37 @@ namespace LOL_GameAssistant.Helper;
 internal static class UiLanguage
 {
     private static readonly IReadOnlyDictionary<string, string> English = LoadEnglish();
+
     private static readonly (Regex Pattern, string[] Tokens, string Translation)[] Dynamic = English
         .Where(entry => entry.Key.Contains('{') && entry.Key.Any(IsChinese))
         .OrderByDescending(entry => entry.Key.Length)
         .Select(entry => BuildPattern(entry.Key, entry.Value)).ToArray();
+
     private static readonly ConcurrentDictionary<Control, string> Originals = new();
     private static readonly ConcurrentDictionary<ComboBox, string[]> ComboOriginals = new();
+
     /// <summary>保存控件原始文本和翻译状态，支持语言往返切换。</summary>
     private sealed class TextState(string source, string applied)
     {
         public string Source = source;
         public string Applied = applied;
     }
+
     private static readonly ConditionalWeakTable<Control, Dictionary<string, TextState>> PropertyOriginals = new();
     private static readonly ConditionalWeakTable<ListViewItem, TextState[]> ListOriginals = new();
     private static readonly ConditionalWeakTable<ColumnHeader, TextState> ColumnOriginals = new();
     private static readonly ConditionalWeakTable<AntdUI.SegmentedItem, TextState> SegmentOriginals = new();
+
     private static readonly string[] LocalizedProperties =
         ["PlaceholderText", "CheckedText", "UnCheckedText", "PrefixText", "SuffixText", "AccessibleName"];
+
     private static readonly ConcurrentDictionary<Type, PropertyInfo[]> LocalizedPropertyCache = new();
+
     private static PropertyInfo[] GetLocalizedProperties(Type type) => LocalizedPropertyCache.GetOrAdd(type, key =>
         LocalizedProperties.Select(name => key.GetProperty(name))
             .Where(property => property is { CanRead: true, CanWrite: true } && property.PropertyType == typeof(string))
             .Cast<PropertyInfo>().ToArray());
+
     private static readonly Dictionary<string, string> Overrides = new(StringComparer.Ordinal)
     {
         ["启用流量监控"] = "Enable traffic monitoring",
@@ -44,16 +52,31 @@ internal static class UiLanguage
         ["流量监控已关闭，不统计流量；各模块联网权限仍然生效。"] = "Traffic monitoring is off. Network access permissions still apply.",
         ["运行诊断已开启。状态与诊断日志仅在开启期间记录。"] = "Runtime diagnostics is on. Status and diagnostic logs are recorded while enabled.",
         ["运行诊断默认关闭，不采集状态或写入诊断日志。需要排查问题时再开启。"] = "Runtime diagnostics is off by default. Enable it when troubleshooting to collect status and diagnostic logs.",
-        ["对局"] = "Live Game", ["对局记录"] = "Match History", ["战绩查询"] = "Player Search",
-        ["回到顶部"] = "Back to top", ["尝试观战"] = "Spectate", ["全部英雄"] = "All champions",
-        ["全部结果"] = "All results", ["重置"] = "Reset", ["重开"] = "Remake",
-        ["结果"] = "Result", ["英雄"] = "Champion", ["时长"] = "Duration", ["时间"] = "Date",
-        ["☆ 收藏"] = "☆ Favorite", ["导出战绩"] = "Export matches",
+        ["对局"] = "Live Game",
+        ["对局记录"] = "Match History",
+        ["战绩查询"] = "Player Search",
+        ["回到顶部"] = "Back to top",
+        ["尝试观战"] = "Spectate",
+        ["全部英雄"] = "All champions",
+        ["全部结果"] = "All results",
+        ["重置"] = "Reset",
+        ["重开"] = "Remake",
+        ["结果"] = "Result",
+        ["英雄"] = "Champion",
+        ["时长"] = "Duration",
+        ["时间"] = "Date",
+        ["☆ 收藏"] = "☆ Favorite",
+        ["导出战绩"] = "Export matches",
         ["SGP · 摘要优先 / 详情按需"] = "SGP · Details on demand",
-        ["好友"] = "Friends", ["设置"] = "Settings", ["智能建议"] = "Recommendations",
-        ["运行诊断"] = "Diagnostics", ["客户端工具"] = "Client Tools",
-        ["对局自动化"] = "Match Automation", ["客户端与数据"] = "Client & Data",
-        ["外观与窗口"] = "Appearance & Window", ["AI 与推荐"] = "AI & Recommendations",
+        ["好友"] = "Friends",
+        ["设置"] = "Settings",
+        ["智能建议"] = "Recommendations",
+        ["运行诊断"] = "Diagnostics",
+        ["客户端工具"] = "Client Tools",
+        ["对局自动化"] = "Match Automation",
+        ["客户端与数据"] = "Client & Data",
+        ["外观与窗口"] = "Appearance & Window",
+        ["AI 与推荐"] = "AI & Recommendations",
         ["预选或选择英雄时自动替换符文和装备"] = "Automatically update runes and items when hovering or picking a champion",
         ["符文装备自动配置："] = "Automatic runes and items:",
         ["自动配置默认关闭，仅后台加载推荐。点击“一键选择符文装备”可手动配置；勾选后，在预选、选择或切换英雄时自动应用对应符文和装备。优先复用助手符文页，页面已满时替换当前可编辑页。"] = "Automatic setup is off by default and only preloads recommendations. Click Runes & Items to apply a build manually. Enable automatic setup to apply runes and items when hovering, picking or changing a champion. Reuse an assistant rune page first; if pages are full, replace the current editable page.",
@@ -65,51 +88,84 @@ internal static class UiLanguage
         ["敌我召唤师技能冷却计时"] = "Ally and enemy summoner spell cooldown timers",
         ["我方英雄技能冷却计时"] = "Allied champion ability cooldown timers",
         ["敌方英雄技能冷却计时"] = "Enemy champion ability cooldown timers",
-        ["召唤师技能："] = "Summoner spells:", ["我方英雄："] = "Allied champions:",
-        ["敌方英雄："] = "Enemy champions:", ["功能状态："] = "Feature status:",
+        ["召唤师技能："] = "Summoner spells:",
+        ["我方英雄："] = "Allied champions:",
+        ["敌方英雄："] = "Enemy champions:",
+        ["功能状态："] = "Feature status:",
         ["该功能正在测试，即将上线"] = "This feature is being tested and is coming soon",
         ["该功能正在测试，即将上线。当前仅供预览，暂不支持启用。"] = "This feature is being tested and is coming soon. Preview only; it cannot be enabled yet.",
         ["选人时自动使用"] = "Auto apply during champion select",
         ["海克斯大乱斗 · 增幅侧边栏"] = "ARAM Mayhem · Augment Sidebar",
         ["海克斯增幅推荐"] = "Mayhem Augment Recommendations",
-        ["开黑"] = "Premade", ["英雄选择阶段"] = "Champion Select",
-        ["位于大厅"] = "In Lobby", ["正在匹配中"] = "Matchmaking",
-        ["游戏对局进行中"] = "In Game", ["客户端未启动"] = "Client Not Running",
-        ["界面语言："] = "Interface language:", ["中文"] = "Chinese", ["English"] = "English",
+        ["开黑"] = "Premade",
+        ["英雄选择阶段"] = "Champion Select",
+        ["位于大厅"] = "In Lobby",
+        ["正在匹配中"] = "Matchmaking",
+        ["游戏对局进行中"] = "In Game",
+        ["客户端未启动"] = "Client Not Running",
+        ["界面语言："] = "Interface language:",
+        ["中文"] = "Chinese",
+        ["English"] = "English",
         ["保存后立即切换简体中文、繁体中文或英文界面。"] = "Switch immediately between Simplified Chinese, Traditional Chinese and English.",
-        ["首页"] = "Home", ["喊话"] = "Quick Chat", ["开"] = "On", ["关"] = "Off",
-        ["浅色"] = "Light", ["深色"] = "Dark", ["跟随系统"] = "Follow System",
-        ["蓝方"] = "Blue Team", ["红方"] = "Red Team", ["单双排"] = "Solo/Duo",
-        ["灵活组排"] = "Flex Queue", ["负场 -"] = "Losses -", ["胜场 -"] = "Wins -",
-        ["近期战绩"] = "Recent Matches", ["排位信息"] = "Ranked Stats",
-        ["玩家信息"] = "Player Profile", ["数据状态与当前局势"] = "Data & Current Game",
-        ["返回当前玩家"] = "My Profile", ["我的战绩"] = "My Matches", ["查询玩家"] = "Search Player",
-        ["单双排 未排位"] = "Solo/Duo · Unranked", ["灵活组排 未排位"] = "Flex · Unranked",
-        ["窗口行为"] = "Window Behavior", ["置顶说明："] = "Pinning note:",
-        ["英雄选择"] = "Champion Select", ["匹配与对局"] = "Matchmaking & Games",
-        ["我的符文方案"] = "My Rune Presets", ["AI 时间线建议"] = "AI Timeline Advice",
-        ["自动匹配："] = "Auto queue:", ["自动接受："] = "Auto accept:",
-        ["对局自动刷新："] = "Auto refresh match:", ["自动禁英雄："] = "Auto ban champions:",
-        ["自动选英雄："] = "Auto pick champion:", ["禁用英雄列表："] = "Ban priority:",
+        ["首页"] = "Home",
+        ["喊话"] = "Quick Chat",
+        ["开"] = "On",
+        ["关"] = "Off",
+        ["浅色"] = "Light",
+        ["深色"] = "Dark",
+        ["跟随系统"] = "Follow System",
+        ["蓝方"] = "Blue Team",
+        ["红方"] = "Red Team",
+        ["单双排"] = "Solo/Duo",
+        ["灵活组排"] = "Flex Queue",
+        ["负场 -"] = "Losses -",
+        ["胜场 -"] = "Wins -",
+        ["近期战绩"] = "Recent Matches",
+        ["排位信息"] = "Ranked Stats",
+        ["玩家信息"] = "Player Profile",
+        ["数据状态与当前局势"] = "Data & Current Game",
+        ["返回当前玩家"] = "My Profile",
+        ["我的战绩"] = "My Matches",
+        ["查询玩家"] = "Search Player",
+        ["单双排 未排位"] = "Solo/Duo · Unranked",
+        ["灵活组排 未排位"] = "Flex · Unranked",
+        ["窗口行为"] = "Window Behavior",
+        ["置顶说明："] = "Pinning note:",
+        ["英雄选择"] = "Champion Select",
+        ["匹配与对局"] = "Matchmaking & Games",
+        ["我的符文方案"] = "My Rune Presets",
+        ["AI 时间线建议"] = "AI Timeline Advice",
+        ["自动匹配："] = "Auto queue:",
+        ["自动接受："] = "Auto accept:",
+        ["对局自动刷新："] = "Auto refresh match:",
+        ["自动禁英雄："] = "Auto ban champions:",
+        ["自动选英雄："] = "Auto pick champion:",
+        ["禁用英雄列表："] = "Ban priority:",
         ["选用英雄列表："] = "Pick priority:"
     };
+
     private static readonly IReadOnlyDictionary<string, string> Reverse = English
         .Concat(Overrides)
         .Where(entry => !string.IsNullOrWhiteSpace(entry.Value))
         .GroupBy(entry => entry.Value, StringComparer.Ordinal)
         .ToDictionary(group => group.Key, group => group.First().Key, StringComparer.Ordinal);
+
     private static string _mode = "zh-CN";
     [ThreadStatic] private static bool _updating;
     private static bool _started;
+
     // Invalidated/Disposed can arrive from different UI threads. Keep the owning
     // thread with each entry so an idle loop never updates another thread's control.
     private static readonly ConcurrentDictionary<Control, int> Dirty = new();
+
     public static event EventHandler? Changed;
 
     /// <summary>判断当前界面语言是否为英文。</summary>
     public static bool IsEnglish => _mode == "en-US";
+
     public static bool IsTraditionalChinese => _mode == "zh-TW";
     public static string Mode => _mode;
+
     /// <summary>刷新当前对象展示的状态或数据。</summary>
     public static void Refresh() => ApplyOpenForms(true);
 
@@ -382,6 +438,7 @@ internal static class UiLanguage
 
     /// <summary>检查文本中是否包含中文字符。</summary>
     private static bool IsChinese(char c) => c is >= '\u3400' and <= '\u9fff';
+
     /// <summary>从当前文本和已保存状态中恢复原始文案。</summary>
     private static string RecoverOriginal(string? text)
     {

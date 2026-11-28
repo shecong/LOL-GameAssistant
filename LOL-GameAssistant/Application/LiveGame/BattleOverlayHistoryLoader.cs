@@ -9,12 +9,15 @@ internal sealed class BattleOverlayHistoryLoader(IMatchHistoryService history)
 {
     private readonly PlayerHistoryRepository _repository = PlayerHistoryRepository.For(history);
     private int _generation;
+
     internal (int Entries, long Bytes) MeasureCache() => _repository.Measure();
+
     internal void ClearCache()
     {
         Interlocked.Increment(ref _generation);
         _repository.Clear();
     }
+
     internal async Task<(IReadOnlyList<MatchHistoryGame> Games, bool Loaded, bool Complete, int WindowGames,
         DateTimeOffset AcquiredAt, bool FromCache)> LoadAsync(GameTeamMember member, ActiveGameSnapshot session, CancellationToken token)
     {

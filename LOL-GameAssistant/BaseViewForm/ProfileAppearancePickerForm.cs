@@ -1,8 +1,8 @@
-using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
-using PictureBox = AntdUI.Avatar;
 using LOL_GameAssistant.Application.ClientFeatures;
 using LOL_GameAssistant.Application.Profiles;
 using LOL_GameAssistant.Helper;
+using PictureBox = AntdUI.Avatar;
+using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
 
 namespace LOL_GameAssistant.BaseViewForm;
 

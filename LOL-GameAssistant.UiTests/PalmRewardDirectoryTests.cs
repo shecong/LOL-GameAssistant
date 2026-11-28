@@ -7,15 +7,26 @@ namespace LOL_GameAssistant.UiTests;
 public sealed class PalmRewardDirectoryTests
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 5, 12, 0, 0, TimeSpan.FromHours(8));
+
     private static JObject Activity(int id, string game = "lol", string end = "2026-11-30 23:59:00", string url = "https://lol.qq.com/act/example/") => new()
     {
-        ["taskId"] = id, ["title"] = "活动 " + id, ["gameid"] = game, ["intent"] = url,
-        ["activityStartTime"] = "2026-11-01 00:00:00", ["activityEndTime"] = end
+        ["taskId"] = id,
+        ["title"] = "活动 " + id,
+        ["gameid"] = game,
+        ["intent"] = url,
+        ["activityStartTime"] = "2026-11-01 00:00:00",
+        ["activityEndTime"] = end
     };
+
     private static JObject Directory(params JObject[] rows) => new()
     {
-        ["code"] = 0, ["data"] = new JObject { ["result"] = 0, ["next"] = "0",
-            ["feedsInfo"] = new JArray(new JObject { ["feedNews"] = new JObject { ["body"] = new JArray(rows) } }) }
+        ["code"] = 0,
+        ["data"] = new JObject
+        {
+            ["result"] = 0,
+            ["next"] = "0",
+            ["feedsInfo"] = new JArray(new JObject { ["feedNews"] = new JObject { ["body"] = new JArray(rows) } })
+        }
     };
 
     [Fact]

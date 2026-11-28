@@ -51,6 +51,7 @@ internal sealed class TaskbarWindowRegistration : NativeWindow, IDisposable
 
     /// <summary>窗口可见性变化后同步任务栏登记状态。</summary>
     private void VisibilityChanged(object? sender, EventArgs e) => Synchronize();
+
     /// <summary>窗体释放后结束对应的资源管理流程。</summary>
     private void FormDisposed(object? sender, EventArgs e) => Dispose();
 
@@ -163,12 +164,16 @@ internal sealed class TaskbarWindowRegistration : NativeWindow, IDisposable
     {
         /// <summary>初始化 Windows 任务栏 COM 接口。</summary>
         void HrInit();
+
         /// <summary>向 Windows 任务栏登记窗口按钮。</summary>
         void AddTab(nint hwnd);
+
         /// <summary>从 Windows 任务栏移除窗口按钮。</summary>
         void DeleteTab(nint hwnd);
+
         /// <summary>通知 Shell 激活指定的任务栏窗口。</summary>
         void ActivateTab(nint hwnd);
+
         /// <summary>设置 Shell 当前活动窗口的备用标识。</summary>
         void SetActiveAlt(nint hwnd);
     }

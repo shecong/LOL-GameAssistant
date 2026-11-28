@@ -49,12 +49,21 @@ internal static class CompletePlayerHistoryReader
                     throw new IOException("SGP 原始分页长度异常，已停止统计。");
                 if (consumed == 0 && hasMore || !hasMore && !data.IsTotalKnown)
                     throw new IOException("接口未确认历史末页，不能将当前记录视为全部历史。");
-                var result = new MatchHistoryResponse { Games = new()
+                var result = new MatchHistoryResponse
                 {
-                    Games = games.ToList(), GameIndexBegin = 0, GameIndexEnd = offset - 1,
-                    GameCount = offset, MissingSummaryCount = missing, HasMore = hasMore,
-                    IsTotalKnown = !hasMore, IsTruncated = hasMore || missing > 0, Source = data.Source
-                }};
+                    Games = new()
+                    {
+                        Games = games.ToList(),
+                        GameIndexBegin = 0,
+                        GameIndexEnd = offset - 1,
+                        GameCount = offset,
+                        MissingSummaryCount = missing,
+                        HasMore = hasMore,
+                        IsTotalKnown = !hasMore,
+                        IsTruncated = hasMore || missing > 0,
+                        Source = data.Source
+                    }
+                };
                 progress(result);
                 if (!hasMore) return result;
                 page = null;

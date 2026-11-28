@@ -1,4 +1,3 @@
-using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.Application.LeagueClient;
 using LOL_GameAssistant.Application.Matches;
 using LOL_GameAssistant.Application.Players;
@@ -46,7 +45,8 @@ public sealed class HomeCurrentRegionTests
             return Task.FromResult<string?>(route switch
             {
                 "/lol-summoner/v1/current-summoner" => loggedIn ? "{\"puuid\":\"current-account\"}" : "{}",
-                "/lol-chat/v1/me" => "{\"platformId\":\"HN10\"}", _ => null
+                "/lol-chat/v1/me" => "{\"platformId\":\"HN10\"}",
+                _ => null
             });
         });
         var service = new LcuCurrentRegionService(lcu);
@@ -57,26 +57,26 @@ public sealed class HomeCurrentRegionTests
 
     [Fact]
     public void SlowRegionDoesNotBlockHistoryAndOldRegionCannotReplaceNewOne() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        var first = new TaskCompletionSource<string>(); int requests = 0;
-        var region = Service<ICurrentRegionService>((_, _) => ++requests == 1 ? first.Task : Task.FromResult("黑色玫瑰"));
-        using var home = new HomeForm(Service<InfoMsgForm.IInfoMsgForm>((_, _) => null),
-            Service<IPlayerProfileService>((_, _) => Task.FromResult<PlayerProfile?>(Player("当前玩家"))),
-            Service<IProfileIconService>((_, _) => Task.FromResult<byte[]?>(null)),
-            Service<ILeagueClientConnection>((_, _) => true),
-            Service<IMatchHistoryService>((_, _) => Task.FromResult<MatchHistoryResponse?>(new() { Games = new() })),
-            Service<IRankedStatsService>((_, _) => Task.FromResult<RankedOverview?>(null)),
-            _ => Task.CompletedTask, regionService: region);
-        Pump(home.LoadPlayerAsync(null)); Assert.False(first.Task.IsCompleted);
-        Pump(home.LoadPlayerAsync("queried-player"));
-        Assert.Equal("黑色玫瑰", Field<AntdUI.Label>(home, "_regionName").Text);
-        first.SetResult("艾欧尼亚"); System.Windows.Forms.Application.DoEvents();
-        Assert.Equal("黑色玫瑰", Field<AntdUI.Label>(home, "_regionName").Text);
-        using var window = new Form { ClientSize = new(1500, 820) }; home.Dock = DockStyle.Fill; window.Controls.Add(home); window.Show();
-        System.Windows.Forms.Application.DoEvents();
-        var panel = Field<AntdUI.Panel>(home, "_regionPanel"); Assert.True(panel.Right <= panel.Parent!.ClientSize.Width);
-        string path = Path.Combine(AppContext.BaseDirectory, "home-current-region.png");
-        using var image = new Bitmap(window.Width, window.Height); window.DrawToBitmap(image, new Rectangle(Point.Empty, window.Size)); image.Save(path);
-        window.Close();
-    });
+            {
+                var first = new TaskCompletionSource<string>(); int requests = 0;
+                var region = Service<ICurrentRegionService>((_, _) => ++requests == 1 ? first.Task : Task.FromResult("黑色玫瑰"));
+                using var home = new HomeForm(Service<InfoMsgForm.IInfoMsgForm>((_, _) => null),
+                    Service<IPlayerProfileService>((_, _) => Task.FromResult<PlayerProfile?>(Player("当前玩家"))),
+                    Service<IProfileIconService>((_, _) => Task.FromResult<byte[]?>(null)),
+                    Service<ILeagueClientConnection>((_, _) => true),
+                    Service<IMatchHistoryService>((_, _) => Task.FromResult<MatchHistoryResponse?>(new() { Games = new() })),
+                    Service<IRankedStatsService>((_, _) => Task.FromResult<RankedOverview?>(null)),
+                    _ => Task.CompletedTask, regionService: region);
+                Pump(home.LoadPlayerAsync(null)); Assert.False(first.Task.IsCompleted);
+                Pump(home.LoadPlayerAsync("queried-player"));
+                Assert.Equal("黑色玫瑰", Field<AntdUI.Label>(home, "_regionName").Text);
+                first.SetResult("艾欧尼亚"); System.Windows.Forms.Application.DoEvents();
+                Assert.Equal("黑色玫瑰", Field<AntdUI.Label>(home, "_regionName").Text);
+                using var window = new Form { ClientSize = new(1500, 820) }; home.Dock = DockStyle.Fill; window.Controls.Add(home); window.Show();
+                System.Windows.Forms.Application.DoEvents();
+                var panel = Field<AntdUI.Panel>(home, "_regionPanel"); Assert.True(panel.Right <= panel.Parent!.ClientSize.Width);
+                string path = Path.Combine(AppContext.BaseDirectory, "home-current-region.png");
+                using var image = new Bitmap(window.Width, window.Height); window.DrawToBitmap(image, new Rectangle(Point.Empty, window.Size)); image.Save(path);
+                window.Close();
+            });
 }

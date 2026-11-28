@@ -8,14 +8,19 @@ public interface IClientFeatureService
 {
     Task<ClientFeatureResult> HonorEligibleAllyAsync(string strategy, CancellationToken token = default) =>
         strategy == "manual" ? Task.FromResult(ClientFeatureResult.Success("保留手动荣誉投票")) : HonorRandomEligibleAllyAsync(token);
+
     Task<ClientReplayState> GetReplayStateAsync(long gameId, CancellationToken cancellationToken = default) =>
         Task.FromResult(new ClientReplayState(gameId, ReplayAvailability.Unknown, null, "当前服务未提供回放状态"));
+
     Task<ClientFeatureResult> ClaimRewardAsync(string grantId, IReadOnlyList<string> selections, CancellationToken cancellationToken = default) =>
         Task.FromResult(ClientFeatureResult.Failure("当前服务未提供奖励选择"));
+
     Task<ClientBackupPreview> PreviewBackupAsync(string name, CancellationToken cancellationToken = default) =>
         Task.FromResult(new ClientBackupPreview(name, false, false, [], "当前服务未提供备份预览"));
+
     Task<ClientFeatureResult> RestoreBackupSelectionAsync(string name, bool gameSettings, bool inputSettings, CancellationToken cancellationToken = default) =>
         RestoreGameSettingsBackupAsync(name, cancellationToken);
+
     /// <summary>向客户端提交拒绝当前匹配确认的请求。</summary>
     Task<ClientFeatureResult> DeclineReadyCheckAsync(CancellationToken cancellationToken = default);
 
@@ -48,6 +53,7 @@ public interface IClientFeatureService
 
     Task<PoroShopSnapshot> GetPoroShopAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(new PoroShopSnapshot("", 0, 0, [], "当前服务未提供魄罗商店"));
+
     Task<PoroShopBatchResult> ExchangePoroShopItemsAsync(PoroShopSnapshot preview, IReadOnlyList<PoroShopSelection> selections,
         CancellationToken cancellationToken = default) => Task.FromResult(new PoroShopBatchResult([], "当前服务未提供魄罗商店兑换"));
 
@@ -71,6 +77,8 @@ public interface IClientFeatureService
 
     /// <summary>更新客户端聊天的在线状态。</summary>
     Task<ClientFeatureResult> UpdateChatPresenceAsync(string availability, string statusMessage, CancellationToken cancellationToken = default);
+
+    Task<ClientProfileAppearance> GetCurrentProfileAppearanceAsync(CancellationToken cancellationToken = default);
 
     /// <summary>读取当前账号客户端库存中的皮肤条目，供可视化背景选择器使用。</summary>
     Task<IReadOnlyList<ClientSkinChoice>> GetProfileBackgroundChoicesAsync(CancellationToken cancellationToken = default);
@@ -119,17 +127,25 @@ public sealed record ClientRewardSourceStatus(string Source, string Message)
 }
 public sealed record ClientRewardScan(IReadOnlyList<ClientRewardGrant> Rewards, IReadOnlyList<ClientRewardSourceStatus> Sources);
 
-public enum PoroShopCurrency { Silver, Gold }
+public enum PoroShopCurrency
+{ Silver, Gold }
+
 public sealed record PoroShopItem(string Id, string Name, string Description, long UnitPrice, PoroShopCurrency Currency,
     int Remaining, bool CanExchange, string Availability);
 public sealed record PoroShopSnapshot(string AccountKey, long Silver, long Gold, IReadOnlyList<PoroShopItem> Items, string Message);
 public sealed record PoroShopSelection(string ItemId, int Quantity);
-public enum PoroShopExchangeState { Succeeded, Rejected, Unconfirmed, Skipped }
+
+public enum PoroShopExchangeState
+{ Succeeded, Rejected, Unconfirmed, Skipped }
+
 public sealed record PoroShopItemResult(string ItemId, string Name, int Requested, int Succeeded, PoroShopExchangeState State, string Message);
 public sealed record PoroShopBatchResult(IReadOnlyList<PoroShopItemResult> Items, string Message);
 
 public sealed record ClientRewardChoice(string Id, string Name, string Description);
-public enum ReplayAvailability { Unknown, Downloadable, Downloading, Ready, Unavailable }
+
+public enum ReplayAvailability
+{ Unknown, Downloadable, Downloading, Ready, Unavailable }
+
 public sealed record ClientReplayState(long GameId, ReplayAvailability State, double? Progress, string Message);
 public sealed record ClientBackupDifference(string Category, string Key, string Current, string Saved);
 public sealed record ClientBackupPreview(string Name, bool HasGameSettings, bool HasInputSettings,
@@ -143,6 +159,8 @@ public sealed record ClientSkinChoice(long SkinId, string Name, string ChampionN
 
 /// <summary>客户端已识别皮肤的展示信息；图片仍由表现层负责解码。</summary>
 public sealed record ClientSkinPreview(long SkinId, string Name, string ChampionName, byte[]? ImageBytes);
+
+public sealed record ClientProfileAppearance(long? BackgroundSkinId, int? ProfileIconId);
 
 /// <summary>好友在线状态和当前游戏活动信息。</summary>
 public sealed record FriendActivity(

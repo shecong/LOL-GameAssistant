@@ -18,29 +18,38 @@ public sealed class PostGameAutomation(IClientFeatureService features, IPartySer
     private bool _sawEnd;
     private long _generation;
     public bool IsPaused => _paused;
+
     public event Action<AutomationStep>? Changed;
-    public IReadOnlyList<AutomationStep> Snapshot() { lock (_sync) return _steps.Values.ToArray(); }
+
+    public IReadOnlyList<AutomationStep> Snapshot()
+    { lock (_sync) return _steps.Values.ToArray(); }
+
     public void NotifyPhase(string phase)
     {
         if (phase == "ChampSelect" && _phase != phase && _sawEnd) Reset();
         if (phase is "EndOfGame" or "WaitingForStats") _sawEnd = true;
         _phase = phase;
     }
+
     public void Reset()
     {
         lock (_sync) { _generation++; _session.Cancel(); _session = new(); _steps.Clear(); _plan = null; _paused = false; _sawEnd = false; }
     }
+
     public void Pause()
     {
         lock (_sync) { _paused = true; _session.Cancel(); }
         Set("自动化", "已暂停", "本局暂停；可手动恢复，下一场选人恢复");
     }
+
     public void Resume()
     {
         lock (_sync) { if (_session.IsCancellationRequested) _session = new(); _paused = false; }
         Set("自动化", "已恢复", "后续动作重新核对客户端当前阶段；已成功步骤不重复执行");
     }
+
     public Task RetryFailedAsync(CancellationToken token = default) => _plan is { } p ? RunAsync(p.Honor, p.Return, p.Search, token, true, p.Strategy) : Task.CompletedTask;
+
     public async Task RunAsync(bool honor, bool returnToLobby, bool search, CancellationToken token = default, bool retry = false, string strategy = "random")
     {
         if (!await _gate.WaitAsync(0, token).ConfigureAwait(false)) return;
@@ -90,6 +99,7 @@ public sealed class PostGameAutomation(IClientFeatureService features, IPartySer
         catch (OperationCanceledException) { }
         finally { _gate.Release(); }
     }
+
     private void Set(string name, string state, string detail)
     {
         var entry = new AutomationStep(name, state, detail, DateTimeOffset.UtcNow); lock (_sync) _steps[name] = entry; Changed?.Invoke(entry);

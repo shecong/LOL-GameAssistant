@@ -1,6 +1,6 @@
-using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
-using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Application.Settings;
+using LOL_GameAssistant.Helper;
+using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -10,6 +10,7 @@ public sealed class DiagnosticsForm : UserControl, IThemeAware
     private readonly IApplicationSettingsStore _settings;
     private readonly AntdUI.Switch _enabled = new() { Name = "RuntimeDiagnosticsEnabled", Width = 52, Height = 30 };
     private bool _updatingEnabled;
+
     private readonly AntdUI.Table _list = new()
     {
         Dock = DockStyle.Fill,
@@ -19,7 +20,8 @@ public sealed class DiagnosticsForm : UserControl, IThemeAware
     private readonly AntdUI.Label _hint = new()
     {
         Dock = DockStyle.Top,
-        Height = 60, TextMultiLine = true,
+        Height = 60,
+        TextMultiLine = true,
         Padding = new Padding(10, 8, 10, 0),
         Text = "本机运行状态；诊断日志不会记录 LCU Token、聊天内容或 API Key。悬停查看日志路径。"
     };
@@ -30,6 +32,7 @@ public sealed class DiagnosticsForm : UserControl, IThemeAware
 
     /// <summary>初始化 DiagnosticsForm 的实例状态。</summary>
     public DiagnosticsForm() : this(null) { }
+
     public DiagnosticsForm(IApplicationSettingsStore? settings)
     {
         _settings = settings ?? LOL_GameAssistant.Bootstrap.AppCompositionRoot.ApplicationSettingsStore;

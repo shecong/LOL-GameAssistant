@@ -9,20 +9,30 @@ using System.Text;
 namespace LOL_GameAssistant.Infrastructure.LeagueClient;
 
 /// <summary>配置写入串行化、账号隔离快照、应用后核验与手动撤销。不是跨接口事务。</summary>
-internal sealed class VerifiedBuildApplyService(IOpggBuildApplyService inner, ILcuRequestSender lcu, string? storage = null) : IOpggBuildApplyService
+internal sealed class VerifiedBuildApplyService(IOpggBuildApplyService inner, ILcuRequestSender lcu, string? storage = null,
+    GameItemSetCache? itemSetCache = null) : IOpggBuildApplyService
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private CancellationTokenSource _context = new();
     private readonly string _storage = storage ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "configuration-snapshots");
     private sealed record Snapshot(string Account, string ItemEndpoint, JArray Pages, JObject? CurrentPage, JObject? Items, JObject? Selection, string? SelectSession = null, Snapshot? After = null);
-    public void ResetClientContext() { var old = Interlocked.Exchange(ref _context, new CancellationTokenSource()); old.Cancel(); }
+
+    public void ResetClientContext()
+    { var old = Interlocked.Exchange(ref _context, new CancellationTokenSource()); old.Cancel(); }
+
     public Task<IReadOnlyList<PersonalRunePreset>> GetLocalRunePagesAsync(CancellationToken token = default) => inner.GetLocalRunePagesAsync(token);
+
     public Task<PersonalRunePreset?> CaptureCurrentRunePresetAsync(int id, string mode, string position, CancellationToken token = default) => inner.CaptureCurrentRunePresetAsync(id, mode, position, token);
+
     public Task<OpggBuildChoices> GetBuildChoicesAsync(int id, string? position, CancellationToken token = default) => inner.GetBuildChoicesAsync(id, position, token);
+
     public Task<OpggBuildChoices> GetBuildChoicesAsync(int id, string? position, OpggBuildRequest request, CancellationToken token = default) => inner.GetBuildChoicesAsync(id, position, request, token);
+
     private async Task<JToken?> Read(string route, CancellationToken token)
     { string? text = await lcu.GetStringAsync(route, token).ConfigureAwait(false); if (string.IsNullOrWhiteSpace(text)) return null; try { return JToken.Parse(text); } catch (JsonException) { return null; } }
+
     private string FileName(string account) => Path.Combine(_storage, Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(account))) + ".json");
+
     private async Task<Snapshot?> Capture(CancellationToken token)
     {
         var account = await Read("/lol-summoner/v1/current-summoner", token).ConfigureAwait(false) as JObject;
@@ -37,8 +47,10 @@ internal sealed class VerifiedBuildApplyService(IOpggBuildApplyService inner, IL
             phase == "ChampSelect" ? await Read("/lol-champ-select/v1/session/my-selection", token).ConfigureAwait(false) as JObject : null,
             phase == "ChampSelect" ? (await Read("/lol-champ-select/v1/session", token).ConfigureAwait(false))?.Value<string>("gameId") : null);
     }
+
     private async Task<bool> SameAccount(Snapshot snapshot, CancellationToken token) =>
         (await Read("/lol-summoner/v1/current-summoner", token).ConfigureAwait(false))?.Value<string>("puuid") == snapshot.Account;
+
     private async Task<OpggBuildApplyResult> Apply(Func<CancellationToken, bool, Task<OpggBuildApplyResult>> action,
         int championId, IReadOnlyList<int> runes, IReadOnlyList<int> items, IReadOnlyList<int> spells, CancellationToken token,
         bool allowSkipItems = false)
@@ -100,17 +112,21 @@ internal sealed class VerifiedBuildApplyService(IOpggBuildApplyService inner, IL
         catch (Exception e) { return OpggBuildApplyResult.Failure("配置未完整确认：" + e.Message + "；如已部分写入，可使用应用前快照恢复"); }
         finally { _gate.Release(); }
     }
+
     public Task<OpggBuildApplyResult> ApplyPersonalRunePresetAsync(PersonalRunePreset preset, CancellationToken token = default,
         bool allowReplaceCurrentRunePage = false) =>
         Apply((t, _) => inner.ApplyPersonalRunePresetAsync(preset, t, allowReplaceCurrentRunePage), preset.ChampionId, preset.RunePerkIds,
             (preset.ItemBlocks ?? []).SelectMany(b => b.ItemIds).ToArray(), preset.SummonerSpellIds, token);
+
     public Task<OpggBuildApplyResult> ApplyBuildAsync(int id, string? position, OpggBuildOption option, CancellationToken token = default,
         bool allowReplaceCurrentRunePage = false, bool applySummonerSpells = true, bool applyItemSet = true) =>
         Apply((t, canApplyItems) => inner.ApplyBuildAsync(id, position, option, t, allowReplaceCurrentRunePage,
                 applySummonerSpells, applyItemSet && canApplyItems), id, option.RunePerkIds,
             applyItemSet ? option.CoreItemIds : [], applySummonerSpells ? option.SummonerSpellIds ?? [] : [], token, allowSkipItems: true);
+
     public async Task<OpggBuildApplyResult> ApplyForChampionAsync(int id, string? position, CancellationToken token = default)
     { var choices = await GetBuildChoicesAsync(id, position, token).ConfigureAwait(false); return choices.Options.FirstOrDefault() is { } option ? await ApplyBuildAsync(id, position, option, token).ConfigureAwait(false) : OpggBuildApplyResult.Failure(choices.Message); }
+
     public async Task<OpggBuildApplyResult> RestoreLastConfigurationAsync(CancellationToken token = default)
     {
         await _gate.WaitAsync(token).ConfigureAwait(false);
@@ -175,6 +191,7 @@ internal sealed class VerifiedBuildApplyService(IOpggBuildApplyService inner, IL
                 if (!await lcu.PatchAsync("/lol-champ-select/v1/session/my-selection", body.ToString(Formatting.None), scope.Token).ConfigureAwait(false)) failures.Add("召唤师技能");
             }
             var after = await Capture(scope.Token).ConfigureAwait(false);
+            string cacheResult = "";
             if (after == null || after.Account != saved.Account) failures.Add("当前账号核验");
             else
             {
@@ -187,19 +204,29 @@ internal sealed class VerifiedBuildApplyService(IOpggBuildApplyService inner, IL
                     else restored.RemoveAt(index);
                 }
                 if (selectionChanged && saved.CurrentPage?.Value<long?>("id") != after.CurrentPage?.Value<long?>("id")) failures.Add("当前页读取核验");
-                if (itemsChanged && !JToken.DeepEquals(saved.Items?["itemSets"], after.Items?["itemSets"])) failures.Add("装备读取核验");
+                if (itemsChanged)
+                {
+                    if (!JToken.DeepEquals(saved.Items?["itemSets"], after.Items?["itemSets"])) failures.Add("装备读取核验");
+                    else if (itemSetCache != null && after.Items?["itemSets"] is JArray restoredItems)
+                        cacheResult = await itemSetCache.CleanAsync(restoredItems, scope.Token).ConfigureAwait(false);
+                }
                 if (spellsChanged && !SpellsEqual(saved.Selection, after.Selection)) failures.Add("技能读取核验");
             }
-            return failures.Count == 0 ? OpggBuildApplyResult.Success("已恢复本次修改并核验；其他配置保留") : OpggBuildApplyResult.Failure("部分恢复未确认：" + string.Join("、", failures.Distinct()));
+            return failures.Count == 0 ? OpggBuildApplyResult.Success("已恢复本次修改并核验；其他配置保留" + cacheResult)
+                : OpggBuildApplyResult.Failure("部分恢复未确认：" + string.Join("、", failures.Distinct()) + cacheResult);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception e) { return OpggBuildApplyResult.Failure("恢复失败：" + e.Message); }
         finally { _gate.Release(); }
     }
+
     private static JObject? Find(JArray pages, JObject page) => pages.OfType<JObject>().FirstOrDefault(p => p.Value<long?>("id") == page.Value<long?>("id"));
+
     private static bool SpellsEqual(JObject? a, JObject? b) => new[] { "spell1Id", "spell2Id" }.All(k => JToken.DeepEquals(a?[k], b?[k]));
+
     private static bool PageEquals(JObject? a, JObject? b) => a != null && b != null &&
         JToken.DeepEquals(a["id"], b["id"]) && PageContentEquals(a, b);
+
     private static bool PageContentEquals(JObject a, JObject b) =>
         new[] { "name", "primaryStyleId", "subStyleId", "selectedPerkIds" }.All(k => JToken.DeepEquals(a[k], b[k]));
 }

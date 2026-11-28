@@ -7,6 +7,7 @@ public interface ILiveClientGameStateService
 {
     Task<IReadOnlyList<LiveScoreboardPlayer>?> GetScoreboardAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<LiveScoreboardPlayer>?>(null);
+
     /// <summary>读取当前玩家的金币、装备及游戏时间状态。</summary>
     Task<LivePlayerState?> GetOwnStateAsync(CancellationToken cancellationToken = default);
 

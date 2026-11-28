@@ -6,7 +6,9 @@ namespace LOL_GameAssistant.BaseViewForm;
 public sealed partial class SkinToolsForm
 {
     public event Action? HotkeySettingsChanged;
+
     internal event Action<string>? HotkeySkinApplied;
+
     private SkinChangeOverlayPresenter? _skinNotice;
     private AntdUI.Panel? _hotkeyCard;
     private readonly AntdUI.Switch _hotkeyEnabled = new() { Name = "SkinHotkeysEnabled", Width = 52, Height = 30 };
@@ -50,6 +52,7 @@ public sealed partial class SkinToolsForm
         _hotkeyEnabled.CheckedChanged += (_, _) => SaveHotkeys();
         _surfaceRows.Add(layout); _hotkeyCard.Controls.Add(layout); RenewHotkeyRequests(); return _hotkeyCard;
     }
+
     private void SaveHotkeys()
     {
         if (_disposing || _savingHotkeys) return;
@@ -92,17 +95,20 @@ public sealed partial class SkinToolsForm
         }
         finally { _savingHotkeys = false; }
     }
+
     private void CancelHotkeyRequests()
     {
         var source = _hotkeyRequests; _hotkeyRequests = null;
         if (source == null) return;
         try { source.Cancel(); } finally { source.Dispose(); }
     }
+
     private void RenewHotkeyRequests()
     {
         CancelHotkeyRequests();
         if (!_disposing && _inProgress && _core.Enabled) _hotkeyRequests = new CancellationTokenSource();
     }
+
     public async Task ApplyHotkeyAsync(QuickShoutHotkeyAction action)
     {
         if (action == QuickShoutHotkeyAction.SkinPicker) { await ToggleSkinPickerAsync(); return; }

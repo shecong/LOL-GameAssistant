@@ -2,7 +2,8 @@ using System.Collections.Frozen;
 
 namespace LOL_GameAssistant.Domain.LeagueClient;
 
-public enum LeagueServerGroup { Unknown, China, Other }
+public enum LeagueServerGroup
+{ Unknown, China, Other }
 
 /// <summary>LCU/SGP 大区编号的展示名称。来源、历史别名和适用范围见 docs/league-region-codes.md。</summary>
 public static class LeagueRegionNames
@@ -45,8 +46,10 @@ public static class LeagueRegionNames
     ];
 
     private static readonly FrozenDictionary<string, string> NamesByPlatform = BuildNames();
+
     private static readonly FrozenSet<string> TencentNames = TencentPlatforms.Select(region => region.Name)
         .Append("国服体验服").ToFrozenSet(StringComparer.Ordinal);
+
     private static readonly FrozenSet<string> OtherNames = InternationalPlatforms.Where(region => region.Code != "PBE1")
         .Select(region => region.Name).ToFrozenSet(StringComparer.Ordinal);
 

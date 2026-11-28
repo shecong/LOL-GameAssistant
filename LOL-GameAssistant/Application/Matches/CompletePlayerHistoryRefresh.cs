@@ -120,8 +120,17 @@ internal static class CompletePlayerHistoryRefresh
 
     private static MatchHistoryResponse Result(List<MatchHistoryGame> games, int total, string source) => new()
     {
-        Games = new() { Games = games, GameIndexBegin = 0, GameIndexEnd = total - 1, GameCount = total,
-            MissingSummaryCount = total - games.Count, IsTotalKnown = true, HasMore = false,
-            IsTruncated = total > games.Count, Source = source }
+        Games = new()
+        {
+            Games = games,
+            GameIndexBegin = 0,
+            GameIndexEnd = total - 1,
+            GameCount = total,
+            MissingSummaryCount = total - games.Count,
+            IsTotalKnown = true,
+            HasMore = false,
+            IsTruncated = total > games.Count,
+            Source = source
+        }
     };
 }

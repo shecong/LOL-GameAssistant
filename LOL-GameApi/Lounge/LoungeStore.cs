@@ -209,10 +209,12 @@ public sealed class LoungeStore : IDisposable
                     if (state.Participants.Length >= state.Recruitment.Needed) throw new ArgumentException("招募已满员。");
                     state = state with { Participants = [.. state.Participants, player] };
                     break;
+
                 case "leave":
                     if (!joined) return state;
                     state = state with { Participants = state.Participants.Where(p => p.Id != player.Id).ToArray() };
                     break;
+
                 case "close": state = state with { Closed = true }; break;
                 default: throw new ArgumentException("不支持的招募操作。");
             }
@@ -278,5 +280,6 @@ public sealed class LoungeStore : IDisposable
         reader.GetString(3), reader.GetString(4), reader.GetString(5), reader.GetString(6), reader.GetString(7),
         DateTimeOffset.Parse(reader.GetString(8), System.Globalization.CultureInfo.InvariantCulture));
 
-    public void Dispose() { _db.Dispose(); _gate.Dispose(); }
+    public void Dispose()
+    { _db.Dispose(); _gate.Dispose(); }
 }

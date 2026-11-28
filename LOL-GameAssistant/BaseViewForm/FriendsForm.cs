@@ -1,10 +1,9 @@
-using Panel = AntdUI.Panel;
-using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
 using LOL_GameAssistant.Application.Friends;
 using LOL_GameAssistant.Application.Profiles;
 using LOL_GameAssistant.Bootstrap;
 using LOL_GameAssistant.Domain.Friends;
 using LOL_GameAssistant.Helper;
+using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
 
 namespace LOL_GameAssistant.BaseViewForm
 {

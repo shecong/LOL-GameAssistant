@@ -14,24 +14,34 @@ internal sealed class LiveGameSettingsForm : BorderlessAntdWindow, IThemeAware
         Font = new Font(UiMetrics.FontFamily, 10);
         var content = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, Padding = new Padding(24), ColumnCount = 1, RowCount = 4
+            Dock = DockStyle.Fill,
+            Padding = new Padding(24),
+            ColumnCount = 1,
+            RowCount = 4
         };
         content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         foreach (int height in new[] { 38, 48, 42 }) content.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
         content.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         content.Controls.Add(new AntdUI.Label
         {
-            Text = "十场战绩筛选", Dock = DockStyle.Fill,
+            Text = "十场战绩筛选",
+            Dock = DockStyle.Fill,
             Font = new Font(UiMetrics.FontFamily, 13, FontStyle.Bold)
         });
         content.Controls.Add(new AntdUI.Label
         {
-            Text = "选择玩家卡片中的战绩范围，近期胜率同步更新。", Dock = DockStyle.Fill, TextMultiLine = true
+            Text = "选择玩家卡片中的战绩范围，近期胜率同步更新。",
+            Dock = DockStyle.Fill,
+            TextMultiLine = true
         });
         var choice = new AntdUI.Select
         {
-            Name = "liveHistoryFilter", AccessibleName = "十场战绩筛选", List = true,
-            DropDownArrow = true, Dock = DockStyle.Fill, Radius = 6
+            Name = "liveHistoryFilter",
+            AccessibleName = "十场战绩筛选",
+            List = true,
+            DropDownArrow = true,
+            Dock = DockStyle.Fill,
+            Radius = 6
         };
         choice.Items.AddRange(new object[] { "最近十场 · 全部模式", "当前模式 · 最近十场" });
         choice.SelectedIndex = (int)initial;

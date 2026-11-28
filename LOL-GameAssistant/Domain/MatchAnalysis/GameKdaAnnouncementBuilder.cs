@@ -23,9 +23,12 @@ public static class GameKdaAnnouncementBuilder
         string remark = GameKdaRemarkLibrary.Select(assessment.Label, customRemarks);
         var placeholders = new Dictionary<string, string>
         {
-            ["name"] = NormalizeName(player.DisplayName), ["team"] = player.Team,
-            ["position"] = position.ToString(), ["kda"] = FormatKda(assessment.Kda, 2),
-            ["samples"] = assessment.SampleSize.ToString(), ["score"] = assessment.Score.ToString(),
+            ["name"] = NormalizeName(player.DisplayName),
+            ["team"] = player.Team,
+            ["position"] = position.ToString(),
+            ["kda"] = FormatKda(assessment.Kda, 2),
+            ["samples"] = assessment.SampleSize.ToString(),
+            ["score"] = assessment.Score.ToString(),
             ["label"] = RecentPerformanceLabelFormatter.GetText(assessment),
             ["winrate"] = assessment.HasWinRate ? assessment.WinRate.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) : "未知"
         };

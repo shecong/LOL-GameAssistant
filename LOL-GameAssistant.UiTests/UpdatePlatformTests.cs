@@ -1,6 +1,6 @@
-using System.Runtime.InteropServices;
 using LOL_GameAssistant.Domain.ApplicationInfo;
 using LOL_GameAssistant.Infrastructure.ApplicationInfo;
+using System.Runtime.InteropServices;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;

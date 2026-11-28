@@ -13,13 +13,16 @@ internal sealed class AugmentReviewScanner(IAugmentScanner inner, Func<IReadOnly
     private Dictionary<string, int>? _corrections;
     public AugmentScanResult? LastScan { get; private set; }
     public IReadOnlyList<AugmentCatalogChoice> Choices => catalog();
+
     private static string Key(AugmentCardScan card) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(card.Text.Trim())));
+
     private async Task Load(CancellationToken token)
     {
         if (_corrections != null) return;
         try { _corrections = JsonSerializer.Deserialize<Dictionary<string, int>>(await File.ReadAllTextAsync(_file, token).ConfigureAwait(false)) ?? []; }
         catch (Exception e) when (e is IOException or JsonException) { _corrections = []; }
     }
+
     public async Task<AugmentScanResult> ScanAsync(CancellationToken cancellationToken = default)
     {
         var result = await inner.ScanAsync(cancellationToken).ConfigureAwait(false);
@@ -34,6 +37,7 @@ internal sealed class AugmentReviewScanner(IAugmentScanner inner, Func<IReadOnly
         }
         finally { _gate.Release(); }
     }
+
     public async Task<AugmentScanResult> CorrectAsync(int position, int id, CancellationToken token = default)
     {
         await _gate.WaitAsync(token).ConfigureAwait(false);

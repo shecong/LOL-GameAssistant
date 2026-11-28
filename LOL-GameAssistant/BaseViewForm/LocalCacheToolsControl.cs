@@ -1,6 +1,6 @@
-using Panel = AntdUI.Panel;
 using LOL_GameAssistant.Application.Files;
 using LOL_GameAssistant.Helper;
+using Panel = AntdUI.Panel;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -23,7 +23,8 @@ internal sealed class LocalCacheToolsControl : UserControl, IThemeAware
         toolbar.Controls.Add(_refresh);
         var note = new AntdUI.Label
         {
-            Dock = DockStyle.Top, Height = 68,
+            Dock = DockStyle.Top,
+            Height = 68,
             Text = "分别清理可重新获取的数据。设置、密钥、收藏、符文及游戏设置备份保留。\n内存大小为数据量估算；清理不关闭当前页面，后续查询会重新获取缓存。"
         };
         var viewport = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
@@ -114,13 +115,16 @@ internal sealed class LocalCacheToolsControl : UserControl, IThemeAware
         }
         finally { _rows.ResumeLayout(true); }
     }
+
     private void SetBusy(bool busy)
     {
         _refresh.Enabled = !busy;
         foreach (var button in _clearButtons) button.Enabled = !busy;
     }
+
     internal static string SizeText(long bytes) => bytes >= 1024 * 1024
         ? $"{bytes / (1024d * 1024):0.##} MB" : bytes >= 1024 ? $"{bytes / 1024d:0.##} KB" : $"{bytes} B";
+
     public void ApplyTheme(ThemePalette palette)
     {
         BackColor = palette.SurfaceRaised;

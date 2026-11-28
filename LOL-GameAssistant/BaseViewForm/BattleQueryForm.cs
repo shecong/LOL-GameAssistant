@@ -1,5 +1,3 @@
-using Panel = AntdUI.Panel;
-using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
 using LOL_GameAssistant.Application.Files;
 using LOL_GameAssistant.Application.Matches;
 using LOL_GameAssistant.Application.Players;
@@ -12,6 +10,8 @@ using LOL_GameAssistant.Domain.Ranked;
 using LOL_GameAssistant.Helper;
 using System.Globalization;
 using System.Text;
+using Panel = AntdUI.Panel;
+using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
 
 namespace LOL_GameAssistant.BaseViewForm
 {
@@ -30,7 +30,10 @@ namespace LOL_GameAssistant.BaseViewForm
         private readonly IFavoritePlayerStore _favoritePlayerStore;
         private readonly ITextExportService _textExportService;
         private readonly Func<PlayerNameSearchResult, CancellationToken, Task<PlayerSearchCandidate?>> _pickCandidate;
-        private sealed class PlayerSelectionCanceledException : Exception { }
+
+        private sealed class PlayerSelectionCanceledException : Exception
+        { }
+
         private MatchHistoryResponse? _matchHistory;
         private Image? _ownedPlayerImage;
         private int _totalGameCount;
@@ -665,10 +668,13 @@ namespace LOL_GameAssistant.BaseViewForm
             {
                 if (!picker.IsDisposed && picker.IsHandleCreated)
                 {
-                    try { picker.BeginInvoke(new Action(() =>
+                    try
+                    {
+                        picker.BeginInvoke(new Action(() =>
                     {
                         if (!picker.IsDisposed) { picker.DialogResult = DialogResult.Cancel; picker.Close(); }
-                    })); }
+                    }));
+                    }
                     catch (InvalidOperationException) { }
                 }
             });
@@ -896,14 +902,19 @@ namespace LOL_GameAssistant.BaseViewForm
                 {
                     lblStatus.Text = "正在按模式筛选战绩…";
                     var filtered = await GetFilteredHistoryAsync(puuid, requestedMode, token);
-                    page = filtered == null ? null : new MatchHistoryResponse { Games = new MatchHistoryGames
+                    page = filtered == null ? null : new MatchHistoryResponse
                     {
-                        GameCount = filtered.Count, GameIndexBegin = start,
-                        Source = _filterHistorySource, IsTruncated = _filterHistoryTruncated,
-                        MissingSummaryCount = _filterMissingSummaryCount,
-                        GameIndexEnd = start + requestedPageSize - 1,
-                        Games = filtered.Skip(start).Take(requestedPageSize).ToList()
-                    }};
+                        Games = new MatchHistoryGames
+                        {
+                            GameCount = filtered.Count,
+                            GameIndexBegin = start,
+                            Source = _filterHistorySource,
+                            IsTruncated = _filterHistoryTruncated,
+                            MissingSummaryCount = _filterMissingSummaryCount,
+                            GameIndexEnd = start + requestedPageSize - 1,
+                            Games = filtered.Skip(start).Take(requestedPageSize).ToList()
+                        }
+                    };
                 }
                 if (!IsCurrentPage(puuid, requestedPage, requestedPageSize, token)) return;
                 _matchHistory = page;
@@ -976,7 +987,6 @@ namespace LOL_GameAssistant.BaseViewForm
                 pageLoad.Dispose();
             }
         }
-
 
         /// <summary>检查异步结果是否仍属于当前战绩页。</summary>
         private bool IsCurrentPage(string puuid, int page, int pageSize, CancellationToken token) =>

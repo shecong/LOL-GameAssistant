@@ -17,10 +17,13 @@ internal static class SgpMatchMapper
         {
             HasFullParticipants = true,
             PlatformId = platform,
-            GameId = id, GameCreation = json.Value<long?>("gameCreation") ?? 0,
+            GameId = id,
+            GameCreation = json.Value<long?>("gameCreation") ?? 0,
             GameDuration = json.Value<int?>("gameDuration") ?? 0,
-            GameMode = json.Value<string>("gameMode") ?? "", GameType = json.Value<string>("gameType") ?? "",
-            QueueId = json.Value<int?>("queueId") ?? 0, EndOfGameResult = json.Value<string>("endOfGameResult") ?? ""
+            GameMode = json.Value<string>("gameMode") ?? "",
+            GameType = json.Value<string>("gameType") ?? "",
+            QueueId = json.Value<int?>("queueId") ?? 0,
+            EndOfGameResult = json.Value<string>("endOfGameResult") ?? ""
         };
         var participantIds = new HashSet<int>();
         foreach (JObject p in players)
@@ -37,26 +40,46 @@ internal static class SgpMatchMapper
             stats.AugmentIds = Enumerable.Range(1, 6).Select(i => p.Value<int?>("playerAugment" + i) ?? 0).Where(i => i > 0).ToList();
             stats.RuneIds = p.SelectTokens("perks.styles[*].selections[*].perk").Select(v => v.Value<int>())
                 .Concat((p.SelectToken("perks.statPerks") as JObject)?.Properties().Select(v => v.Value.Value<int>()) ?? []).Where(i => i > 0).ToList();
-            summary.Participants.Add(new MatchParticipant { participantId = pid, championId = p.Value<int?>("championId") ?? 0,
-                teamId = p.Value<int?>("teamId") ?? 0, Spell1Id = p.Value<int?>("spell1Id") ?? p.Value<int?>("summoner1Id") ?? 0,
-                Spell2Id = p.Value<int?>("spell2Id") ?? p.Value<int?>("summoner2Id") ?? 0, stats = stats });
-            summary.ParticipantIdentities.Add(new MatchIdentity { ParticipantId = pid, Player = new MatchPlayer
+            summary.Participants.Add(new MatchParticipant
             {
-                Puuid = p.Value<string>("puuid") ?? "", GameName = p.Value<string>("riotIdGameName") ?? p.Value<string>("summonerName") ?? "",
-                SummonerName = p.Value<string>("summonerName") ?? "", TagLine = p.Value<string>("riotIdTagline") ?? ""
-            } });
+                participantId = pid,
+                championId = p.Value<int?>("championId") ?? 0,
+                teamId = p.Value<int?>("teamId") ?? 0,
+                Spell1Id = p.Value<int?>("spell1Id") ?? p.Value<int?>("summoner1Id") ?? 0,
+                Spell2Id = p.Value<int?>("spell2Id") ?? p.Value<int?>("summoner2Id") ?? 0,
+                stats = stats
+            });
+            summary.ParticipantIdentities.Add(new MatchIdentity
+            {
+                ParticipantId = pid,
+                Player = new MatchPlayer
+                {
+                    Puuid = p.Value<string>("puuid") ?? "",
+                    GameName = p.Value<string>("riotIdGameName") ?? p.Value<string>("summonerName") ?? "",
+                    SummonerName = p.Value<string>("summonerName") ?? "",
+                    TagLine = p.Value<string>("riotIdTagline") ?? ""
+                }
+            });
         }
         var detail = new MatchDetail
         {
             HasFullParticipants = true,
             PlatformId = platform,
-            GameId = id, endOfGameResult = summary.EndOfGameResult, gameCreationDate = summary.GameCreation > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(summary.GameCreation).ToString("O") : null,
-            gameDuration = summary.GameDuration, gameMode = summary.GameMode, queueId = summary.QueueId.ToString(),
-            _queueId = summary.QueueId.ToString(), participants = summary.Participants,
+            GameId = id,
+            endOfGameResult = summary.EndOfGameResult,
+            gameCreationDate = summary.GameCreation > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(summary.GameCreation).ToString("O") : null,
+            gameDuration = summary.GameDuration,
+            gameMode = summary.GameMode,
+            queueId = summary.QueueId.ToString(),
+            _queueId = summary.QueueId.ToString(),
+            participants = summary.Participants,
             participantIdentities = summary.ParticipantIdentities.Select(p => new MatchParticipantIdentity { participantId = p.ParticipantId, player = p.Player }).ToList(),
-            teams = (json["teams"] as JArray ?? []).Select(t => new MatchTeam { TeamId = t.Value<int>("teamId"),
+            teams = (json["teams"] as JArray ?? []).Select(t => new MatchTeam
+            {
+                TeamId = t.Value<int>("teamId"),
                 BannedChampionIds = (t["bans"] as JArray ?? []).OrderBy(b => b.Value<int?>("pickTurn") ?? 0)
-                    .Select(b => b.Value<int?>("championId") ?? 0).Where(c => c > 0).ToList() }).ToList()
+                    .Select(b => b.Value<int?>("championId") ?? 0).Where(c => c > 0).ToList()
+            }).ToList()
         };
         return (summary, detail);
     }

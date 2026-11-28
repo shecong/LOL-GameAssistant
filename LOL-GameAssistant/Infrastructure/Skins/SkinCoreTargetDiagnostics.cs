@@ -1,7 +1,7 @@
+using LOL_GameAssistant.Domain.Skins;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using LOL_GameAssistant.Domain.Skins;
 
 namespace LOL_GameAssistant.Infrastructure.Skins;
 
@@ -21,8 +21,11 @@ internal static class SkinCoreTargetDiagnostics
             if (result.TargetRunning == true)
             {
                 using var assistant = Process.GetCurrentProcess();
-                result = result with { AssistantElevated = ReadElevation(assistant.Id, "assistant", errors),
-                    TargetElevated = ReadElevation(target.Id, "target", errors) };
+                result = result with
+                {
+                    AssistantElevated = ReadElevation(assistant.Id, "assistant", errors),
+                    TargetElevated = ReadElevation(target.Id, "target", errors)
+                };
                 IntPtr process = OpenProcess(0x1000, false, target.Id); // QUERY_LIMITED_INFORMATION
                 if (process == IntPtr.Zero) errors.Add($"target_query:Win32={Marshal.GetLastWin32Error()}");
                 else
@@ -80,7 +83,10 @@ internal static class SkinCoreTargetDiagnostics
 
     private static string Architecture(ushort machine) => machine switch
     {
-        0x014c => "x86", 0x8664 => "x64", 0xaa64 => "arm64", _ => $"machine_0x{machine:x4}"
+        0x014c => "x86",
+        0x8664 => "x64",
+        0xaa64 => "arm64",
+        _ => $"machine_0x{machine:x4}"
     };
 
     private static bool? ReadElevation(int pid, string label, List<string> errors)
@@ -102,12 +108,20 @@ internal static class SkinCoreTargetDiagnostics
     }
 
     [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+
     [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
+
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool IsWow64Process2(IntPtr process, out ushort machine, out ushort native);
+
     [DllImport("advapi32.dll", SetLastError = true)] private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+
     [DllImport("advapi32.dll", SetLastError = true)] private static extern bool GetTokenInformation(IntPtr token, int type, out int value, int size, out int returned);
+
     private delegate bool WindowCallback(IntPtr window, IntPtr context);
+
     [DllImport("user32.dll")] private static extern bool EnumWindows(WindowCallback callback, IntPtr context);
+
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+
     [DllImport("user32.dll")] private static extern bool IsHungAppWindow(IntPtr window);
 }

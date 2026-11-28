@@ -108,8 +108,13 @@ public static class RankedRecordResolver
             .Where(stats => stats?.HasWinResult == true).ToArray();
         if (stats.Length == 0) return queue;
         string scope = $"已加载{loaded.Length}场";
-        return queue with { Wins = stats.Count(stats => stats!.Win), Losses = stats.Count(stats => !stats!.Win),
-            HasWinLossRecord = true, RecordScope = scope };
+        return queue with
+        {
+            Wins = stats.Count(stats => stats!.Win),
+            Losses = stats.Count(stats => !stats!.Win),
+            HasWinLossRecord = true,
+            RecordScope = scope
+        };
     }
 }
 

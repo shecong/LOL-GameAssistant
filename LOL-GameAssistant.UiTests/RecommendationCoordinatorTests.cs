@@ -11,26 +11,36 @@ public sealed class RecommendationCoordinatorTests
     private const string Advice = """
         {"recommendations":[{"opportunityId":"fight.plan","priority":"attention","title":"先拉开盖伦的进场距离","steps":["安妮先站在队友侧后方，留住控制应对盖伦进场。","等盖伦交出加速且队友能跟进，再交控制反打。"],"conditions":"确认队友能跟进且自己控制技能可用时","why":"安妮需要靠控制创造输出时间，先拉开盖伦距离能避免被近身沉默。","expectedOutcome":"保住控制并争取一轮安全输出","fallback":"队友无法跟进就继续后撤，不追击盖伦。","invalidWhen":"盖伦撤离或自身控制技能已交时停止","actionKey":"teamfight:position","factIds":["champion","allies","enemies","items"]}]}
         """;
+
     private sealed class Clock : TimeProvider
     {
         public DateTimeOffset Now = new(2026, 10, 21, 0, 0, 0, TimeSpan.Zero);
+
         public override DateTimeOffset GetUtcNow() => Now;
+
         public void Advance(int seconds) => Now = Now.AddSeconds(seconds);
     }
+
     private sealed class Contexts : IAiCoachingService
     {
         public AiGameContext Value = new() { Phase = "InProgress", MyChampionId = 1, MyChampion = "安妮", HasLiveClientData = true, CurrentItems = ["鞋子"], EnemyChampions = ["盖伦"], AlliedChampions = ["安妮", "艾希"] };
+
         public Task<AiGameContext> CollectContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(Value);
     }
+
     private sealed class Provider : IAiRecommendationProvider
     {
         public int Calls;
         public Func<AiGameContext, CancellationToken, Task<AiRecommendationResult>>? Handler;
+
         public Task<AiRecommendationResult> CreateAsync(CloudAiSettings settings, AiGameContext context, CancellationToken cancellationToken = default)
         { Interlocked.Increment(ref Calls); return Handler?.Invoke(context, cancellationToken) ?? Task.FromResult(new AiRecommendationResult(true, "", Advice, context, null)); }
+
         public Task<string> TestAsync(CloudAiSettings settings, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
         public Task<IReadOnlyList<string>> ListModelsAsync(CloudAiSettings settings, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
+
     private static AssistantSettings Settings(int budget = 30, bool automatic = true) => new()
     { Ai = new() { Model = "test", EncryptedApiKey = "test", MatchRequestBudget = budget, DynamicRefreshEnabled = automatic } };
 
@@ -205,11 +215,16 @@ public sealed class RecommendationCoordinatorTests
     public async Task ImmediateSurvivalAdviceDoesNotWaitForCloudAndClearsOnRecovery()
     {
         var clock = new Clock(); var contexts = new Contexts(); var provider = new Provider();
-        contexts.Value = contexts.Value with { Telemetry = new()
+        contexts.Value = contexts.Value with
         {
-            Health = 100, MaxHealth = 1000, Gold = 0,
-            Players = [new() { Key = "p0", IsSelf = true, IsAlly = true, IsDead = false, Champion = "安妮", HasItems = true }]
-        } };
+            Telemetry = new()
+            {
+                Health = 100,
+                MaxHealth = 1000,
+                Gold = 0,
+                Players = [new() { Key = "p0", IsSelf = true, IsAlly = true, IsDead = false, Champion = "安妮", HasItems = true }]
+            }
+        };
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var response = new TaskCompletionSource<AiRecommendationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         provider.Handler = (_, _) => { started.TrySetResult(); return response.Task; };
@@ -269,11 +284,15 @@ public sealed class RecommendationCoordinatorTests
     public async Task LocalSurvivalDismissalWorksWithoutCloudConfigurationAndExpiresAfterNinetySeconds()
     {
         var clock = new Clock(); var contexts = new Contexts(); var provider = new Provider();
-        contexts.Value = contexts.Value with { Telemetry = new()
+        contexts.Value = contexts.Value with
         {
-            Health = 200, MaxHealth = 1000,
-            Players = [new() { Key = "p0", Champion = "安妮", IsSelf = true, IsAlly = true, IsDead = false }]
-        } };
+            Telemetry = new()
+            {
+                Health = 200,
+                MaxHealth = 1000,
+                Players = [new() { Key = "p0", Champion = "安妮", IsSelf = true, IsAlly = true, IsDead = false }]
+            }
+        };
         using var coordinator = new RecommendationCoordinator(contexts, provider, clock);
         var settings = Settings(); settings.Ai.EncryptedApiKey = "";
         coordinator.UpdateSettings(settings); await coordinator.RefreshAsync(true);

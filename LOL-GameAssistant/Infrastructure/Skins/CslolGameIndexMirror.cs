@@ -14,9 +14,11 @@ public sealed class CslolGameIndexMirror(string cacheRoot)
     private sealed record SourceFile(string Path, long Length, long Modified);
     private sealed record CachedFile(SourceFile Source, string Sha256);
     private sealed record Manifest(string Game, SourceFile Executable, CachedFile[] Files);
+
     private static readonly EnumerationOptions Enumeration = new()
     {
-        RecurseSubdirectories = true, IgnoreInaccessible = false,
+        RecurseSubdirectories = true,
+        IgnoreInaccessible = false,
         AttributesToSkip = FileAttributes.ReparsePoint
     };
 
@@ -162,5 +164,6 @@ public sealed class CslolGameIndexMirror(string cacheRoot)
 
     private static FileStream OpenRead(string path) => new(path, FileMode.Open, FileAccess.Read, FileShare.Read,
         1024 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+
     private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 }

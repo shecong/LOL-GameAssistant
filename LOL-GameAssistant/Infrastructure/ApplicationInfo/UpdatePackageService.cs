@@ -1,10 +1,10 @@
+using LOL_GameAssistant.Domain.ApplicationInfo;
 using LOL_GameAssistant.Helper;
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using LOL_GameAssistant.Domain.ApplicationInfo;
 
 namespace LOL_GameAssistant.Infrastructure.ApplicationInfo;
 
@@ -18,7 +18,10 @@ internal sealed class UpdatePackageService
     private readonly string _installDirectory;
     private readonly TimeSpan _prepareTimeout;
 
-    public UpdatePackageService() : this(SharedClient, AppContext.BaseDirectory) { }
+    public UpdatePackageService() : this(SharedClient, AppContext.BaseDirectory)
+    {
+    }
+
     internal UpdatePackageService(HttpClient client, string installDirectory, TimeSpan? prepareTimeout = null)
     {
         _client = client;

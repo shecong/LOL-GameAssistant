@@ -1,8 +1,8 @@
-using System.Text;
-using System.Text.RegularExpressions;
 using LOL_GameAssistant.Application.Builds;
 using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.Helper;
+using System.Text;
+using System.Text.RegularExpressions;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -10,6 +10,7 @@ internal sealed class BuildComparisonForm : BorderlessAntdWindow, IThemeAware
 {
     private readonly CancellationTokenSource _lifetime = new();
     private readonly AntdUI.Input _text = new() { Name = "buildComparisonText", Dock = DockStyle.Fill, ReadOnly = true, Multiline = true, Text = "正在读取装备说明…" };
+
     internal BuildComparisonForm(OpggBuildChoices choices, IGameAssetService assets, Action<OpggBuildOption>? select = null)
     {
         Text = "比较方案与依据 · " + choices.ChampionName; ClientSize = new(840, 680); MinimumSize = new(600, 420);
@@ -35,6 +36,7 @@ internal sealed class BuildComparisonForm : BorderlessAntdWindow, IThemeAware
         };
         Disposed += (_, _) => { _lifetime.Cancel(); _lifetime.Dispose(); };
     }
+
     internal static async Task<string> DescribeAsync(OpggBuildChoices choices, IGameAssetService assets, CancellationToken token)
     {
         var options = choices.Options.Take(6).ToArray();
@@ -73,5 +75,6 @@ internal sealed class BuildComparisonForm : BorderlessAntdWindow, IThemeAware
         text.AppendLine("统计边界：装备路线、符文和召唤师技能可能来自独立统计，不代表整套组合的联合胜率。个人方案保留在“我的符文方案”中，本窗口不覆盖个人配置。");
         return text.ToString();
     }
+
     public void ApplyTheme(ThemePalette palette) => AntdContentTheme.Apply(this, palette);
 }

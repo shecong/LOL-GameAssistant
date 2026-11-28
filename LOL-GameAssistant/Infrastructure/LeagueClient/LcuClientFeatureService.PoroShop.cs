@@ -21,14 +21,26 @@ public sealed partial class LcuClientFeatureService
         var session = await GetMallSession(token).ConfigureAwait(false);
         ValidatePoroIdentity(session, await _poroRpc.GetIdentityAsync(token).ConfigureAwait(false));
         string area = session.Area.ToString(CultureInfo.InvariantCulture);
-        var wallet = await PoroShopRequestAsync(session, new() { ["_service"] = "welink.usertask.QueryLolCloudTicket",
-            ["acctid"] = "A100213", ["id"] = "1,3", ["area"] = area + "," + area, ["level"] = "1" }, token).ConfigureAwait(false);
+        var wallet = await PoroShopRequestAsync(session, new()
+        {
+            ["_service"] = "welink.usertask.QueryLolCloudTicket",
+            ["acctid"] = "A100213",
+            ["id"] = "1,3",
+            ["area"] = area + "," + area,
+            ["level"] = "1"
+        }, token).ConfigureAwait(false);
         if (wallet["ret_code"]?.ToString() != "0" || !ReadNonNegative(wallet.SelectToken("data.1"), out long silver)
             || !ReadNonNegative(wallet.SelectToken("data.3"), out long gold)
             || !ReadNonNegative(wallet.SelectToken("data.summonerLevel"), out long level))
             throw new InvalidOperationException("未取得魄罗商店余额，请刷新后重试");
-        var catalog = await PoroShopRequestAsync(session, new() { ["_service"] = "goods.lol.judou.limit",
-            ["_act_id"] = "4719", ["_dh_act_id"] = "4718", ["biz"] = "lol", ["_zone_id"] = area }, token).ConfigureAwait(false);
+        var catalog = await PoroShopRequestAsync(session, new()
+        {
+            ["_service"] = "goods.lol.judou.limit",
+            ["_act_id"] = "4719",
+            ["_dh_act_id"] = "4718",
+            ["biz"] = "lol",
+            ["_zone_id"] = area
+        }, token).ConfigureAwait(false);
         if (catalog["result"]?.ToString() != "0" || catalog.SelectToken("dh_data.goods") is not JArray goods
             || !ReadNonNegative(catalog["serverTime"], out long seconds)) throw new InvalidOperationException("魄罗商店目录暂不可用");
         DateTimeOffset now = DateTimeOffset.FromUnixTimeSeconds(seconds);
@@ -108,9 +120,16 @@ public sealed partial class LcuClientFeatureService
                     if (fresh.Session != await GetMallSession(cancellationToken).ConfigureAwait(false))
                         throw new InvalidOperationException("客户端登录态已变化");
                     inFlight = true;
-                    var response = await PoroShopRequestAsync(fresh.Session, new() { ["_service"] = "buy.plug.swoole.loljf",
-                        ["p_tk"] = ShopCsrf(fresh.Session), ["iZone"] = fresh.Session.Area.ToString(CultureInfo.InvariantCulture),
-                        ["_plug_id"] = offer.Plug, ["_app_id"] = offer.App, ["iGoodsSeqId"] = offer.Item.Id, ["iActionType"] = offer.Type }, cancellationToken).ConfigureAwait(false);
+                    var response = await PoroShopRequestAsync(fresh.Session, new()
+                    {
+                        ["_service"] = "buy.plug.swoole.loljf",
+                        ["p_tk"] = ShopCsrf(fresh.Session),
+                        ["iZone"] = fresh.Session.Area.ToString(CultureInfo.InvariantCulture),
+                        ["_plug_id"] = offer.Plug,
+                        ["_app_id"] = offer.App,
+                        ["iGoodsSeqId"] = offer.Item.Id,
+                        ["iActionType"] = offer.Type
+                    }, cancellationToken).ConfigureAwait(false);
                     if (!long.TryParse(response["ret"]?.ToString(), out long businessCode))
                         throw new InvalidOperationException("兑换业务结果未确认");
                     if (businessCode != 0)
@@ -153,6 +172,7 @@ public sealed partial class LcuClientFeatureService
     private static PoroShopBatchResult RejectShopBatch(PoroShopSnapshot preview, IReadOnlyList<PoroShopSelection> selections, string reason) =>
         new(selections.Select(s => new PoroShopItemResult(s.ItemId, preview.Items.FirstOrDefault(i => i.Id == s.ItemId)?.Name ?? s.ItemId,
             s.Quantity, 0, PoroShopExchangeState.Rejected, reason)).ToArray(), reason);
+
     private static PoroShopBatchResult FinishShopBatch(PoroShopSnapshot preview, IReadOnlyList<PoroShopSelection> selections, List<PoroShopItemResult> results)
     {
         foreach (var selection in selections.Where(s => results.All(r => r.ItemId != s.ItemId)))
@@ -160,15 +180,19 @@ public sealed partial class LcuClientFeatureService
                 selection.Quantity, 0, PoroShopExchangeState.Skipped, "本批已停止，未提交"));
         return new(results, $"已确认兑换 {results.Sum(r => r.Succeeded)} 份；{results.Count(r => r.State != PoroShopExchangeState.Succeeded)} 项未全部完成");
     }
+
     private static bool ReadNonNegative(JToken? value, out long number) => long.TryParse(value?.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out number) && number >= 0;
+
     private static DateTimeOffset? ShopDate(string? value) => DateTime.TryParseExact(value, "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture,
         DateTimeStyles.None, out var date) ? new DateTimeOffset(DateTime.SpecifyKind(date, DateTimeKind.Unspecified), TimeSpan.FromHours(8)) : null;
+
     private static string ShopCsrf(MallSession session)
     {
         uint hash = 5381;
         foreach (char ch in session.Cookie[(session.Cookie.IndexOf("skey=", StringComparison.Ordinal) + 5)..]) hash = unchecked(hash * 33 + ch);
         return (hash & 0x7fffffff).ToString(CultureInfo.InvariantCulture);
     }
+
     private async Task<JObject> PoroShopRequestAsync(MallSession session, Dictionary<string, string> fields, CancellationToken token)
     {
         fields["_biz_code"] = "lol";

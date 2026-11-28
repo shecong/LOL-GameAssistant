@@ -1,7 +1,7 @@
 using LOL_GameAssistant.Application.Matches;
 using LOL_GameAssistant.Domain.Matches;
-using Newtonsoft.Json.Linq;
 using LOL_GameAssistant.Infrastructure.GameData;
+using Newtonsoft.Json.Linq;
 
 namespace LOL_GameAssistant.Infrastructure.Sgp;
 
@@ -9,10 +9,19 @@ namespace LOL_GameAssistant.Infrastructure.Sgp;
 public sealed class SgpMatchHistoryService : IMatchHistoryService, ILocalCacheStore
 {
     private readonly SgpClient client;
-    public SgpMatchHistoryService(SgpClient client) { this.client = client; LocalCacheRegistry.Register(this); }
+
+    public SgpMatchHistoryService(SgpClient client)
+    { this.client = client; LocalCacheRegistry.Register(this); }
+
     string ILocalCacheStore.DirectoryPath => Path.Combine(LocalDataCache<MatchDetail>.Root, "player-data", "details", "sgp-summaries");
-    (int Entries, long Bytes) ILocalCacheStore.MeasureMemory() { lock (_sync) return (_summaries.Count, _summaries.Count * 16384L); }
+
+    (int Entries, long Bytes) ILocalCacheStore.MeasureMemory()
+    {
+        lock (_sync) return (_summaries.Count, _summaries.Count * 16384L);
+    }
+
     void ILocalCacheStore.Clear() => ClearDetailCache();
+
     public const int MaximumGames = 5000;
     private readonly object _sync = new();
     private readonly Dictionary<(string? LoginPlatform, string Platform, long Id), MatchDetail> _summaries = [];
@@ -84,13 +93,21 @@ public sealed class SgpMatchHistoryService : IMatchHistoryService, ILocalCacheSt
             if (rows.Count < take) { hasMore = false; break; }
         }
         // SGP has no total count. GameCount is a pagination lower bound (one next-page sentinel).
-        return new MatchHistoryResponse { Games = new MatchHistoryGames
+        return new MatchHistoryResponse
         {
-            Games = games, GameIndexBegin = beginIndex, GameIndexEnd = checked(beginIndex + consumed - 1),
-            GameCount = checked(beginIndex + consumed + (hasMore ? 1 : 0)),
-            MissingSummaryCount = missing,
-            IsTotalKnown = !hasMore, HasMore = hasMore, IsTruncated = hasMore || missing > 0, Source = "SGP"
-        } };
+            Games = new MatchHistoryGames
+            {
+                Games = games,
+                GameIndexBegin = beginIndex,
+                GameIndexEnd = checked(beginIndex + consumed - 1),
+                GameCount = checked(beginIndex + consumed + (hasMore ? 1 : 0)),
+                MissingSummaryCount = missing,
+                IsTotalKnown = !hasMore,
+                HasMore = hasMore,
+                IsTruncated = hasMore || missing > 0,
+                Source = "SGP"
+            }
+        };
     }
 
     public Task<MatchHistoryResponse?> GetAllAsync(string puuid, int maxGames = MaximumGames, CancellationToken cancellationToken = default)
@@ -111,7 +128,8 @@ public sealed class SgpMatchHistoryService : IMatchHistoryService, ILocalCacheSt
         return mapped.Detail;
     }
 
-    public void ClearDetailCache() { lock (_sync) { _generation++; _summaries.Clear(); } }
+    public void ClearDetailCache()
+    { lock (_sync) { _generation++; _summaries.Clear(); } }
 
     private static bool IsAbortedPlaceholder(JToken? value, string platform) => value is JObject json &&
         json.Value<string>("endOfGameResult") == "Abort_Unexpected" &&

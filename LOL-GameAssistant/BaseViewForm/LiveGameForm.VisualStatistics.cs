@@ -1,5 +1,5 @@
-using LOL_GameAssistant.Bootstrap;
 using LOL_GameAssistant.Application.Matches;
+using LOL_GameAssistant.Bootstrap;
 using LOL_GameAssistant.Domain.LeagueClient;
 using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Infrastructure.Pengu;

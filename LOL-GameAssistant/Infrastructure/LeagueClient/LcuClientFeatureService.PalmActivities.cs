@@ -13,6 +13,7 @@ public sealed partial class LcuClientFeatureService
         IReadOnlyDictionary<string, string> Flows);
     private sealed record PalmEventContext(PalmEvent Event, PoroActivity Config, MallSession Session);
     private sealed record PalmEventScan(PalmEventContext Context, IReadOnlyList<ClientRewardGrant> Rewards, string Message, JObject? State = null);
+
     private static readonly PalmEvent[] PalmEvents =
     [
         new("1064772", "掌盟 S16 观赛任务", "a20261015matchs16", "er7gB9", "pbYAoN", "YpL796",
@@ -22,11 +23,15 @@ public sealed partial class LcuClientFeatureService
         new("1058041", "全球总决赛暂存奖励", "a20261014lplevent", "98Vc2D", "DcTqBD", "nt32P2",
             new Dictionary<string, string> { ["98Vc2D"] = "1258159", ["DcTqBD"] = "1262751", ["nt32P2"] = "1264506", ["Uep2mX"] = "1266321" })
     ];
+
     private static string PalmEventUrl(PalmEvent activity) => $"https://lol.qq.com/act/{activity.Path}/index.html";
+
     private static bool MatchesPalmEvent(Uri uri, PalmEvent activity) => uri.Host.Equals("lol.qq.com", StringComparison.OrdinalIgnoreCase)
         && uri.AbsolutePath.StartsWith($"/act/{activity.Path}/", StringComparison.Ordinal);
+
     private static string PalmAccountStamp(MallSession session) => Convert.ToHexString(SHA256.HashData(
         Encoding.UTF8.GetBytes($"{session.Uin}:{session.Platform}:{session.Area}")))[..16];
+
     private static int PalmInteger(JToken? value) => int.TryParse(value?.ToString(), NumberStyles.None,
         CultureInfo.InvariantCulture, out int result) && result >= 0 ? result : throw new InvalidOperationException("掌盟活动状态字段未确认");
 
@@ -158,7 +163,7 @@ public sealed partial class LcuClientFeatureService
     }
 
     private static ClientRewardGrant PalmGrant(string id, string name, string source, string description) => new(id, name, 0, [])
-        { Source = source, RequiresSelection = false, MinimumSelections = 0, Description = description };
+    { Source = source, RequiresSelection = false, MinimumSelections = 0, Description = description };
 
     private async Task<ClientFeatureResult> ClaimPalmRewardAsync(string grantId, CancellationToken token)
     {

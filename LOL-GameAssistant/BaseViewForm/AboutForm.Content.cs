@@ -18,13 +18,19 @@ public partial class AboutForm
         var header = new Panel { Dock = DockStyle.Top, Height = 90, Padding = new Padding(18, 10, 18, 8) };
         header.Controls.Add(new AntdUI.Label
         {
-            Text = "把选人、对局和战绩信息放在一起", Dock = DockStyle.Bottom, Height = 26,
-            ForeColor = Color.DimGray, AutoEllipsis = true
+            Text = "把选人、对局和战绩信息放在一起",
+            Dock = DockStyle.Bottom,
+            Height = 26,
+            ForeColor = Color.DimGray,
+            AutoEllipsis = true
         });
         header.Controls.Add(new AntdUI.Label
         {
-            Text = "LOL 对局小助手", Dock = DockStyle.Top, Height = 38,
-            Font = new Font(UiMetrics.FontFamily, 19, FontStyle.Bold), AutoEllipsis = true
+            Text = "LOL 对局小助手",
+            Dock = DockStyle.Top,
+            Height = 38,
+            Font = new Font(UiMetrics.FontFamily, 19, FontStyle.Bold),
+            AutoEllipsis = true
         });
         foreach (string title in AboutTabs) _aboutNavigation.Items.Add(new AntdUI.SegmentedItem { Text = title });
 
@@ -67,9 +73,13 @@ public partial class AboutForm
 
         var footer = new FlowLayoutPanel
         {
-            Name = "aboutFooter", Dock = DockStyle.Bottom, AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(0, 66),
-            Padding = new Padding(18, 12, 18, 8), WrapContents = true
+            Name = "aboutFooter",
+            Dock = DockStyle.Bottom,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            MinimumSize = new Size(0, 66),
+            Padding = new Padding(18, 12, 18, 8),
+            WrapContents = true
         };
         footer.Controls.Add(lblVersion);
         footer.Controls.Add(btn_opengithub);
@@ -81,7 +91,10 @@ public partial class AboutForm
         footer.Controls.Add(joinGroup);
         footer.Controls.Add(new AntdUI.Label
         {
-            Name = "FreeSoftware", Text = "免费不要一分钱", AutoSizeMode = AntdUI.TAutoSize.Auto, Height = 36,
+            Name = "FreeSoftware",
+            Text = "免费不要一分钱",
+            AutoSizeMode = AntdUI.TAutoSize.Auto,
+            Height = 36,
             TextAlign = ContentAlignment.MiddleLeft
         });
         Controls.Add(_aboutPages);
@@ -101,8 +114,11 @@ public partial class AboutForm
         var page = new Panel { Name = name, Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(12, 6, 12, 6) };
         list = new TableLayoutPanel
         {
-            Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 1, Padding = new Padding(4)
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            Padding = new Padding(4)
         };
         list.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         page.Controls.Add(list);
@@ -116,14 +132,20 @@ public partial class AboutForm
     {
         var card = new TableLayoutPanel
         {
-            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Dock = DockStyle.Fill, ColumnCount = 1,
-            Padding = new Padding(16, 10, 16, 12), Margin = new Padding(0, 0, 0, 10)
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            Padding = new Padding(16, 10, 16, 12),
+            Margin = new Padding(0, 0, 0, 10)
         };
         card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         _aboutCards.Add(card);
         var heading = new AntdUI.Label
         {
-            Text = title, TextMultiLine = true, Font = new Font(UiMetrics.FontFamily, 11, FontStyle.Bold),
+            Text = title,
+            TextMultiLine = true,
+            Font = new Font(UiMetrics.FontFamily, 11, FontStyle.Bold),
             Margin = new Padding(0, 0, 0, 5)
         };
         var detail = new AntdUI.Label { Text = description, TextMultiLine = true, Margin = Padding.Empty };

@@ -1,9 +1,9 @@
-using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
 using FlaUI.Core.Input;
 using LOL_GameAssistant.Infrastructure.GameData;
 using Sdcb.SimdPaddleOCR;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
 
 namespace LOL_GameAssistant.Infrastructure.LeagueClient;
 
@@ -65,7 +65,7 @@ internal sealed class TclsRenderedLoginAutomation : IDisposable
             }
             void Click(Point point)
             {
-                point = Screen(point);Guard(point);Mouse.Click(point, MouseButton.Left);
+                point = Screen(point); Guard(point); Mouse.Click(point, MouseButton.Left);
             }
             bool FocusEditor(Point point, bool allowWindowFocus = false)
             {
@@ -104,7 +104,7 @@ internal sealed class TclsRenderedLoginAutomation : IDisposable
             if (plan.QqLogin is { } qq)
             {
                 if (session.EnteredQqLogin) return null;
-                session.EnteredQqLogin = true;Click(qq);
+                session.EnteredQqLogin = true; Click(qq);
                 return new("已选择 QQ 登录，等待账号密码表单。");
             }
             // Attempt and submission are different states. Empty/rejected input must never advance to regions.
@@ -172,7 +172,7 @@ internal sealed class TclsRenderedLoginAutomation : IDisposable
             return found.Length == 1 ? found[0] : null;
         }
         static Point Center(Rectangle box) => new(box.Left + box.Width / 2, box.Top + box.Height / 2);
-        var account = Unique("QQ账号", "QQ帐号");var password = Unique("QQ密码");
+        var account = Unique("QQ账号", "QQ帐号"); var password = Unique("QQ密码");
         var submit = Unique("进入游戏");
         if (account != null && password != null && submit != null)
         {
@@ -198,7 +198,7 @@ internal sealed class TclsRenderedLoginAutomation : IDisposable
             return new(null, accountPoint, passwordPoint, Center(submit.Bounds), passwordBounds, accountBounds);
         }
         // The initial chooser contains both providers; don't click QQ again on the account form.
-        var qq = Unique("QQ登录");var wechat = Unique("微信登录");
+        var qq = Unique("QQ登录"); var wechat = Unique("微信登录");
         if (qq != null && wechat != null && account == null && password == null && submit == null &&
             wechat.Bounds.Top > qq.Bounds.Bottom && Math.Abs(qq.Bounds.Left - wechat.Bounds.Left) < panel.Width * .25)
             return new(Center(qq.Bounds), null, null, null);
@@ -212,14 +212,24 @@ internal sealed class TclsRenderedLoginAutomation : IDisposable
         .All(point => GetAncestor(WindowFromPoint(point), 2) == window);
 
     public void Dispose() => _ocr?.Dispose();
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr window, System.Text.StringBuilder text, int count);
+
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
+
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
+
     [DllImport("user32.dll")] private static extern bool ShowWindowAsync(IntPtr window, int command);
+
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
+
     [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr window, out Rect rect);
+
     [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr window, ref Point point);
+
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
+
     [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr window, uint flags);
 }

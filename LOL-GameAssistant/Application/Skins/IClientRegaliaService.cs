@@ -6,6 +6,8 @@ public sealed record ClientRegaliaResult(ClientRegaliaState State, bool Verified
 public interface IClientRegaliaService
 {
     Task<ClientRegaliaState> ReadAsync(CancellationToken token = default);
+
     Task<ClientRegaliaResult> ApplyAsync(string session, string crestType, CancellationToken token = default);
+
     Task<ClientRegaliaResult> RestoreAsync(string session, CancellationToken token = default);
 }

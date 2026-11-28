@@ -1,9 +1,9 @@
-using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
 using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.Application.Ranked;
 using LOL_GameAssistant.Domain.GameData;
 using LOL_GameAssistant.Domain.Matches;
 using LOL_GameAssistant.Helper;
+using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -15,7 +15,9 @@ internal sealed class MatchRowImages(IGameAssetService assets, Action changed) :
     private readonly Dictionary<(string Kind, int Id), Image> _images = [];
     private readonly HashSet<(string Kind, int Id)> _requested = [];
     private bool _disposed;
+
     internal Image? Get(string kind, int id) => _images.GetValueOrDefault((kind, id));
+
     internal async Task LoadAsync(string kind, int id)
     {
         if (_disposed || id <= 0 || !_requested.Add((kind, id))) return;
@@ -39,6 +41,7 @@ internal sealed class MatchRowImages(IGameAssetService assets, Action changed) :
         catch (Exception error) when (error is OperationCanceledException or HttpRequestException or IOException or ArgumentException or InvalidOperationException) { }
         finally { if (entered) Gate.Release(); }
     }
+
     public void Dispose()
     {
         if (_disposed) return; _disposed = true; _lifetime.Cancel();
@@ -70,6 +73,7 @@ internal static class MatchListColumns
         Add("出装", items); Add("时长", small ? 0 : duration); Add("时间", small ? 0 : time);
         return columns.ToArray();
     }
+
     internal static void Text(Graphics graphics, string text, Font font, Color color, Rectangle area, TextFormatFlags extra = 0) =>
         TextRenderer.DrawText(graphics, text, font, area, color,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | extra);
@@ -78,7 +82,10 @@ internal static class MatchListColumns
 internal sealed class MatchHistoryListHeader : Control, IThemeAware
 {
     private readonly Func<int>? _contentWidth;
-    internal MatchHistoryListHeader(Func<int>? contentWidth = null) { _contentWidth = contentWidth; DoubleBuffered = true; Height = 32; Font = new Font(UiMetrics.FontFamily, 9.5F); }
+
+    internal MatchHistoryListHeader(Func<int>? contentWidth = null)
+    { _contentWidth = contentWidth; DoubleBuffered = true; Height = 32; Font = new Font(UiMetrics.FontFamily, 9.5F); }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
@@ -86,7 +93,9 @@ internal sealed class MatchHistoryListHeader : Control, IThemeAware
         foreach (var column in MatchListColumns.Get(Math.Max(0, Math.Min(Width, _contentWidth?.Invoke() ?? Width) - 8), Height, DeviceDpi))
             MatchListColumns.Text(e.Graphics, UiLanguage.T(column.Title), Font, UiTheme.Palette.TextSecondary, column.Bounds);
     }
-    public void ApplyTheme(ThemePalette palette) { BackColor = palette.SurfaceRaised; Invalidate(); }
+
+    public void ApplyTheme(ThemePalette palette)
+    { BackColor = palette.SurfaceRaised; Invalidate(); }
 }
 
 /// <summary>固定高度的摘要行。选中只是 UI 状态，网络加载由查询页统一管理。</summary>
@@ -102,8 +111,11 @@ internal sealed class MatchHistoryListRow : UserControl, IThemeAware
     private bool _hover;
     private bool _selected;
     internal MatchHistoryGame Game { get; }
+
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
-    internal bool Selected { get => _selected; set { _selected = value; Invalidate(); } }
+    internal bool Selected
+    { get => _selected; set { _selected = value; Invalidate(); } }
+
     internal event Action<MatchHistoryGame>? Activated;
 
     internal MatchHistoryListRow(MatchHistoryGame game, string puuid, IGameAssetService assets, IChampionCatalog champions, RankedLpStore? lpStore = null)
@@ -122,9 +134,11 @@ internal sealed class MatchHistoryListRow : UserControl, IThemeAware
         SetHonors(MatchHonorCalculator.ForPlayer(game, _mine));
         ApplyTheme(UiTheme.Palette);
     }
+
     private string ResultText => !Game.IsCompletedGame() ? "重开" : _mine?.stats is not { HasWinResult: true } ? "未知" : _mine.IsWin() ? "胜利" : "失败";
     private string KdaText => _mine?.stats is { HasKdaResult: true } ? _mine.GetKdaText() : "—";
     internal string? LpText => Game.QueueId is not (420 or 440) ? null : _lpStore.Get(Game.PlatformId, _puuid, Game.GameId) is int delta ? $"{delta:+0;-0;0} LP" : "胜点 —";
+
     private void OnLpChanged()
     {
         if (IsDisposed || Disposing) return;
@@ -132,12 +146,15 @@ internal sealed class MatchHistoryListRow : UserControl, IThemeAware
         try { BeginInvoke(new Action(() => { if (!IsDisposed) SetHonors(_honors); })); }
         catch (InvalidOperationException) { }
     }
+
     internal MatchHonors Honors => _honors;
+
     internal void ApplyDetailHonors(MatchDetail detail, string puuid)
     {
         if (detail.GameId == Game.GameId && detail.GetParticipant(puuid) is { } player)
             SetHonors(MatchHonorCalculator.ForPlayer(detail, player));
     }
+
     private void SetHonors(MatchHonors honors)
     {
         _honors = honors;
@@ -148,11 +165,16 @@ internal sealed class MatchHistoryListRow : UserControl, IThemeAware
                 : LpText != null ? "\n胜负场次已核对仅增加该局；数值为赛前赛后段位积分差（跨小段按100LP折算）。升降段重置、惩罚或补偿也可能影响该差值，不代表服务器单独发放的对局奖励。" : "") + "\n点击加载本局详情，列表位置不变。");
         Invalidate();
     }
+
     private string CreatedText
     {
-        get { try { return Game.GameCreation > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(Game.GameCreation).ToLocalTime().ToString("MM-dd HH:mm") : "时间未知"; }
-            catch (ArgumentOutOfRangeException) { return "时间未知"; } }
+        get
+        {
+            try { return Game.GameCreation > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(Game.GameCreation).ToLocalTime().ToString("MM-dd HH:mm") : "时间未知"; }
+            catch (ArgumentOutOfRangeException) { return "时间未知"; }
+        }
     }
+
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
@@ -167,12 +189,22 @@ internal sealed class MatchHistoryListRow : UserControl, IThemeAware
         if (_mine.stats is { } s)
             foreach (int item in new[] { s.item0, s.item1, s.item2, s.item3, s.item4, s.item5, s.item6 }) _ = _images.LoadAsync("item", item);
     }
-    protected override void OnDpiChangedAfterParent(EventArgs e) { base.OnDpiChangedAfterParent(e); Height = 50 * DeviceDpi / 96; }
-    protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
-    protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
-    protected override void OnClick(EventArgs e) { base.OnClick(e); Focus(); Activated?.Invoke(Game); }
+
+    protected override void OnDpiChangedAfterParent(EventArgs e)
+    { base.OnDpiChangedAfterParent(e); Height = 50 * DeviceDpi / 96; }
+
+    protected override void OnMouseEnter(EventArgs e)
+    { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+
+    protected override void OnMouseLeave(EventArgs e)
+    { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+
+    protected override void OnClick(EventArgs e)
+    { base.OnClick(e); Focus(); Activated?.Invoke(Game); }
+
     protected override void OnKeyDown(KeyEventArgs e)
     { if (e.KeyCode is Keys.Enter or Keys.Space) { e.Handled = true; e.SuppressKeyPress = true; Activated?.Invoke(Game); } base.OnKeyDown(e); }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         var p = UiTheme.Palette; int S(int n) => n * DeviceDpi / 96;
@@ -195,6 +227,7 @@ internal sealed class MatchHistoryListRow : UserControl, IThemeAware
                         MatchListColumns.Text(e.Graphics, LpText, lpFont, _lpStore.Get(Game.PlatformId, _puuid, Game.GameId).HasValue ? resultColor : p.TextSecondary, new(rect.X, S(26), rect.Width, S(20)));
                     }
                     break;
+
                 case "英雄":
                     int icon = S(32), y = (Height - icon) / 2;
                     DrawIcon(e.Graphics, "champion", _mine?.championId ?? 0, new(rect.X, y, icon, icon));
@@ -214,6 +247,7 @@ internal sealed class MatchHistoryListRow : UserControl, IThemeAware
                         DrawIcon(e.Graphics, "spell", _mine?.Spell2Id ?? 0, new(rect.Right - S(25), S(26), S(16), S(16)));
                     }
                     break;
+
                 case "模式": MatchListColumns.Text(e.Graphics, UiLanguage.T(Game.GetModeText()), Font, p.TextSecondary, rect); break;
                 case "K / D / A":
                     MatchListColumns.Text(e.Graphics, KdaText.Replace("/", " / "), bold, p.TextPrimary,
@@ -225,6 +259,7 @@ internal sealed class MatchHistoryListRow : UserControl, IThemeAware
                         MatchHonorBadges.Draw(e.Graphics, kdaHonors, badgeFont, new(rect.X, S(28), rect.Width - S(4), S(19)));
                     }
                     break;
+
                 case "时长": MatchListColumns.Text(e.Graphics, Game.GameDuration > 0 ? $"{Game.GameDuration / 60}:{Game.GameDuration % 60:D2}" : "—", Font, p.TextSecondary, rect); break;
                 case "时间": MatchListColumns.Text(e.Graphics, CreatedText, Font, p.TextSecondary, rect); break;
                 case "出装":
@@ -239,11 +274,16 @@ internal sealed class MatchHistoryListRow : UserControl, IThemeAware
         MatchListColumns.Text(e.Graphics, "›", Font, _selected ? p.Accent : p.TextSecondary, new(Width - S(22), 0, S(20), Height));
         if (Focused) ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(ClientRectangle, -2, -2), p.Accent, BackColor);
     }
+
     private void DrawIcon(Graphics g, string kind, int id, Rectangle rect)
     {
         if (_images.Get(kind, id) is { } image) g.DrawImage(image, rect);
         else { using var brush = new SolidBrush(UiTheme.Palette.SurfaceRaised); g.FillRectangle(brush, rect); }
     }
-    public void ApplyTheme(ThemePalette palette) { BackColor = palette.Surface; ForeColor = palette.TextPrimary; Invalidate(); }
-    protected override void Dispose(bool disposing) { if (disposing) { _lpStore.Changed -= OnLpChanged; _images.Dispose(); _tip.Dispose(); } base.Dispose(disposing); }
+
+    public void ApplyTheme(ThemePalette palette)
+    { BackColor = palette.Surface; ForeColor = palette.TextPrimary; Invalidate(); }
+
+    protected override void Dispose(bool disposing)
+    { if (disposing) { _lpStore.Changed -= OnLpChanged; _images.Dispose(); _tip.Dispose(); } base.Dispose(disposing); }
 }

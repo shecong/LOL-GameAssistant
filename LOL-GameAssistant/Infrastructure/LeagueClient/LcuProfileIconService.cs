@@ -46,7 +46,7 @@ public sealed class LcuProfileIconService : IProfileIconService
     /// <summary>读取指定召唤师头像的二进制资源。</summary>
     public Task<byte[]?> GetProfileIconAsync(int iconId, CancellationToken cancellationToken = default)
     {
-        if (iconId <= 0) return Task.FromResult<byte[]?>(null);
+        if (iconId < 0) return Task.FromResult<byte[]?>(null);
         return _requestSender.GetBytesAsync($"/lol-game-data/assets/v1/profile-icons/{iconId}.jpg", cancellationToken);
     }
 }

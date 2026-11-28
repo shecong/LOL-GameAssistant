@@ -1,5 +1,5 @@
-using LOL_GameAssistant.Infrastructure.Skins;
 using LOL_GameAssistant.Domain.Skins;
+using LOL_GameAssistant.Infrastructure.Skins;
 using Xunit;
 
 namespace LOL_GameAssistant.Tests;

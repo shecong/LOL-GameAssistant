@@ -15,6 +15,9 @@ profile = json.loads((native.parent/'game-profile.json').read_text(encoding='utf
 old = json.loads((native.parent/'profiles/2026-10-22.json').read_text(encoding='utf-8-sig'))['profile']
 current = json.loads((native.parent/'profiles/2026-11-05.json').read_text(encoding='utf-8-sig'))['profile']
 newest = json.loads((native.parent/'profiles/2026-11-19.json').read_text(encoding='utf-8-sig'))['profile']
+# 16.23.840 only moved a data-table address inside the player locator, which the
+# absolute-displacement wildcard above now tolerates; no new rule family.
+latest = json.loads((native.parent/'profiles/2026-11-24.json').read_text(encoding='utf-8-sig'))['profile']
 names = ['player','stack','update','push_call','champions','translate','push_body','skin_decode','skin_encode',
          'object_descriptor','object_owner','object_accessor','objects','camera_config','camera_defaults','camera_view','camera_init']
 md = Cs(CS_ARCH_X86,CS_MODE_64); md.detail=True
@@ -27,6 +30,14 @@ def rule(key, raw, rva, operand_offset=0, schema=1):
             mask[off+ins.imm_offset:off+ins.imm_offset+ins.imm_size]=bytes(ins.imm_size)
         if any(o.type==X86_OP_MEM and o.mem.base==X86_REG_RIP for o in ins.operands):
             mask[off+ins.disp_offset:off+ins.disp_offset+ins.disp_size]=bytes(ins.disp_size)
+        # A displacement this large is an absolute address into the game's own
+        # data/read-only tables, not a struct offset: it moves whenever the
+        # image layout shifts (16.23.840 moved one such table by exactly one
+        # page). Keep opcodes/registers constrained, drop the address.
+        if ins.disp_size==4 and ins.disp_offset and not any(o.type==X86_OP_MEM and o.mem.base==X86_REG_RIP for o in ins.operands):
+            value=int.from_bytes(raw[off+ins.disp_offset:off+ins.disp_offset+4],'little',signed=False)
+            if value>=0x100000:
+                mask[off+ins.disp_offset:off+ins.disp_offset+4]=bytes(4)
     offset = operand_offset or {1:3, 7:2, 8:33}.get(key, 0)
     if key in (1,7,8):mask[offset:offset+4]=bytes(4)
     raw=raw[:used];mask=mask[:used]
@@ -87,10 +98,11 @@ for key,c in enumerate(future['checks']):
     if key==7:raw[2:6]=future['skin_offset'].to_bytes(4,'little')
     if key==8:raw[33:37]=future['skin_offset'].to_bytes(4,'little')
     c['rva']+=code_delta;c['hex']=raw.hex()
-fixtures=[old,profile,future,current,newest]
+fixtures=[old,profile,future,current,newest,latest]
+codecs=[1,1,1,2,3,3]
 test=['// Local reference fixtures and one synthetic relocated/layout-shifted update; no game execution.','#pragma once',
       'struct RuntimeFixtureBlock {uintptr_t rva;const BYTE* bytes;size_t size;};',
-      'struct RuntimeFixture {DWORD timestamp,size;uintptr_t player,champions,translate,update,push,stack,skin;const RuntimeFixtureBlock* blocks;size_t count;};']
+      'struct RuntimeFixture {DWORD timestamp,size;uintptr_t player,champions,translate,update,push,stack,skin;unsigned codec;const RuntimeFixtureBlock* blocks;size_t count;};']
 for family,source in enumerate(fixtures):
     for n,c in enumerate(source['checks']):test.append(f'constexpr BYTE fixture{family}Bytes{n}[]={{'+','.join('0x'+c['hex'][j:j+2] for j in range(0,len(c['hex']),2))+'};')
     test.append(f'static const RuntimeFixtureBlock fixture{family}Blocks[]={{')
@@ -99,6 +111,6 @@ for family,source in enumerate(fixtures):
 test.append('static const RuntimeFixture RuntimeFixtures[]={')
 for family,source in enumerate(fixtures):
     values=[source[k] for k in ['timestamp','image_size','player_slot','champion_slot','translate','update','push','stack_offset','skin_offset']]
-    test.append('{'+','.join(hex(v) for v in values)+f',fixture{family}Blocks,sizeof(fixture{family}Blocks)/sizeof(RuntimeFixtureBlock)'+'},')
+    test.append('{'+','.join(hex(v) for v in values)+f',{codecs[family]},fixture{family}Blocks,sizeof(fixture{family}Blocks)/sizeof(RuntimeFixtureBlock)'+'},')
 test.append('};')
 (native/'runtime_profile_test_fixtures.h').write_text('\n'.join(test)+'\n',encoding='utf8')

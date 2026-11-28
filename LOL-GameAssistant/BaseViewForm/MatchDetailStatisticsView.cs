@@ -1,5 +1,5 @@
-﻿using LOL_GameAssistant.Domain.GameData;
-using LOL_GameAssistant.Application.GameData;
+﻿using LOL_GameAssistant.Application.GameData;
+using LOL_GameAssistant.Domain.GameData;
 using LOL_GameAssistant.Domain.Matches;
 using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Infrastructure.Settings;
@@ -20,18 +20,24 @@ internal sealed class MatchDetailStatisticsView : Control, IThemeAware
     private string _viewer = "";
     private ThemePalette _palette = UiTheme.Palette;
     private long _version;
+
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal MatchDetailLayout LayoutMode { get; set; }
+
     internal IReadOnlyList<MatchParticipant> Players { get; private set; } = [];
     internal IReadOnlyList<string> Honors => Players.Select(p => MatchHonorCalculator.ForPlayer(_detail!, p).Text).ToArray();
+
     internal event Action<string>? PlayerRequested;
+
     private int S(int n) => n * DeviceDpi / 96;
+
     internal int MinimumContentWidth => S(LayoutMode switch
     {
         MatchDetailLayout.Matrix => Math.Max(900, 120 + Players.Count * 88),
         MatchDetailLayout.Dense => 920,
         _ => 1000
     });
+
     internal MatchDetailStatisticsView(IGameAssetService assets, IChampionCatalog champions)
     {
         _assets = assets; _champions = champions;
@@ -40,6 +46,7 @@ internal sealed class MatchDetailStatisticsView : Control, IThemeAware
         AccessibleRole = AccessibleRole.Table;
         ApplyTheme(_palette);
     }
+
     internal void SetDetail(MatchDetail detail, string viewer)
     {
         _version++; _lifetime.Cancel(); _lifetime.Dispose(); _lifetime = new();
@@ -58,12 +65,14 @@ internal sealed class MatchDetailStatisticsView : Control, IThemeAware
         if (detail.HasAugments()) _ = ResolveAugmentsAsync(Players.SelectMany(p => p.stats?.AugmentIds ?? []).Distinct().ToArray(), _version);
         Invalidate();
     }
+
     private void Load(string kind, int id)
     {
         if (id <= 0) return;
         _ = _images!.LoadAsync(kind, id);
         if (kind != "champion" && !_names.ContainsKey((kind, id))) _ = ResolveNameAsync(kind, id, _version, _lifetime.Token);
     }
+
     private async Task ResolveNameAsync(string kind, int id, long version, CancellationToken token)
     {
         try
@@ -78,6 +87,7 @@ internal sealed class MatchDetailStatisticsView : Control, IThemeAware
         }
         catch (Exception error) when (error is OperationCanceledException or HttpRequestException or IOException or InvalidOperationException) { }
     }
+
     private async Task ResolveAugmentsAsync(IReadOnlyList<int> ids, long version)
     {
         try
@@ -91,18 +101,22 @@ internal sealed class MatchDetailStatisticsView : Control, IThemeAware
         }
         catch (Exception error) when (error is HttpRequestException or IOException or InvalidOperationException) { }
     }
+
     private static int[] Items(MatchParticipantStats s) => [s.item0, s.item1, s.item2, s.item3, s.item4, s.item5, s.item6];
+
     private string DisplayName(MatchParticipant p)
     {
         var id = _detail!.participantIdentities.FirstOrDefault(i => i.participantId == p.participantId)?.player;
         string name = id?.GameName.Length > 0 ? id.GameName : id?.SummonerName.Length > 0 ? id.SummonerName : "身份未提供";
         return (id?.Puuid == _viewer ? "我 · " : "") + name;
     }
+
     private string Identity(MatchParticipant p)
     {
         var id = _detail!.participantIdentities.FirstOrDefault(i => i.participantId == p.participantId)?.player;
         return $"{DisplayName(p)}{(id?.TagLine.Length > 0 ? "#" + id.TagLine : "")} · {_champions.GetDisplayName(p.championId)} · 等级 {p.stats?.champLevel.ToString() ?? "—"}";
     }
+
     internal static (string Label, string Value)[] Metrics(MatchParticipant p)
     {
         var s = p.stats;
@@ -113,6 +127,7 @@ internal sealed class MatchDetailStatisticsView : Control, IThemeAware
             ("补刀", s?.HasFarmResult == true ? Number(s.totalMinionsKilled + s.neutralMinionsKilled) : "—"),
             ("视野", s?.HasVisionResult == true ? Number(s.visionScore) : "—"), ("控制", s == null ? "—" : s.totalTimeCrowdControlDealt + "s")];
     }
+
     private string Extras(MatchParticipant p)
     {
         var s = p.stats;
@@ -121,28 +136,36 @@ internal sealed class MatchDetailStatisticsView : Control, IThemeAware
         string honors = MatchHonorCalculator.ForPlayer(_detail!, p).Text;
         return $"{farm} · 连杀 {s.largestKillingSpree} · 多杀 {s.doubleKills}/{s.tripleKills}/{s.quadraKills}/{s.pentaKills}" + (honors.Length > 0 ? " · " + honors : "");
     }
+
     private IGrouping<int, MatchParticipant>[] Teams => Players.GroupBy(p => p.teamId).ToArray();
+
     private bool UsePairs(int width) => LayoutMode == MatchDetailLayout.Paired && Teams.Length == 2 && width >= S(1000);
+
     private int InventoryHeight(MatchParticipant p, int width)
     {
         int icons = 9 + (p.stats?.RuneIds.Count ?? 0);
         return Math.Max(1, (icons + Math.Max(1, width / S(25)) - 1) / Math.Max(1, width / S(25))) * S(26);
     }
+
     private int ExtraHeight(MatchParticipant p, int width)
     {
         using var font = new Font(UiMetrics.FontFamily, 8.25F);
         return Math.Max(S(23), TextRenderer.MeasureText(Extras(p), font, new Size(Math.Max(S(100), width - S(12)), int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + S(4));
     }
+
     private int PlayerHeight(MatchParticipant p, int width, bool paired) =>
         S(paired ? 80 : 46) + InventoryHeight(p, Math.Max(S(100), width - S(16))) + AugmentHeight(p, width) + ExtraHeight(p, width);
+
     private int AugmentHeight(MatchParticipant p, int width) => p.stats?.AugmentIds.Count > 0
         ? (int)Math.Ceiling(p.stats.AugmentIds.Count / (double)Math.Max(1, width / S(180))) * S(22) : 0;
+
     private int MatrixHonorHeight(int cell)
     {
         using var font = new Font(UiMetrics.FontFamily, 8.25F);
         return Math.Max(S(25), Players.Select(p => TextRenderer.MeasureText(MatchHonorCalculator.ForPlayer(_detail!, p).Text, font,
             new Size(Math.Max(1, cell), int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + S(4)).DefaultIfEmpty(S(25)).Max());
     }
+
     internal int MeasureContentHeight(int width)
     {
         if (_detail == null) return S(80);
@@ -165,6 +188,7 @@ internal sealed class MatchDetailStatisticsView : Control, IThemeAware
         else foreach (var team in Teams) y += S(48) + team.Sum(p => PlayerHeight(p, width, false));
         return y + Teams.Length * S(26) + S(30);
     }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e); _hits.Clear();
@@ -201,6 +225,7 @@ internal sealed class MatchDetailStatisticsView : Control, IThemeAware
         }
         DrawText(g, "多杀顺序：双 / 三 / 四 / 五；未提供字段显示 —。双击玩家查看战绩。", new(S(6), y, Width - S(12), S(26)), small, _palette.TextSecondary);
     }
+
     private void TeamHeading(Graphics g, IGrouping<int, MatchParticipant> team, Rectangle bounds, Font font)
     {
         bool own = team.Key == _detail!.GetParticipant(_viewer)?.teamId;
@@ -210,12 +235,14 @@ internal sealed class MatchDetailStatisticsView : Control, IThemeAware
         string outcome = result == null ? "胜负未提供" : result.Win ? "胜利" : "失败";
         DrawText(g, $"{teamName} · {outcome} · {team.Count()} 人 · {team.Sum(p => p.stats?.kills ?? 0)} 击杀 · {team.Sum(p => (long)(p.stats?.goldEarned ?? 0)):N0} 金币", bounds, font, own ? _palette.Accent : Color.FromArgb(220, 106, 123));
     }
+
     private void MetricHeader(Graphics g, Rectangle bounds, Font font)
     {
         int identity = S(210), cell = Math.Max(1, (bounds.Width - identity) / 8);
         DrawText(g, "玩家 / 英雄 / 等级", new(bounds.X + S(5), bounds.Y, identity, bounds.Height), font, _palette.TextSecondary);
         for (int i = 0; i < 8; i++) DrawText(g, Metrics(Players[0])[i].Label, new(bounds.X + identity + cell * i, bounds.Y, cell, bounds.Height), font, _palette.TextSecondary, true);
     }
+
     private void DrawPlayer(Graphics g, MatchParticipant p, Rectangle b, bool paired, Font font, Font small, Font bold)
     {
         bool self = _detail!.GetParticipant(_viewer)?.participantId == p.participantId;
@@ -251,6 +278,7 @@ internal sealed class MatchDetailStatisticsView : Control, IThemeAware
         y = Augments(g, p, x, y, inner, small);
         DrawText(g, Extras(p), new(x, y, inner, ExtraHeight(p, b.Width)), small, _palette.TextSecondary);
     }
+
     private int Inventory(Graphics g, MatchParticipant p, int x, int y, int width)
     {
         int start = x, right = x + width;
@@ -264,6 +292,7 @@ internal sealed class MatchDetailStatisticsView : Control, IThemeAware
         }
         return y + S(26);
     }
+
     private int Augments(Graphics g, MatchParticipant p, int x, int y, int width, Font font)
     {
         int start = x;
@@ -275,6 +304,7 @@ internal sealed class MatchDetailStatisticsView : Control, IThemeAware
         }
         return p.stats?.AugmentIds.Count > 0 ? y + S(22) : y;
     }
+
     private void Icon(Graphics g, string kind, int id, Rectangle b)
     {
         var image = _images?.Get(kind, id);
@@ -288,6 +318,7 @@ internal sealed class MatchDetailStatisticsView : Control, IThemeAware
         string title = kind switch { "champion" => _champions.GetDisplayName(id), "spell" => "召唤师技能", "rune" => "符文", _ => "装备" };
         _hits.Add((b, id <= 0 ? title + " · 空栏 / 未提供" : _names.GetValueOrDefault((kind, id), kind == "rune" && RuneStatShards.Find(id) is { } known ? known.Details : title + " #" + id), null));
     }
+
     private int DrawMatrix(Graphics g, int y, Font font, Font small, Font bold)
     {
         int label = S(120), cell = (Width - label) / Math.Max(1, Players.Count);
@@ -341,6 +372,7 @@ internal sealed class MatchDetailStatisticsView : Control, IThemeAware
         }
         return y;
     }
+
     private void DrawText(Graphics g, string text, Rectangle bounds, Font font, Color color, bool center = false)
     {
         if (bounds.Width <= 0 || bounds.Height <= 0) return;
@@ -348,19 +380,24 @@ internal sealed class MatchDetailStatisticsView : Control, IThemeAware
             TextFormatFlags.WordBreak | (center ? TextFormatFlags.HorizontalCenter : TextFormatFlags.Left));
         _hits.Add((bounds, text, null));
     }
+
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
         var hit = _hits.LastOrDefault(h => h.Bounds.Contains(e.Location));
         _tips.SetToolTip(this, hit.Text ?? "");
     }
+
     protected override void OnMouseDoubleClick(MouseEventArgs e)
     {
         base.OnMouseDoubleClick(e);
         string? puuid = _hits.LastOrDefault(h => h.Puuid != null && h.Bounds.Contains(e.Location)).Puuid;
         if (!string.IsNullOrWhiteSpace(puuid)) PlayerRequested?.Invoke(puuid);
     }
-    public void ApplyTheme(ThemePalette palette) { _palette = palette; BackColor = palette.SurfaceRaised; ForeColor = palette.TextPrimary; Invalidate(); }
+
+    public void ApplyTheme(ThemePalette palette)
+    { _palette = palette; BackColor = palette.SurfaceRaised; ForeColor = palette.TextPrimary; Invalidate(); }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing) { _version++; _lifetime.Cancel(); _lifetime.Dispose(); _images?.Dispose(); _tips.Dispose(); }

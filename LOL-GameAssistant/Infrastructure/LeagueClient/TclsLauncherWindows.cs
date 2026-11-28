@@ -42,7 +42,7 @@ internal static class TclsLauncherWindows
         {
             handle = OpenProcess(0x1000, false, process.Id);
             if (handle == IntPtr.Zero) return false;
-            var image = new StringBuilder(32768);int length = image.Capacity;
+            var image = new StringBuilder(32768); int length = image.Capacity;
             return QueryFullProcessImageName(handle, 0, image, ref length) &&
                 string.Equals(image.ToString(), executable, StringComparison.OrdinalIgnoreCase);
         }
@@ -51,11 +51,17 @@ internal static class TclsLauncherWindows
     }
 
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindow callback, IntPtr parameter);
+
     private delegate bool EnumWindow(IntPtr window, IntPtr parameter);
+
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out int pid);
+
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+
     [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+
     [DllImport("kernel32.dll", EntryPoint = "QueryFullProcessImageNameW", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder image, ref int length);
+
     [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
 }

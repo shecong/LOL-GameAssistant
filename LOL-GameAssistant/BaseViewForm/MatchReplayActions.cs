@@ -1,7 +1,7 @@
-using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
 using LOL_GameAssistant.Application.ClientFeatures;
 using LOL_GameAssistant.Bootstrap;
 using LOL_GameAssistant.Helper;
+using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
 
 namespace LOL_GameAssistant.BaseViewForm;
 

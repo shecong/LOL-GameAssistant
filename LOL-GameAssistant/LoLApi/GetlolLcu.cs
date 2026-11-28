@@ -9,6 +9,7 @@ namespace LOL_GameAssistant.LoLApi
     public static class GetlolLcu
     {
         public static IInfoMsgForm? _infoMsgForm;
+
         private static readonly Infrastructure.LeagueClient.LcuCredentialProbe Probe = new(ScanAuth, timedOut: () =>
             Helper.RuntimeDiagnostics.Report("LCU 探测", "超时", "系统探测超过 3 秒，已停止等待；后续请求共用正在进行的探测，不重复创建线程"));
 

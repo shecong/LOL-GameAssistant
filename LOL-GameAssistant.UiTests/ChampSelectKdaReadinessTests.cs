@@ -1,5 +1,5 @@
-using LOL_GameAssistant.Application.LeagueClient;
 using LOL_GameAssistant.Application.ChampionSelect;
+using LOL_GameAssistant.Application.LeagueClient;
 using LOL_GameAssistant.BaseViewForm;
 using LOL_GameAssistant.Domain.MatchAnalysis;
 using LOL_GameAssistant.Infrastructure.LeagueClient;
@@ -115,7 +115,9 @@ public sealed class ChampSelectKdaReadinessTests
         internal TimeSpan DueTime;
         internal TimeSpan Elapsed;
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
         public override long GetTimestamp() => Elapsed.Ticks;
+
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
             DueTime = dueTime;
@@ -145,52 +147,52 @@ public sealed class ChampSelectKdaReadinessTests
 
     [Fact]
     public void ReadinessRequiresEveryAllyButNotEnemiesAndAllowsEmptyHistory() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        using var page = new LiveGameForm();
-        T Field<T>(string name) => (T)typeof(LiveGameForm).GetField(name,
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(page)!;
-        var expected = Field<HashSet<string>>("_expectedChampSelectAssessmentPuuids");
-        var results = Field<Dictionary<string, PlayerRecentPerformanceEventArgs>>("_champSelectAssessments");
-        Assert.False(page.AreChampSelectAssessmentsReady);
-        expected.UnionWith(["ally1", "ally2"]);
-        var assessment = new RecentModePerformanceAssessment(MatchPerformanceTier.Upper, 88, 20, 55, "", 4.9, true, RecentPerformanceLabel.Upper);
-        results["ally1"] = new("ally1", "甲", true, assessment);
-        results["enemy"] = new("enemy", "敌方", false, assessment);
-        Assert.False(page.AreChampSelectAssessmentsReady);
-        results["ally2"] = new("ally2", "乙", true, null);
-        Assert.False(page.AreChampSelectAssessmentsReady);
-        results["ally2"] = new("ally2", "乙", true, assessment with { SampleSize = 0 });
-        Assert.True(page.AreChampSelectAssessmentsReady);
-    });
+            {
+                using var page = new LiveGameForm();
+                T Field<T>(string name) => (T)typeof(LiveGameForm).GetField(name,
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(page)!;
+                var expected = Field<HashSet<string>>("_expectedChampSelectAssessmentPuuids");
+                var results = Field<Dictionary<string, PlayerRecentPerformanceEventArgs>>("_champSelectAssessments");
+                Assert.False(page.AreChampSelectAssessmentsReady);
+                expected.UnionWith(["ally1", "ally2"]);
+                var assessment = new RecentModePerformanceAssessment(MatchPerformanceTier.Upper, 88, 20, 55, "", 4.9, true, RecentPerformanceLabel.Upper);
+                results["ally1"] = new("ally1", "甲", true, assessment);
+                results["enemy"] = new("enemy", "敌方", false, assessment);
+                Assert.False(page.AreChampSelectAssessmentsReady);
+                results["ally2"] = new("ally2", "乙", true, null);
+                Assert.False(page.AreChampSelectAssessmentsReady);
+                results["ally2"] = new("ally2", "乙", true, assessment with { SampleSize = 0 });
+                Assert.True(page.AreChampSelectAssessmentsReady);
+            });
 
     [Fact]
     public void RosterResetCancelsPendingDelayButKeepsSuccessfulDeliveryAndNewPhaseResets() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        using var page = new LiveGameForm();
-        T Field<T>(string name) => (T)typeof(LiveGameForm).GetField(name,
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(page)!;
-        ChampionSelectAnnouncementDelivery Current() => Field<ChampionSelectAnnouncementDelivery>("_champSelectAnnouncementDelivery");
-        void Reset() => typeof(LiveGameForm).GetMethod("ResetChampSelectAssessments",
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(page, null);
-        page.OnChampionSelectPhaseChanged(true);
-        var first = Current();
-        var token = Field<CancellationTokenSource>("_champSelectAnnouncementLifetime").Token;
-        int attempts = 0;
-        var pending = first.SendAsync(_ => { attempts++; return Task.FromResult(true); }, () => true, token);
-        page.OnChampionSelectPhaseChanged(true);
-        Assert.Same(first, Current());
-        Reset();
-        Pump(pending);
-        Assert.True(token.IsCancellationRequested);
-        Assert.Equal(0, attempts);
-        Assert.NotSame(first, Current());
-        var ready = Current();
-        Pump(ready.SendAsync(_ => Task.FromResult(true), () => true, default, initialDelay: TimeSpan.Zero));
-        Reset();
-        Assert.Same(ready, Current()); Assert.True(Current().IsSent);
-        page.OnChampionSelectPhaseChanged(false); page.OnChampionSelectPhaseChanged(true);
-        Assert.NotSame(ready, Current()); Assert.False(Current().IsSent);
-    });
+            {
+                using var page = new LiveGameForm();
+                T Field<T>(string name) => (T)typeof(LiveGameForm).GetField(name,
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(page)!;
+                ChampionSelectAnnouncementDelivery Current() => Field<ChampionSelectAnnouncementDelivery>("_champSelectAnnouncementDelivery");
+                void Reset() => typeof(LiveGameForm).GetMethod("ResetChampSelectAssessments",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(page, null);
+                page.OnChampionSelectPhaseChanged(true);
+                var first = Current();
+                var token = Field<CancellationTokenSource>("_champSelectAnnouncementLifetime").Token;
+                int attempts = 0;
+                var pending = first.SendAsync(_ => { attempts++; return Task.FromResult(true); }, () => true, token);
+                page.OnChampionSelectPhaseChanged(true);
+                Assert.Same(first, Current());
+                Reset();
+                Pump(pending);
+                Assert.True(token.IsCancellationRequested);
+                Assert.Equal(0, attempts);
+                Assert.NotSame(first, Current());
+                var ready = Current();
+                Pump(ready.SendAsync(_ => Task.FromResult(true), () => true, default, initialDelay: TimeSpan.Zero));
+                Reset();
+                Assert.Same(ready, Current()); Assert.True(Current().IsSent);
+                page.OnChampionSelectPhaseChanged(false); page.OnChampionSelectPhaseChanged(true);
+                Assert.NotSame(ready, Current()); Assert.False(Current().IsSent);
+            });
 
     [Fact]
     public async Task StageRosterOrSettingChangeDuringChatLookupPreventsPost()

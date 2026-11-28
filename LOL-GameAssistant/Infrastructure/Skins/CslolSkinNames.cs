@@ -1,6 +1,6 @@
+using LOL_GameAssistant.Application.Skins;
 using System.Globalization;
 using System.Text.Json;
-using LOL_GameAssistant.Application.Skins;
 
 namespace LOL_GameAssistant.Infrastructure.Skins;
 
@@ -17,6 +17,7 @@ public sealed class CslolSkinNames
     });
 
     public string Champion(string key) => Names.Value.Champions.GetValueOrDefault(key, key);
+
     public string Display(CslolSkinEntry entry)
     {
         string id = string.IsNullOrWhiteSpace(entry.ChromaId) ? entry.SkinId.ToString(CultureInfo.InvariantCulture) : entry.ChromaId;
@@ -26,15 +27,18 @@ public sealed class CslolSkinNames
             return parent + " · " + (entry.ChromaName ?? entry.ChromaId);
         return entry.DisplayName;
     }
+
     public bool Matches(CslolSkinEntry entry, string query) =>
         $"{Champion(entry.ChampionKey)} {entry.ChampionKey} {Display(entry)} {entry.DisplayName} {entry.SkinId} {entry.ChromaId}"
             .Contains(query.Trim(), StringComparison.OrdinalIgnoreCase);
+
     public string TranslateStatus(string status, IEnumerable<CslolSkinEntry> selected)
     {
         foreach (var entry in selected.OrderByDescending(e => e.DisplayName.Length))
             status = status.Replace(entry.DisplayName, Display(entry), StringComparison.Ordinal);
         return status;
     }
+
     private sealed record Snapshot
     {
         public Dictionary<string, string> Champions { get; init; } = new(StringComparer.OrdinalIgnoreCase);

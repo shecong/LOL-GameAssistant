@@ -9,6 +9,7 @@ namespace LOL_GameAssistant.BaseViewForm
         internal const int MaximumMessageLength = 4000;
         private readonly Queue<string> _messages = new();
         private DiagnosticEntry? _lastCoreDiagnostic;
+
         /// <summary>初始化 InfoMsgForm 的实例状态。</summary>
         public InfoMsgForm()
         {
@@ -110,7 +111,7 @@ namespace LOL_GameAssistant.BaseViewForm
             else
             {
                 chat_msg.Items.Clear();
-                    _messages.Clear();
+                _messages.Clear();
             }
         }
     }

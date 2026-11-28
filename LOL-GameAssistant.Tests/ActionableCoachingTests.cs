@@ -7,19 +7,36 @@ namespace LOL_GameAssistant.Tests;
 public sealed class ActionableCoachingTests
 {
     private static readonly DateTimeOffset Now = new(2026, 10, 21, 0, 0, 0, TimeSpan.Zero);
+
     private static AiGameContext Live => new()
     {
-        Phase = "InProgress", GameMode = "CLASSIC", MyChampionId = 1, MyChampion = "安妮", MyRole = "MIDDLE",
-        GameTimeSeconds = 650, CurrentGold = 1500, HasLiveClientData = true, MatchupChampion = "盖伦",
-        CurrentItems = ["鞋子"], AlliedChampions = ["安妮", "艾希"], EnemyChampions = ["盖伦"],
+        Phase = "InProgress",
+        GameMode = "CLASSIC",
+        MyChampionId = 1,
+        MyChampion = "安妮",
+        MyRole = "MIDDLE",
+        GameTimeSeconds = 650,
+        CurrentGold = 1500,
+        HasLiveClientData = true,
+        MatchupChampion = "盖伦",
+        CurrentItems = ["鞋子"],
+        AlliedChampions = ["安妮", "艾希"],
+        EnemyChampions = ["盖伦"],
         Telemetry = new()
         {
-            Gold = 1500, Level = 6, Health = 200, MaxHealth = 1000, ResourceType = "MANA", Resource = 100, MaxResource = 500,
+            Gold = 1500,
+            Level = 6,
+            Health = 200,
+            MaxHealth = 1000,
+            ResourceType = "MANA",
+            Resource = 100,
+            MaxResource = 500,
             Abilities = [new("Q", "碎裂之火", 3), new("R", "提伯斯之怒", 1)],
             Players = [new() { Key = "p0", Champion = "安妮", IsSelf = true, IsAlly = true, IsDead = false, HasItems = true },
                 new() { Key = "p1", Champion = "盖伦", IsAlly = false, IsDead = false, HasItems = true }]
         }
     };
+
     private const string Survival = """
         {"recommendations":[{"opportunityId":"survival.health","priority":"important","title":"先退出近身换血范围","actionKey":"survival:disengage","factIds":["champion","self.health"],"steps":["安妮先退到己方防御塔或队友后方，停止上前普攻换血。","留住控制技能保护撤退路线，确认安全后再处理补给。"],"conditions":"确认撤退路线可见且没有敌人正在包夹时","why":"当前生命只剩两成，安妮继续近身换血难以承受对方反击，应先保留控制换取退路。","expectedOutcome":"避免再承受一轮换血并保住回补机会","fallback":"退路被堵时先靠近可支援队友，保留控制阻止追击。","invalidWhen":"生命恢复到安全区间或退路发生变化时停止"}]}
         """;

@@ -1,6 +1,6 @@
-using System.Globalization;
 using LOL_GameAssistant.Domain.MatchAnalysis;
 using LOL_GameAssistant.Domain.Settings;
+using System.Globalization;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;

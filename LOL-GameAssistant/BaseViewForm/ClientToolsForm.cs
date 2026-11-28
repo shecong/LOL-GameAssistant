@@ -1,12 +1,11 @@
-using Button = AntdUI.Button;
-using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
-using PictureBox = AntdUI.Avatar;
 using LOL_GameAssistant.Application.ClientFeatures;
+using LOL_GameAssistant.Application.Files;
 using LOL_GameAssistant.Application.Insights;
 using LOL_GameAssistant.Application.Profiles;
-using LOL_GameAssistant.Helper;
-using LOL_GameAssistant.Application.Files;
 using LOL_GameAssistant.Bootstrap;
+using LOL_GameAssistant.Helper;
+using PictureBox = AntdUI.Avatar;
+using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -46,7 +45,7 @@ public sealed partial class ClientToolsForm : UserControl, IThemeAware
     };
 
     private readonly AntdUI.Label _backgroundPreviewCaption = Caption("", 260);
-    private readonly AntdUI.Label _profileIconPreviewCaption = Caption("", 180);
+    private readonly AntdUI.Label _profileIconPreviewCaption = Caption("", 260);
 
     private readonly PictureBox _backgroundPreview = new()
     {
@@ -238,13 +237,13 @@ public sealed partial class ClientToolsForm : UserControl, IThemeAware
         body.Controls.Add(ActionButton("更新在线状态", () =>
             _features.UpdateChatPresenceAsync(GetAvailabilityValue(), _statusMessage.Text)));
         body.Controls.Add(ActionButton("清除挑战角标", () => _features.ClearChallengeBadgesAsync()));
-        var identity = Button("边框 / 勋章 / 头衔 / 旗帜", (_, _) => {
-            using var picker = new ClientIdentityForm(AppCompositionRoot.ClientIdentityService);picker.ShowDialog(FindForm());
+        var identity = Button("边框 / 勋章 / 头衔 / 旗帜", (_, _) =>
+        {
+            using var picker = new ClientIdentityForm(AppCompositionRoot.ClientIdentityService); picker.ShowDialog(FindForm());
         });
-        identity.Name = "ClientIdentityOpen";body.Controls.Add(identity);
+        identity.Name = "ClientIdentityOpen"; body.Controls.Add(identity);
 
-        body.SetFlowBreak(body.Controls[body.Controls.Count - 1], true);
-        body.Controls.Add(PreviewBox("生涯背景", _backgroundPreview, _backgroundPreviewCaption,
+        var background = PreviewBox("生涯背景", _backgroundPreview, _backgroundPreviewCaption,
             _backgroundSkinId,
             Button("预览", async (_, _) => await PreviewBackgroundAsync()),
             Button("浏览选择", async (_, _) => await ChooseBackgroundAsync()),
@@ -252,8 +251,8 @@ public sealed partial class ClientToolsForm : UserControl, IThemeAware
             {
                 if (!TryParsePositive(_backgroundSkinId, "背景皮肤 ID", out long skinId)) return;
                 await RunAsync(() => _features.UpdateProfileBackgroundAsync(skinId));
-            })));
-        body.Controls.Add(PreviewBox("召唤师头像", _profileIconPreview, _profileIconPreviewCaption,
+            }));
+        var avatar = PreviewBox("召唤师头像", _profileIconPreview, _profileIconPreviewCaption,
             _profileIconId,
             Button("预览", async (_, _) => await PreviewProfileIconAsync()),
             Button("浏览选择", async (_, _) => await ChooseProfileIconAsync()),
@@ -261,7 +260,21 @@ public sealed partial class ClientToolsForm : UserControl, IThemeAware
             {
                 if (!TryParsePositive(_profileIconId, "头像 ID", out long iconId) || iconId > int.MaxValue) return;
                 await RunAsync(() => _features.SetProfileIconAsync((int)iconId));
-            })));
+            }));
+        var loadCurrent = Button("读取当前背景和头像", async (sender, _) =>
+        {
+            var button = (AntdUI.Button)sender!;
+            button.Enabled = background.Enabled = avatar.Enabled = false;
+            try { await LoadCurrentAppearanceAsync(); }
+            finally
+            {
+                if (!IsDisposed) button.Enabled = background.Enabled = avatar.Enabled = true;
+            }
+        });
+        body.Controls.Add(loadCurrent);
+        body.SetFlowBreak(loadCurrent, true);
+        body.Controls.Add(background);
+        body.Controls.Add(avatar);
         return card;
     }
 
@@ -408,19 +421,19 @@ public sealed partial class ClientToolsForm : UserControl, IThemeAware
         AntdUI.Button chooseButton,
         AntdUI.Button applyButton)
     {
-        var box = new AntdUI.Panel { Width = 530, Height = 200, Padding = new Padding(8), Radius = 8, BorderWidth = 1, Margin = new Padding(4) };
-        preview.Dock = DockStyle.Left;
-        var detail = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, Padding = new Padding(8, 0, 0, 0) };
-        detail.Controls.Add(new AntdUI.Label { Text = title, AutoSize = true, Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold) });
-        detail.Controls.Add(input);
-        detail.Controls.Add(caption);
+        var box = new TableLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, Padding = new Padding(8), Margin = new Padding(4) };
+        box.Controls.Add(new AntdUI.Label { Text = title, AutoSize = true, Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold) });
+        var imageRow = new Panel { Size = new Size(208, 96) };
+        preview.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+        imageRow.Controls.Add(preview);
+        box.Controls.Add(imageRow);
+        box.Controls.Add(input);
         var buttons = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
         buttons.Controls.Add(previewButton);
         buttons.Controls.Add(chooseButton);
         buttons.Controls.Add(applyButton);
-        detail.Controls.Add(buttons);
-        box.Controls.Add(detail);
-        box.Controls.Add(preview);
+        box.Controls.Add(buttons);
+        box.Controls.Add(caption);
         return box;
     }
 
@@ -455,14 +468,48 @@ public sealed partial class ClientToolsForm : UserControl, IThemeAware
         await PreviewProfileIconAsync();
     }
 
+    private async Task LoadCurrentAppearanceAsync()
+    {
+        SetStatus("正在读取当前背景和头像…", true);
+        try
+        {
+            var appearance = await _features.GetCurrentProfileAppearanceAsync();
+            if (IsDisposed) return;
+
+            long? background = appearance.BackgroundSkinId is > 0 ? appearance.BackgroundSkinId : null;
+            int? avatar = appearance.ProfileIconId is >= 0 ? appearance.ProfileIconId : null;
+            _backgroundSkinId.Text = background?.ToString() ?? "";
+            _profileIconId.Text = avatar?.ToString() ?? "";
+            ReplaceImage(_backgroundPreview, null);
+            ReplaceImage(_profileIconPreview, null);
+            _backgroundPreviewCaption.Text = background == null ? "客户端未返回当前背景 ID。" : "";
+            _profileIconPreviewCaption.Text = avatar == null ? "客户端未返回当前头像 ID。" : "";
+            await Task.WhenAll(
+                background.HasValue ? PreviewBackgroundAsync() : Task.CompletedTask,
+                avatar.HasValue ? PreviewProfileIconAsync() : Task.CompletedTask);
+
+            if (!IsDisposed)
+            {
+                bool loaded = _backgroundPreview.Image != null || _profileIconPreview.Image != null;
+                SetStatus(loaded ? "当前外观读取完成。" : "未读取到当前外观图片，请确认 LOL 客户端已登录。", loaded);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!IsDisposed) SetStatus($"读取当前外观失败：{ex.Message}", false);
+        }
+    }
+
     /// <summary>加载所选生涯背景的预览图。</summary>
     private async Task PreviewBackgroundAsync()
     {
         if (!TryParsePositive(_backgroundSkinId, "背景皮肤 ID", out long skinId)) return;
+        string requestedId = _backgroundSkinId.Text;
         _backgroundPreviewCaption.Text = "正在从客户端皮肤库存读取预览…";
         try
         {
             ClientSkinPreview? preview = await _features.GetProfileSkinPreviewAsync(skinId);
+            if (IsDisposed || _backgroundSkinId.Text != requestedId) return;
             if (preview?.ImageBytes is not { Length: > 0 })
             {
                 _backgroundPreviewCaption.Text = "客户端库存中未找到该皮肤；仍可按 ID 应用。";
@@ -473,7 +520,8 @@ public sealed partial class ClientToolsForm : UserControl, IThemeAware
         }
         catch (Exception ex)
         {
-            _backgroundPreviewCaption.Text = $"预览失败：{ex.Message}";
+            if (!IsDisposed && _backgroundSkinId.Text == requestedId)
+                _backgroundPreviewCaption.Text = $"预览失败：{ex.Message}";
         }
     }
 
@@ -550,11 +598,17 @@ public sealed partial class ClientToolsForm : UserControl, IThemeAware
     /// <summary>加载所选召唤师头像的预览图。</summary>
     private async Task PreviewProfileIconAsync()
     {
-        if (!TryParsePositive(_profileIconId, "头像 ID", out long iconId) || iconId > int.MaxValue) return;
+        string requestedId = _profileIconId.Text;
+        if (!int.TryParse(requestedId, out int iconId) || iconId < 0)
+        {
+            SetStatus("头像 ID 必须是非负整数。", false);
+            return;
+        }
         _profileIconPreviewCaption.Text = "正在读取客户端头像…";
         try
         {
-            byte[]? bytes = await _profileIcons.GetProfileIconAsync((int)iconId);
+            byte[]? bytes = await _profileIcons.GetProfileIconAsync(iconId);
+            if (IsDisposed || _profileIconId.Text != requestedId) return;
             if (bytes is not { Length: > 0 })
             {
                 _profileIconPreviewCaption.Text = "客户端未返回该头像资源；仍可按 ID 应用。";
@@ -565,7 +619,8 @@ public sealed partial class ClientToolsForm : UserControl, IThemeAware
         }
         catch (Exception ex)
         {
-            _profileIconPreviewCaption.Text = $"预览失败：{ex.Message}";
+            if (!IsDisposed && _profileIconId.Text == requestedId)
+                _profileIconPreviewCaption.Text = $"预览失败：{ex.Message}";
         }
     }
 

@@ -12,13 +12,29 @@ public partial class SettingForm
         var directory = new SettingsDashboard { Name = "aiSectionDirectory", Dock = DockStyle.Right, Width = 210, Padding = new Padding(8, 12, 8, 8) };
         var menu = new AntdUI.Menu
         {
-            Name = "aiSectionNavigation", Dock = DockStyle.Fill, Mode = AntdUI.TMenuMode.Inline,
-            Font = new Font(UiMetrics.FontFamily, 10F), AccessibleName = "AI 与推荐功能目录"
+            Name = "aiSectionNavigation",
+            Dock = DockStyle.Fill,
+            Mode = AntdUI.TMenuMode.Inline,
+            Font = new Font(UiMetrics.FontFamily, 10F),
+            AccessibleName = "AI 与推荐功能目录"
         };
-        var heading = new AntdUI.Label { Text = "本页功能", Dock = DockStyle.Top, Height = 36,
-            Padding = new Padding(12, 0, 0, 0), Font = new Font(UiMetrics.FontFamily, 11F, FontStyle.Bold) };
-        var compactNavigation = new AntdUI.Select { Name = "aiCompactNavigation", AccessibleName = "AI 与推荐功能目录",
-            List = true, DropDownArrow = true, Dock = DockStyle.Fill, Visible = false };
+        var heading = new AntdUI.Label
+        {
+            Text = "本页功能",
+            Dock = DockStyle.Top,
+            Height = 36,
+            Padding = new Padding(12, 0, 0, 0),
+            Font = new Font(UiMetrics.FontFamily, 11F, FontStyle.Bold)
+        };
+        var compactNavigation = new AntdUI.Select
+        {
+            Name = "aiCompactNavigation",
+            AccessibleName = "AI 与推荐功能目录",
+            List = true,
+            DropDownArrow = true,
+            Dock = DockStyle.Fill,
+            Visible = false
+        };
         directory.Controls.Add(menu); directory.Controls.Add(compactNavigation); directory.Controls.Add(heading);
         page.Dock = DockStyle.Fill;
         host.Controls.Add(page); host.Controls.Add(directory);

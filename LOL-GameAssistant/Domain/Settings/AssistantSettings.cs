@@ -11,6 +11,7 @@ public sealed class AssistantSettings
 {
     /// <summary>界面配色：跟随系统、浅色或深色。</summary>
     public string ThemeMode { get; set; } = "System";
+
     public LiveGameLayout LiveGameLayout { get; set; } = LiveGameLayout.Classic;
     public LOL_GameAssistant.Domain.Matches.LiveHistoryFilter LiveHistoryFilter { get; set; }
     public string LanguageMode { get; set; } = "zh-CN";
@@ -42,6 +43,8 @@ public sealed class AssistantSettings
     public string BattleOverlayHotkey { get; set; } = "Oem3";
     public bool HoldToTopOnlyWhenLeagueFocused { get; set; } = true;
     public int QuickMessageSendIntervalSeconds { get; set; } = 3;
+    internal const int MaximumQuickShoutTypingDelayMilliseconds = 100;
+    public int QuickShoutTypingDelayMilliseconds { get; set; }
     public string QuickMessageCustomPhrases { get; set; } = "";
     public bool QuickShoutPerCharacter { get; set; }
     public bool QuickShoutSendToAll { get; set; }
@@ -61,11 +64,13 @@ public sealed class AssistantSettings
 
     /// <summary>对局中双方近期 KDA 评估齐备后，通过游戏内喊话发送一次。</summary>
     public bool GameKdaAnnouncementEnabled { get; set; }
+
     public bool GameKdaPremadeAnnouncementEnabled { get; set; } = true;
     public int RecentPerformanceMinimumGames { get; set; } = 10;
 
     /// <summary>游戏前台手动发送双方 KDA，独立于自动发送开关。</summary>
     public bool GameKdaHotkeyEnabled { get; set; } = true;
+
     public string GameKdaHotkey { get; set; } = "F9";
 
     /// <summary>小键盘 1–5 为蓝方，6–9、0 为红方，单独发送一名玩家的犀利测评。</summary>
@@ -76,6 +81,7 @@ public sealed class AssistantSettings
 
     /// <summary>OCR 校准的首行与续行宽度，按半角显示单位保存。</summary>
     public int GameChatFirstLineWidth { get; set; } = 30;
+
     public int GameChatContinuationLineWidth { get; set; } = 70;
 
     /// <summary>保留旧配置兼容；当前对局 KDA 汇总统一合并发送，每条最多两名同队玩家，每名玩家用【】包围并对齐到独立显示行，玩家之间不插入空白行。</summary>
@@ -162,6 +168,7 @@ public sealed class AssistantSettings
         RecentPerformanceMinimumGames = Math.Clamp(RecentPerformanceMinimumGames, 1, 50);
         QuickShoutSelectedPhrases ??= new List<string>();
         QuickMessageSendIntervalSeconds = Math.Clamp(QuickMessageSendIntervalSeconds, 2, 30);
+        QuickShoutTypingDelayMilliseconds = Math.Clamp(QuickShoutTypingDelayMilliseconds, 0, MaximumQuickShoutTypingDelayMilliseconds);
         AutoAcceptDelayMinMilliseconds = Math.Clamp(AutoAcceptDelayMinMilliseconds, 0, 15000);
         AutoAcceptDelayMaxMilliseconds = Math.Clamp(AutoAcceptDelayMaxMilliseconds, 0, 15000);
         if (AutoAcceptDelayMinMilliseconds > AutoAcceptDelayMaxMilliseconds)

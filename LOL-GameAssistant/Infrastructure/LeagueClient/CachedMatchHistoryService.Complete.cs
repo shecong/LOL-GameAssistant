@@ -1,8 +1,7 @@
+using LOL_GameAssistant.Application.Matches;
+using LOL_GameAssistant.Infrastructure.GameData;
 using System.IO.Compression;
 using System.Text.Json;
-using LOL_GameAssistant.Application.Matches;
-using LOL_GameAssistant.Domain.Matches;
-using LOL_GameAssistant.Infrastructure.GameData;
 
 namespace LOL_GameAssistant.Infrastructure.LeagueClient;
 

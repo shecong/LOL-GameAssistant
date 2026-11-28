@@ -13,9 +13,12 @@ public static class LoungeContent
         new("wait", "等我上线", "wait", "#14B8A6"), new("win", "今晚连胜！", "excited", "#EF4444"),
         new("question", "发生什么事了？", "question", "#64748B"), new("rest", "休息一把", "sleep", "#6366F1")
     ];
+
     public static readonly string[] Positions = ["任意位置", "上单", "打野", "中单", "下路", "辅助"];
     public static readonly string[] Ranks = ["不限段位", "黑铁", "青铜", "白银", "黄金", "铂金", "翡翠", "钻石", "大师", "宗师", "王者"];
+
     public static LoungeSticker? Sticker(string id) => Stickers.FirstOrDefault(s => s.Id == id);
+
     public static (string Kind, string Text) ValidateSend(LoungeSend request)
     {
         if (request == null || !Guid.TryParseExact(request.ClientId, "N", out _))
@@ -31,9 +34,11 @@ public static class LoungeContent
                 if (mentions.Length > 5 || mentions.Any(id => id == null || id.Length != 64 || !id.All(Uri.IsHexDigit)))
                     throw new ArgumentException("每条消息最多提及 5 位有效成员。");
                 return mentions.Length == 0 ? ("chat", text) : ("mention", Serialize(new LoungeChatContent(text, mentions)));
+
             case "sticker":
                 if (Sticker(request.Text) == null) throw new ArgumentException("只能发送内置表情包。");
                 return ("sticker", request.Text);
+
             case "recruit":
                 var r = request.Recruitment;
                 if (r == null || string.IsNullOrWhiteSpace(r.Region) || r.Region.Length > 40 ||
@@ -43,17 +48,22 @@ public static class LoungeContent
                 string region = LoungeRules.Clean(r.Region, 40).Trim();
                 if (region.Length == 0) throw new ArgumentException("请选择有效的招募大区。");
                 return ("recruit", Serialize(r with { Region = region, Note = LoungeRules.Clean(r.Note, 120).Trim() }));
+
             default: throw new ArgumentException("不支持该消息类型；只允许文字、招募卡片和内置表情包。");
         }
     }
+
     public static string Serialize<T>(T value) => JsonSerializer.Serialize(value);
+
     public static T? Parse<T>(string text)
     {
         try { return JsonSerializer.Deserialize<T>(text); }
         catch (JsonException) { return default; }
     }
+
     public static string[] Mentions(LoungeMessage message) => message.Kind == "mention"
         ? Parse<LoungeChatContent>(message.Text)?.Mentions ?? [] : [];
+
     public static string Display(LoungeMessage message) => message.Kind switch
     {
         "sticker" => Sticker(message.Text) is { } sticker ? "[表情包] " + sticker.Caption : "[未知表情包]",

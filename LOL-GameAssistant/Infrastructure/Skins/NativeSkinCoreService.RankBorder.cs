@@ -1,5 +1,5 @@
-using System.Text.RegularExpressions;
 using LOL_GameAssistant.Domain.Skins;
+using System.Text.RegularExpressions;
 
 namespace LOL_GameAssistant.Infrastructure.Skins;
 
@@ -15,7 +15,7 @@ public sealed partial class NativeSkinCoreService
     {
         Check(revision);
         var reply = await transport.InvokeAsync(["rank-border-catalog"], token).ConfigureAwait(false);
-        Check(revision);token.ThrowIfCancellationRequested();
+        Check(revision); token.ThrowIfCancellationRequested();
         // No capability flag means no native writes, including for historical DLLs.
         if (!reply.RankBorderSupported) throw new SkinCoreException("rank_border_not_supported");
         if (!reply.Ok || !reply.Independent || reply.OriginalRequired || !Regex.IsMatch(reply.Session, "\\A[0-9a-f]{16}\\z"))
@@ -31,7 +31,7 @@ public sealed partial class NativeSkinCoreService
             _borderSession = reply.Session; _borderProfile = reply.RankBorderProfile;
             _borderReference = reply.ReferenceSha256;
             _borderBaseline = reply.RankBorderEntries.Any(entry => entry.Id == reply.RankBorderBaselineId) ? reply.RankBorderBaselineId : reply.RankBorderId;
-            _borderChanged = reply.RankBorderBaselineAvailable;_borderRecoveryNeeded = false;
+            _borderChanged = reply.RankBorderBaselineAvailable; _borderRecoveryNeeded = false;
         }
         return reply;
     }
@@ -61,8 +61,18 @@ public sealed partial class NativeSkinCoreService
                 restore && result.RankBorderDisplayState == "not_present" && result.RankBorderDisplayCount == 0) &&
             (!restore || result.RankBorderRestoreVerified == true);
         if (verified && restore) _borderChanged = false;
-        Log(new { stage = "rank_border_result", result.RequestId, session, profile, selected, verified,
-            result.RankBorderDisplayVerified, result.RankBorderDisplayCount, result.RankBorderDisplayState });
+        Log(new
+        {
+            stage = "rank_border_result",
+            result.RequestId,
+            session,
+            profile,
+            selected,
+            verified,
+            result.RankBorderDisplayVerified,
+            result.RankBorderDisplayCount,
+            result.RankBorderDisplayState
+        });
         return result with { StateVerified = verified, RankBorderRestoreVerified = restore ? verified : null };
     }
 
@@ -71,20 +81,28 @@ public sealed partial class NativeSkinCoreService
         {
             if (!Regex.IsMatch(profile, "\\A[a-zA-Z0-9_.:-]{1,96}\\z") || !Regex.IsMatch(id, "\\A[A-Z]{1,20}\\z"))
                 throw new SkinCoreException("invalid_rank_border_entry");
-            Check(revision);ct.ThrowIfCancellationRequested();
+            Check(revision); ct.ThrowIfCancellationRequested();
             SkinCoreReply result;
             try { result = await transport.InvokeAsync(["rank-border-auto", profile, id], ct).ConfigureAwait(false); }
-            catch (SkinCoreException error) when (error.OutcomeUnknown) { _borderRecoveryNeeded = true;throw; }
+            catch (SkinCoreException error) when (error.OutcomeUnknown) { _borderRecoveryNeeded = true; throw; }
             bool verified = Enabled && revision == Interlocked.Read(ref _revision) && result.Ok && result.Independent && !result.OriginalRequired &&
                 result.Invoked && result.StateVerified && result.TransportHookReleased == true && result.RankBorderSupported && result.RankBorderBaselineAvailable &&
                 result.RankBorderDisplayVerified == true && result.RankBorderDisplayCount is > 0 and <= 16 &&
                 result.RankBorderProfile == profile && result.RankBorderId == id && Regex.IsMatch(result.Session, "\\A[0-9a-f]{16}\\z") &&
                 result.RankBorderEntries.Any(entry => entry.Id == result.RankBorderBaselineId);
-            if (!verified) { _borderRecoveryNeeded = true;throw new SkinCoreException("request_outcome_unknown", true); }
-            _borderSession = result.Session;_borderProfile = profile;_borderReference = result.ReferenceSha256;
-            _borderBaseline = result.RankBorderBaselineId;_borderChanged = true;_borderRecoveryNeeded = false;
-            Log(new { stage = "rank_border_loading_applied", result.Session, id, result.Pid,
-                result.RankBorderDisplayVerified, result.RankBorderDisplayCount, visualConfirmed = false });
+            if (!verified) { _borderRecoveryNeeded = true; throw new SkinCoreException("request_outcome_unknown", true); }
+            _borderSession = result.Session; _borderProfile = profile; _borderReference = result.ReferenceSha256;
+            _borderBaseline = result.RankBorderBaselineId; _borderChanged = true; _borderRecoveryNeeded = false;
+            Log(new
+            {
+                stage = "rank_border_loading_applied",
+                result.Session,
+                id,
+                result.Pid,
+                result.RankBorderDisplayVerified,
+                result.RankBorderDisplayCount,
+                visualConfirmed = false
+            });
             return result;
         }, token);
 }

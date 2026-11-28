@@ -5,7 +5,6 @@ using LOL_GameAssistant.Domain.LeagueClient;
 using LOL_GameAssistant.Domain.LiveGame;
 using LOL_GameAssistant.Domain.Players;
 using LOL_GameAssistant.Domain.Ranked;
-using LOL_GameAssistant.Domain.Matches;
 
 namespace LOL_GameAssistant.Application.LiveGame;
 
@@ -24,7 +23,10 @@ public sealed class BattleOverlayService(IPlayerProfileService profiles, IRanked
         object sync = new();
         var current = BattleOverlayPlayer.Create(member, member.SummonerName, null, [], session.QueueId, session.GameMode) with
         {
-            ProfileLoaded = false, RankLoaded = false, HistoryLoaded = false, HistoryComplete = false
+            ProfileLoaded = false,
+            RankLoaded = false,
+            HistoryLoaded = false,
+            HistoryComplete = false
         };
         void Publish() { if (!cancellationToken.IsCancellationRequested) onUpdated?.Invoke(current); }
         async Task LoadProfileAsync()
@@ -51,12 +53,18 @@ public sealed class BattleOverlayService(IPlayerProfileService profiles, IRanked
             var recent = await _history.LoadAsync(member, session, cancellationToken);
             var stats = BattleHistoryStatistics.Analyze(recent.Games, member.Puuid, member.ChampionId, session.QueueId, session.GameMode,
                 MatchAnalysisSettings.Policy())
-                with { WindowGames = recent.WindowGames };
+                with
+            { WindowGames = recent.WindowGames };
             lock (sync)
             {
-                current = current with { History = stats, HistoryLoaded = recent.Loaded,
+                current = current with
+                {
+                    History = stats,
+                    HistoryLoaded = recent.Loaded,
                     HistoryComplete = recent.Complete && stats.UnknownResults == 0,
-                    HistoryAcquiredAt = recent.AcquiredAt, HistoryFromCache = recent.FromCache };
+                    HistoryAcquiredAt = recent.AcquiredAt,
+                    HistoryFromCache = recent.FromCache
+                };
                 Publish();
             }
         }

@@ -3,7 +3,9 @@ namespace LOL_GameAssistant.Infrastructure.GameData;
 internal interface ILocalCacheStore
 {
     string DirectoryPath { get; }
+
     (int Entries, long Bytes) MeasureMemory();
+
     void Clear();
 }
 
@@ -11,6 +13,7 @@ internal static class LocalCacheRegistry
 {
     private static readonly object Sync = new();
     private static readonly List<WeakReference<ILocalCacheStore>> Stores = [];
+
     internal static void Register(ILocalCacheStore store)
     {
         lock (Sync)
@@ -19,6 +22,7 @@ internal static class LocalCacheRegistry
             Stores.Add(new(store));
         }
     }
+
     internal static ILocalCacheStore[] Find(string root)
     {
         string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));

@@ -1,5 +1,3 @@
-using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
-using PictureBox = AntdUI.Avatar;
 using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.Application.Matches;
 using LOL_GameAssistant.Application.Teams;
@@ -10,6 +8,8 @@ using LOL_GameAssistant.Domain.Matches;
 using LOL_GameAssistant.Domain.Teams;
 using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Infrastructure.GameData;
+using PictureBox = AntdUI.Avatar;
+using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
 
 namespace LOL_GameAssistant.BaseViewForm
 {
@@ -29,6 +29,7 @@ namespace LOL_GameAssistant.BaseViewForm
         private readonly Dictionary<string, PerformanceTagLabel> _performanceTagsByPuuid = new(StringComparer.Ordinal);
         private readonly ToolTip _assetToolTip = new();
         private readonly AssetDetailToolTip _detailToolTip = new();
+
         /// <summary>点击玩家头像后选中的玩家 puuid（用于跳转战绩查询）。</summary>
         public string? SelectedPlayerPuuid { get; private set; }
 
@@ -345,8 +346,13 @@ namespace LOL_GameAssistant.BaseViewForm
             {
                 int top = panel.Height;
                 panel.Height += 24;
-                var badges = new MatchHonorBadges { Honors = honors, Location = new Point(70, top),
-                    Size = new Size(370, 22), AccessibleName = honors.Text };
+                var badges = new MatchHonorBadges
+                {
+                    Honors = honors,
+                    Location = new Point(70, top),
+                    Size = new Size(370, 22),
+                    AccessibleName = honors.Text
+                };
                 _assetToolTip.SetToolTip(badges, MatchHonorCalculator.Explanation);
                 panel.Controls.Add(badges);
             }
@@ -540,7 +546,8 @@ namespace LOL_GameAssistant.BaseViewForm
                 var icon = new PictureBox
                 {
                     Location = new Point(70 + index * 29, _gameInfo.IsAugmentAram() ? 160 : 109),
-                    Size = new Size(25, 25), ImageFit = AntdUI.TFit.Contain
+                    Size = new Size(25, 25),
+                    ImageFit = AntdUI.TFit.Contain
                 };
                 panel.Controls.Add(icon);
                 icon.Disposed += (_, _) => icon.Image?.Dispose();
@@ -726,6 +733,5 @@ namespace LOL_GameAssistant.BaseViewForm
                 return null;
             }
         }
-
     }
 }

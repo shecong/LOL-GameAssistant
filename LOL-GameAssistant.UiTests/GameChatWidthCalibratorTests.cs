@@ -82,8 +82,11 @@ public class GameChatWidthCalibratorTests
     private sealed class MemoryStore : IApplicationSettingsStore
     {
         public int Saves { get; private set; }
+
         public AssistantSettings Load() => new();
+
         public void Save(AssistantSettings settings) => Saves++;
+
         public string GetStoragePath() => "unused";
     }
 }

@@ -1,7 +1,7 @@
-using System.Net;
 using LOL_GameAssistant.Application.LeagueClient;
 using LOL_GameAssistant.Infrastructure.LeagueClient;
 using Newtonsoft.Json.Linq;
+using System.Net;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;
@@ -66,21 +66,28 @@ public sealed class ProfileIconApplyTests
     {
         public List<(string Method, string Endpoint, string Body, CancellationToken Token)> Calls { get; } = [];
         public bool Accepted { get; init; } = true;
+
         public Task<bool> PutAsync(string endpoint, string jsonBody, CancellationToken cancellationToken = default)
         {
             Calls.Add(("PUT", endpoint, jsonBody, cancellationToken));
             return Task.FromResult(Accepted);
         }
+
         public Task<string?> GetStringAsync(string endpoint, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
         public Task<byte[]?> GetBytesAsync(string endpoint, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
         public Task<bool> PostAsync(string endpoint, string jsonBody, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
         public Task<bool> PatchAsync(string endpoint, string jsonBody, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
         public Task<bool> DeleteAsync(string endpoint, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
     private sealed class ClassifiedSender : Sender, ILcuResultRequestSender
     {
         public LcuResponse<byte[]> Response { get; init; } = new([], HttpStatusCode.NoContent, LcuFailure.None);
+
         public Task<LcuResponse<byte[]>> SendAsync(string method, string endpoint, string? body = null, CancellationToken cancellationToken = default)
         {
             Calls.Add((method, endpoint, body ?? "", cancellationToken));

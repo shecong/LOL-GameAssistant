@@ -23,7 +23,9 @@ public sealed class FriendActivityTests
     {
         var first = new JObject
         {
-            ["puuid"] = "empty", ["gameName"] = "空活动好友", ["availability"] = "away",
+            ["puuid"] = "empty",
+            ["gameName"] = "空活动好友",
+            ["availability"] = "away",
             ["lol"] = new JObject { ["queueId"] = JToken.Parse(value), ["timeStamp"] = JToken.Parse(value) }
         };
         var result = await Create(new JArray(first, ActiveFriend(), new JObject
@@ -59,9 +61,16 @@ public sealed class FriendActivityTests
 
     private static JObject ActiveFriend() => new()
     {
-        ["puuid"] = "active", ["gameName"] = "正常好友", ["availability"] = "chat",
-        ["lol"] = new JObject { ["queueId"] = 420, ["timeStamp"] = 1700000000000L,
-            ["gameStatus"] = "inGame", ["gameQueueType"] = "RANKED_SOLO_5x5" }
+        ["puuid"] = "active",
+        ["gameName"] = "正常好友",
+        ["availability"] = "chat",
+        ["lol"] = new JObject
+        {
+            ["queueId"] = 420,
+            ["timeStamp"] = 1700000000000L,
+            ["gameStatus"] = "inGame",
+            ["gameQueueType"] = "RANKED_SOLO_5x5"
+        }
     };
 
     private static LcuClientFeatureService Create(JArray friends) => new(Service<ILcuRequestSender>((method, args) =>

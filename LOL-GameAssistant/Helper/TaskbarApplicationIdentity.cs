@@ -87,7 +87,8 @@ internal static class TaskbarApplicationIdentity
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct PropertyKey(Guid format, uint id) { public Guid Format = format; public uint Id = id; }
+    private struct PropertyKey(Guid format, uint id)
+    { public Guid Format = format; public uint Id = id; }
 
     // PROPVARIANT is 24 bytes on x64 and 16 on x86.
     [StructLayout(LayoutKind.Sequential)]
@@ -101,16 +102,22 @@ internal static class TaskbarApplicationIdentity
     private interface IPropertyStore
     {
         void GetCount(out uint count);
+
         void GetAt(uint index, out PropertyKey key);
+
         void GetValue(ref PropertyKey key, out PropVariant value);
+
         void SetValue(ref PropertyKey key, ref PropVariant value);
+
         void Commit();
     }
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
+
     [DllImport("shell32.dll")]
     private static extern int SHGetPropertyStoreForWindow(nint handle, ref Guid iid, out IPropertyStore store);
+
     [DllImport("ole32.dll")]
     private static extern int PropVariantClear(ref PropVariant value);
 }

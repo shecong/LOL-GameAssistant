@@ -10,6 +10,7 @@ internal sealed class RewardSelectionForm : BorderlessAntdWindow, IThemeAware
     private readonly FlowLayoutPanel _content = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, Padding = new Padding(16) };
     private readonly AntdUI.Label _status = new() { Dock = DockStyle.Bottom, Height = 60, TextMultiLine = true, Padding = new Padding(16) };
     private bool _busy;
+
     internal RewardSelectionForm(IClientFeatureService features)
     {
         _features = features; Text = "待领取奖励 · 扫描与领取"; Size = new Size(760, 620); MinimumSize = new Size(720, 450); StartPosition = FormStartPosition.CenterParent;
@@ -31,6 +32,7 @@ internal sealed class RewardSelectionForm : BorderlessAntdWindow, IThemeAware
         Controls.Add(_content); Controls.Add(_status); Controls.Add(shop); Controls.Add(claimAll); Controls.Add(refresh); AntdWindowChrome.AddHeader(this);
         Shown += async (_, _) => await RefreshAsync(); Disposed += (_, _) => _requests.Dispose(); UiTheme.Apply(this);
     }
+
     private async Task RefreshAsync()
     {
         if (_busy || IsDisposed) return; _busy = true;
@@ -87,8 +89,16 @@ internal sealed class RewardSelectionForm : BorderlessAntdWindow, IThemeAware
                 }
                 if (lines.Length > 1)
                 {
-                    var detail = new AntdUI.Input { Text = lines[1].Replace("\n", Environment.NewLine), Width = 650, Height = 260,
-                        Multiline = true, ReadOnly = true, AutoScroll = true, Visible = false };
+                    var detail = new AntdUI.Input
+                    {
+                        Text = lines[1].Replace("\n", Environment.NewLine),
+                        Width = 650,
+                        Height = 260,
+                        Multiline = true,
+                        ReadOnly = true,
+                        AutoScroll = true,
+                        Visible = false
+                    };
                     string expand = source.Source == "好运魄罗" ? "查看礼包状态" : source.Source == "掌盟活动目录" ? "查看掌盟活动清单" : "查看每级奖励";
                     var toggle = new AntdUI.Button { Text = expand, AutoSize = true };
                     toggle.Click += (_, _) => { detail.Visible = !detail.Visible; toggle.Text = detail.Visible ? "收起奖励明细" : expand; };
@@ -102,5 +112,6 @@ internal sealed class RewardSelectionForm : BorderlessAntdWindow, IThemeAware
         catch (Exception e) { if (!IsDisposed) _status.Text = e.Message; }
         finally { _busy = false; }
     }
+
     public void ApplyTheme(ThemePalette palette) => AntdContentTheme.Apply(this, palette);
 }

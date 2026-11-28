@@ -1,5 +1,5 @@
-using System.Text.Json;
 using LOL_GameAssistant.Infrastructure.Pengu;
+using System.Text.Json;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;

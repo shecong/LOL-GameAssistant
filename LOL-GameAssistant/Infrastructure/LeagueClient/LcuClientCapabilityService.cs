@@ -10,7 +10,10 @@ public sealed class LcuClientCapabilityService(ILcuRequestSender lcu) : IClientC
     private ClientCapabilitySnapshot? _snapshot;
     private long _generation;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Method, string Path), ClientCapability> _observations = new();
-    public void Invalidate() { Interlocked.Increment(ref _generation); _snapshot = null; _observations.Clear(); }
+
+    public void Invalidate()
+    { Interlocked.Increment(ref _generation); _snapshot = null; _observations.Clear(); }
+
     public void Observe(string method, string path, System.Net.HttpStatusCode? status, LcuFailure failure)
     {
         if (path.StartsWith("/swagger/", StringComparison.Ordinal)) return;
@@ -23,8 +26,10 @@ public sealed class LcuClientCapabilityService(ILcuRequestSender lcu) : IClientC
         if (_observations.Count > 1024) _observations.Clear();
         _observations[(method.ToUpperInvariant(), route)] = new(method.ToUpperInvariant(), route, state, reason);
     }
+
     private ClientCapabilitySnapshot Merge(ClientCapabilitySnapshot value) => value with
     { Capabilities = value.Capabilities.Where(c => !_observations.ContainsKey((c.Method, c.Path))).Concat(_observations.Values).ToArray() };
+
     public async Task<ClientCapabilitySnapshot> RefreshAsync(CancellationToken token = default, bool force = false)
     {
         if (!force && _snapshot is { } cached && DateTimeOffset.UtcNow - cached.CheckedAt < TimeSpan.FromMinutes(5)) return Merge(cached);
@@ -58,6 +63,7 @@ public sealed class LcuClientCapabilityService(ILcuRequestSender lcu) : IClientC
         }
         finally { _gate.Release(); }
     }
+
     public async Task<ClientCapability> CheckAsync(string method, string path, CancellationToken token = default)
     {
         var snapshot = await RefreshAsync(token).ConfigureAwait(false);
@@ -69,6 +75,7 @@ public sealed class LcuClientCapabilityService(ILcuRequestSender lcu) : IClientC
             new(method, route, declared.Length == 0 ? ClientCapabilityState.Unknown : ClientCapabilityState.MethodUnavailable,
                 declared.Length == 0 ? "当前目录未列出该路径，不能仅据此断定不支持" : $"目录列出的方法：{string.Join("、", declared.Select(x => x.Method))}");
     }
+
     internal static bool Matches(string template, string route) =>
         Regex.IsMatch(route, "^" + string.Join("[^/]+", Regex.Split(template, @"\{[^}]+\}").Select(Regex.Escape)) + "$", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 }

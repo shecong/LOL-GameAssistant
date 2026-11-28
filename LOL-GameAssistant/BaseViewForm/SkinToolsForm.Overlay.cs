@@ -1,5 +1,5 @@
-using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Domain.Skins;
+using LOL_GameAssistant.Helper;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -39,6 +39,7 @@ public sealed partial class SkinToolsForm
     }
 
     internal Task RefreshOverlayCategoryAsync() => _skinPickerCategory == SkinPickerCategory.Hero ? RefreshAsync() : RunObjectsAsync(0);
+
     internal Task RestoreOverlayCategoryAsync() => _skinPickerCategory == SkinPickerCategory.Hero ? ChangeAsync(true) : RunObjectsAsync(2);
 
     internal async Task SelectOverlayEntryAsync(string entryId)
@@ -121,15 +122,15 @@ public sealed partial class SkinToolsForm
         var stylesHero = new List<LOL_GameAssistant.Application.GameData.GameOverlayItemStyle>();
         var palette = UiTheme.Palette with { IsDark = true };
         string? selectedIdHero = null;
-            foreach (var entry in SortSkinEntries(SkinGroupRepresentatives()))
-            {
-                int groupNumberRoot = SkinGroupNumber(entry);
-                int variants = SkinGroupEntries(groupNumberRoot).Count;
-                string id = variants > 1 ? $"group:{groupNumberRoot}" : entry.EntryId;
-                itemsHero.Add((id, GetSkinOptionText(entry) + (variants > 1 ? $" · 炫彩 / 形态 ({variants}) ›" : "")));
-                stylesHero.Add(new(GetSkinQualityPrefix(entry), SkinQualityStyle.Foreground(GetSkinQuality(entry), palette)));
-                if (selected != null && SkinGroupNumber(selected) == groupNumberRoot) selectedIdHero = id;
-            }
+        foreach (var entry in SortSkinEntries(SkinGroupRepresentatives()))
+        {
+            int groupNumberRoot = SkinGroupNumber(entry);
+            int variants = SkinGroupEntries(groupNumberRoot).Count;
+            string id = variants > 1 ? $"group:{groupNumberRoot}" : entry.EntryId;
+            itemsHero.Add((id, GetSkinOptionText(entry) + (variants > 1 ? $" · 炫彩 / 形态 ({variants}) ›" : "")));
+            stylesHero.Add(new(GetSkinQualityPrefix(entry), SkinQualityStyle.Foreground(GetSkinQuality(entry), palette)));
+            if (selected != null && SkinGroupNumber(selected) == groupNumberRoot) selectedIdHero = id;
+        }
         _skinPicker.SetState(itemsHero.ToArray(), selectedIdHero, _status.Text ?? "", available && _catalog != null, available,
             _skinPickerCategory, _catalog?.Session ?? "", stylesHero.ToArray());
         var children = _overlaySkinGroup is int groupNumber ? SkinGroupEntries(groupNumber) : [];

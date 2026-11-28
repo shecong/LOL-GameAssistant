@@ -50,5 +50,6 @@ public sealed class PenguClientOptionsTests : IDisposable
         Assert.True(service.Read().InsecureMode);
     }
 
-    public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
+    public void Dispose()
+    { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
 }

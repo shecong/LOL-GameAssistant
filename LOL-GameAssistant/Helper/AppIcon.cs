@@ -1,5 +1,3 @@
-using System.Drawing;
-
 namespace LOL_GameAssistant.Helper;
 
 /// <summary>与 EXE 使用同一份 ico 的窗口和托盘图标。</summary>

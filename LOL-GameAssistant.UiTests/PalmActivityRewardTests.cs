@@ -1,9 +1,8 @@
 using LOL_GameAssistant.Application.LeagueClient;
-using LOL_GameAssistant.Infrastructure.LeagueClient;
 using LOL_GameAssistant.BaseViewForm;
 using LOL_GameAssistant.Helper;
+using LOL_GameAssistant.Infrastructure.LeagueClient;
 using Newtonsoft.Json.Linq;
-using System.Globalization;
 using System.Net;
 using Xunit;
 
@@ -13,32 +12,34 @@ namespace LOL_GameAssistant.UiTests;
 public sealed class PalmActivityRewardTests
 {
     [Theory]
-    [InlineData("Dark")][InlineData("Light")]
+    [InlineData("Dark")]
+    [InlineData("Light")]
     public void RewardWindowShowsVerifiedSourcesAndDeliveryRegion(string theme) => MatchListScrollingTests.OnUiThread(() =>
-    {
-        string previous = UiTheme.Mode;
-        try
-        {
-            UiTheme.SetMode(theme);
-            using var fixture = new Fixture();
-            using var form = new RewardSelectionForm(fixture.Service);
-            form.Show();
-            SecondPhaseRegressionTests.PumpUntil(() => Descendants(form).OfType<AntdUI.Button>().Count(b => b.Text == "领取奖励") == 3);
-            Assert.Contains(Descendants(form).OfType<AntdUI.Label>(), l => l.Text?.Contains("领奖大区：艾欧尼亚") == true);
-            Assert.Equal(3, Descendants(form).OfType<AntdUI.Button>().Count(b => b.Text == "打开官方活动页核对"));
-            Assert.Equal(0, fixture.Http.Claims);
-            if (Environment.GetEnvironmentVariable("PALM_REWARDS_PREVIEWS") is string path)
             {
-                Directory.CreateDirectory(path);
-                using var image = new Bitmap(form.Width, form.Height);
-                form.DrawToBitmap(image, new Rectangle(Point.Empty, image.Size));
-                image.Save(Path.Combine(path, "rewards-" + theme + ".png"));
-            }
-        }
-        finally { UiTheme.SetMode(previous); }
-    });
+                string previous = UiTheme.Mode;
+                try
+                {
+                    UiTheme.SetMode(theme);
+                    using var fixture = new Fixture();
+                    using var form = new RewardSelectionForm(fixture.Service);
+                    form.Show();
+                    SecondPhaseRegressionTests.PumpUntil(() => Descendants(form).OfType<AntdUI.Button>().Count(b => b.Text == "领取奖励") == 3);
+                    Assert.Contains(Descendants(form).OfType<AntdUI.Label>(), l => l.Text?.Contains("领奖大区：艾欧尼亚") == true);
+                    Assert.Equal(3, Descendants(form).OfType<AntdUI.Button>().Count(b => b.Text == "打开官方活动页核对"));
+                    Assert.Equal(0, fixture.Http.Claims);
+                    if (Environment.GetEnvironmentVariable("PALM_REWARDS_PREVIEWS") is string path)
+                    {
+                        Directory.CreateDirectory(path);
+                        using var image = new Bitmap(form.Width, form.Height);
+                        form.DrawToBitmap(image, new Rectangle(Point.Empty, image.Size));
+                        image.Save(Path.Combine(path, "rewards-" + theme + ".png"));
+                    }
+                }
+                finally { UiTheme.SetMode(previous); }
+            });
 
     private static IEnumerable<Control> Descendants(Control control) => control.Controls.Cast<Control>().SelectMany(c => new[] { c }.Concat(Descendants(c)));
+
     [Fact]
     public async Task ScanQueriesRealTaskAndClaimStatesWithoutSubmittingOrCompletingTasks()
     {
@@ -55,7 +56,9 @@ public sealed class PalmActivityRewardTests
     }
 
     [Theory]
-    [InlineData("1064772")][InlineData("1065770")][InlineData("1058041")]
+    [InlineData("1064772")]
+    [InlineData("1065770")]
+    [InlineData("1058041")]
     public async Task ClaimRechecksCurrentAccountEligibilityAndConfirmsStateWithoutRepeating(string activity)
     {
         using var fixture = new Fixture();
@@ -76,7 +79,8 @@ public sealed class PalmActivityRewardTests
     }
 
     [Theory]
-    [InlineData(true)][InlineData(false)]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task AccountOrCookieChangePreventsSubmission(bool changeAccount)
     {
         using var fixture = new Fixture();
@@ -89,9 +93,16 @@ public sealed class PalmActivityRewardTests
     }
 
     [Theory]
-    [InlineData("binding")][InlineData("region")][InlineData("account")][InlineData("claimed")]
-    [InlineData("game")][InlineData("malformed")][InlineData("protocol")][InlineData("endpoint")]
-    [InlineData("expired")][InlineData("module")]
+    [InlineData("binding")]
+    [InlineData("region")]
+    [InlineData("account")]
+    [InlineData("claimed")]
+    [InlineData("game")]
+    [InlineData("malformed")]
+    [InlineData("protocol")]
+    [InlineData("endpoint")]
+    [InlineData("expired")]
+    [InlineData("module")]
     public async Task MusicUnknownIneligibleOrChangedStateNeverEntersClaimableRewards(string condition)
     {
         using var fixture = new Fixture(); fixture.Http.Condition = condition;
@@ -102,7 +113,10 @@ public sealed class PalmActivityRewardTests
     }
 
     [Theory]
-    [InlineData("watch-unknown")][InlineData("watch-claimed")][InlineData("watch-undone")][InlineData("watch-duplicate")]
+    [InlineData("watch-unknown")]
+    [InlineData("watch-claimed")]
+    [InlineData("watch-undone")]
+    [InlineData("watch-duplicate")]
     public async Task WatchRequiresBothOfficialTaskCompletionAndUnclaimedState(string condition)
     {
         using var fixture = new Fixture(); fixture.Http.Condition = condition;
@@ -121,7 +135,10 @@ public sealed class PalmActivityRewardTests
     }
 
     [Theory]
-    [InlineData("worlds-closed")][InlineData("worlds-owned")][InlineData("worlds-unknown")][InlineData("worlds-duplicate")]
+    [InlineData("worlds-closed")]
+    [InlineData("worlds-owned")]
+    [InlineData("worlds-unknown")]
+    [InlineData("worlds-duplicate")]
     public async Task WorldsNeverExchangesPointsOrClaimsOwnedUnknownOrClosedRewards(string condition)
     {
         using var fixture = new Fixture(); fixture.Http.Condition = condition;
@@ -130,7 +147,10 @@ public sealed class PalmActivityRewardTests
     }
 
     [Theory]
-    [InlineData("reject")][InlineData("timeout")][InlineData("after-binding")][InlineData("after-malformed")]
+    [InlineData("reject")]
+    [InlineData("timeout")]
+    [InlineData("after-binding")]
+    [InlineData("after-malformed")]
     public async Task SubmissionFailuresAndUnknownOutcomesAreNotRetriedOrReportedComplete(string outcome)
     {
         using var fixture = new Fixture();
@@ -156,46 +176,64 @@ public sealed class PalmActivityRewardTests
         public Sender Sender = new(); public EventHttp Http = new();
         private readonly HttpClient _http;
         public LcuClientFeatureService Service;
-        public Fixture() { _http = new(Http); Service = new(Sender, _http, new NoPoro()); }
+
+        public Fixture()
+        { _http = new(Http); Service = new(Sender, _http, new NoPoro()); }
+
         public void Dispose() => _http.Dispose();
     }
+
     private sealed class NoPoro : ITencentClientRpc
     {
         public Task<TencentClientIdentity> GetIdentityAsync(CancellationToken token) => throw new InvalidOperationException();
+
         public Task<TencentRewardSignature> SignRewardAsync(string stage, TencentClientIdentity expected, CancellationToken token) => throw new InvalidOperationException();
     }
+
     private sealed class Sender : ILcuRequestSender
     {
         public int Reads, ChangeAt = int.MaxValue; public bool ChangeAccount;
+
         public Task<string?> GetStringAsync(string endpoint, CancellationToken token = default)
         {
             string? result = endpoint switch
             {
                 "/lol-rewards/v1/grants" or "/lol-event-hub/v1/events" => "[]",
                 "/lol-rso-auth/v1/authorization" => "{\"currentPlatformId\":\"HN1\"}",
-                "/lol-tencent-cookie-relay/v1/tft-cookies" => new JObject { ["https://apps.game.qq.com"] = new JObject
-                    { ["uin"] = ++Reads >= ChangeAt && ChangeAccount ? "o0098765" : "o0012345", ["skey"] = Reads >= ChangeAt && !ChangeAccount ? "changed" : "dummy" } }.ToString(),
+                "/lol-tencent-cookie-relay/v1/tft-cookies" => new JObject
+                {
+                    ["https://apps.game.qq.com"] = new JObject
+                    { ["uin"] = ++Reads >= ChangeAt && ChangeAccount ? "o0098765" : "o0012345", ["skey"] = Reads >= ChangeAt && !ChangeAccount ? "changed" : "dummy" }
+                }.ToString(),
                 _ => null
             };
             return Task.FromResult(result);
         }
+
         public Task<byte[]?> GetBytesAsync(string endpoint, CancellationToken token = default) => throw new NotSupportedException();
+
         public Task<bool> PostAsync(string endpoint, string body, CancellationToken token = default) => throw new NotSupportedException();
+
         public Task<bool> PutAsync(string endpoint, string body, CancellationToken token = default) => throw new NotSupportedException();
+
         public Task<bool> PatchAsync(string endpoint, string body, CancellationToken token = default) => throw new NotSupportedException();
+
         public Task<bool> DeleteAsync(string endpoint, CancellationToken token = default) => throw new NotSupportedException();
     }
+
     private sealed class EventHttp : HttpMessageHandler
     {
         public string? Condition, Outcome;
         public int Claims; public List<string> Flows = [];
         private readonly HashSet<string> _claimed = [];
+
         private static readonly Dictionary<string, string[]> Mappings = new()
         {
             ["1064772"] = ["er7gB9", "1265256", "pbYAoN", "1265296", "YpL796", "1265299"],
             ["1065770"] = ["KAvQLc", "1266807", "4b9da9", "1266785", "ONhKHV", "1266809"],
             ["1058041"] = ["98Vc2D", "1258159", "DcTqBD", "1262751", "nt32P2", "1264506", "Uep2mX", "1266321"]
         };
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             JObject data;
@@ -205,8 +243,15 @@ public sealed class PalmActivityRewardTests
             {
                 Assert.Equal(HttpMethod.Get, request.Method); Assert.False(request.Headers.Contains("Cookie"));
                 string[] paths = ["a20261015matchs16", "a20261022musicseason", "a20261014lplevent"];
-                var rows = paths.Select((p, i) => new JObject { ["taskId"] = i + 1, ["title"] = p, ["gameid"] = "lol", ["intent"] = $"https://lol.qq.com/act/{p}/index.html",
-                    ["activityStartTime"] = "2020-01-01 00:00:00", ["activityEndTime"] = "2100-01-01 00:00:00" });
+                var rows = paths.Select((p, i) => new JObject
+                {
+                    ["taskId"] = i + 1,
+                    ["title"] = p,
+                    ["gameid"] = "lol",
+                    ["intent"] = $"https://lol.qq.com/act/{p}/index.html",
+                    ["activityStartTime"] = "2020-01-01 00:00:00",
+                    ["activityEndTime"] = "2100-01-01 00:00:00"
+                });
                 data = new() { ["code"] = 0, ["data"] = new JObject { ["result"] = 0, ["next"] = "0", ["feedsInfo"] = new JArray(new JObject { ["feedNews"] = new JObject { ["body"] = new JArray(rows) } }) } };
             }
             else if (uri.Host == "lol.qq.com")
@@ -215,10 +260,19 @@ public sealed class PalmActivityRewardTests
                 string id = uri.Segments[^2].Trim('/'); var mapping = Mappings[id]; var aliases = new JObject(); var flows = new JObject();
                 for (int i = 0; i < mapping.Length; i += 2) { aliases[mapping[i]] = mapping[i + 1]; flows["f_" + mapping[i + 1]] = new JObject(); }
                 if (Condition == "protocol" && id == "1065770") aliases["ONhKHV"] = "123";
-                data = new() { ["iActivityId"] = id, ["sServiceType"] = "lol", ["sServiceDepartment"] = "k6_lol", ["iShutdown"] = "0",
-                    ["dtBeginTime"] = "2020-01-01 00:00:00", ["dtEndTime"] = Condition == "expired" && id == "1065770" ? "2000-01-01 00:00:00" : "2100-01-01 00:00:00",
+                data = new()
+                {
+                    ["iActivityId"] = id,
+                    ["sServiceType"] = "lol",
+                    ["sServiceDepartment"] = "k6_lol",
+                    ["iShutdown"] = "0",
+                    ["dtBeginTime"] = "2020-01-01 00:00:00",
+                    ["dtEndTime"] = Condition == "expired" && id == "1065770" ? "2000-01-01 00:00:00" : "2100-01-01 00:00:00",
                     ["sAmePcUrl"] = Condition == "endpoint" && id == "1065770" ? "evil.example/ams/ame/amesvr" : "x7m3.ams.game.qq.com/ams/ame/amesvr",
-                    ["sSDID"] = new string('a', 32), ["alias"] = aliases, ["flows"] = flows };
+                    ["sSDID"] = new string('a', 32),
+                    ["alias"] = aliases,
+                    ["flows"] = flows
+                };
                 return Reply("var ams_actdesc=" + data.ToString(Newtonsoft.Json.Formatting.None) + ";");
             }
             else
@@ -233,8 +287,11 @@ public sealed class PalmActivityRewardTests
                 {
                     Assert.Equal("true", fields["query"]);
                     bool missing = id == "1065770" && (Condition == "binding" || Claims > 0 && Outcome == "after-binding");
-                    data = new() { ["bindarea"] = missing ? JValue.CreateNull() : new JObject
-                        { ["Farea"] = id == "1065770" && Condition == "region" ? 3 : 1, ["Fuin"] = id == "1065770" && Condition == "account" ? "98765" : "12345" } };
+                    data = new()
+                    {
+                        ["bindarea"] = missing ? JValue.CreateNull() : new JObject
+                        { ["Farea"] = id == "1065770" && Condition == "region" ? 3 : 1, ["Fuin"] = id == "1065770" && Condition == "account" ? "98765" : "12345" }
+                    };
                 }
                 else if (flow == mapping[3])
                 {
@@ -245,10 +302,13 @@ public sealed class PalmActivityRewardTests
                     }
                     else if (id == "1064772")
                     {
-                        data = new() { ["statuList"] = new JArray(new JObject { ["taskId"] = 1, ["done"] = Condition == "watch-undone" ? 0 : 1 },
+                        data = new()
+                        {
+                            ["statuList"] = new JArray(new JObject { ["taskId"] = 1, ["done"] = Condition == "watch-undone" ? 0 : 1 },
                             new JObject { ["taskId"] = 2, ["done"] = 0 }, new JObject { ["taskId"] = 3, ["done"] = 1 }),
                             ["holdList"] = new JArray(new JObject { ["key"] = "daily_login_reward", ["iUsedNum"] = _claimed.Contains(id) || Condition == "watch-claimed" ? 1 : 0 },
-                                new JObject { ["key"] = "once_task6023", ["iUsedNum"] = 1 }) };
+                                new JObject { ["key"] = "once_task6023", ["iUsedNum"] = 1 })
+                        };
                         if (Condition == "watch-unknown") data.Remove("holdList");
                         if (Condition == "watch-duplicate") ((JArray)data["statuList"]!).Add(new JObject { ["taskId"] = 1, ["done"] = 1 });
                         if (Condition == "watch-new-task") ((JArray)data["statuList"]!).Add(new JObject { ["taskId"] = 7, ["done"] = 1 });
@@ -278,11 +338,21 @@ public sealed class PalmActivityRewardTests
                     if (Outcome != "unchanged") _claimed.Add(id);
                     data = new();
                 }
-                data = new() { ["ret"] = 0, ["flowRet"] = new JObject { ["iRet"] = 0 }, ["modRet"] = new JObject { ["ret"] = 0,
-                    ["iRet"] = Condition == "module" && id == "1065770" ? -1 : 0, ["jData"] = data } };
+                data = new()
+                {
+                    ["ret"] = 0,
+                    ["flowRet"] = new JObject { ["iRet"] = 0 },
+                    ["modRet"] = new JObject
+                    {
+                        ["ret"] = 0,
+                        ["iRet"] = Condition == "module" && id == "1065770" ? -1 : 0,
+                        ["jData"] = data
+                    }
+                };
             }
             return Reply(data.ToString());
         }
+
         private static HttpResponseMessage Reply(string body) => new(HttpStatusCode.OK) { Content = new StringContent(body) };
     }
 }

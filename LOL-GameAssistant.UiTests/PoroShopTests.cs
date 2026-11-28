@@ -123,18 +123,26 @@ public sealed class PoroShopTests
         public Sender Sender = new(); public Rpc Rpc = new(); public ShopHttp Handler = new();
         private readonly HttpClient _http;
         public LcuClientFeatureService Service;
-        public Fixture() { _http = new HttpClient(Handler); Service = new(Sender, _http, Rpc); }
+
+        public Fixture()
+        { _http = new HttpClient(Handler); Service = new(Sender, _http, Rpc); }
+
         public void Dispose() => _http.Dispose();
     }
+
     private sealed class Rpc : ITencentClientRpc
     {
         public string Uin = "12345";
+
         public Task<TencentClientIdentity> GetIdentityAsync(CancellationToken token) => Task.FromResult(new TencentClientIdentity("1", Uin, 257));
+
         public Task<TencentRewardSignature> SignRewardAsync(string stage, TencentClientIdentity expected, CancellationToken token) => throw new Exception("Shop does not need reward signing");
     }
+
     private sealed class Sender : ILcuRequestSender
     {
         public string Uin = "12345";
+
         public Task<string?> GetStringAsync(string endpoint, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -145,18 +153,25 @@ public sealed class PoroShopTests
                 _ => null
             });
         }
+
         public Task<byte[]?> GetBytesAsync(string endpoint, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
         public Task<bool> PostAsync(string endpoint, string jsonBody, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
         public Task<bool> PutAsync(string endpoint, string jsonBody, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
         public Task<bool> PatchAsync(string endpoint, string jsonBody, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
         public Task<bool> DeleteAsync(string endpoint, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
+
     private sealed class ShopHttp : HttpMessageHandler
     {
         public long Silver = 100, Gold = 50, Price = 10;
         public int DailyLeft = 3, GoldLeft = 2, TotalLeft = 20, Exchanges, RejectAt = -1;
         public string Outcome = "";
         public List<string> Purchased = [];
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Assert.Equal("apps.game.qq.com", request.RequestUri!.Host);
@@ -170,8 +185,12 @@ public sealed class PoroShopTests
                     Assert.Equal("1,1", query["area"]);
                     body = new() { ["ret_code"] = 0, ["data"] = new JObject { ["1"] = Silver, ["3"] = Gold, ["summonerLevel"] = 412 } }; break;
                 case "goods.lol.judou.limit":
-                    body = new() { ["result"] = 0, ["serverTime"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
-                        ["dh_data"] = new JObject { ["goods"] = new JArray(Item("1", "38", Price, DailyLeft), Item("2", "42", 20, GoldLeft), Item("draw", "39", 10, 10)) } }; break;
+                    body = new()
+                    {
+                        ["result"] = 0,
+                        ["serverTime"] = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+                        ["dh_data"] = new JObject { ["goods"] = new JArray(Item("1", "38", Price, DailyLeft), Item("2", "42", 20, GoldLeft), Item("draw", "39", 10, 10)) }
+                    }; break;
                 case "buy.plug.swoole.loljf":
                     Exchanges++;
                     Assert.Equal("1", query["iZone"]); Assert.Equal("9805", query["_plug_id"]); Assert.Equal("1003", query["_app_id"]);
@@ -189,11 +208,18 @@ public sealed class PoroShopTests
             }
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body.ToString()) });
         }
+
         private JObject Item(string id, string type, long price, int left) => new()
         {
-            ["iGoodsId"] = id, ["sGoodsName"] = "商品" + id, ["sGoodsDesc"] = "兑换物品", ["iType"] = type,
-            ["iPlugId"] = "9805", ["sAppIds"] = "1003", ["iPrice"] = price,
-            ["dtBeginTime"] = "2020-01-01 00:00:00", ["dtEndTime"] = "2099-01-01 00:00:00",
+            ["iGoodsId"] = id,
+            ["sGoodsName"] = "商品" + id,
+            ["sGoodsDesc"] = "兑换物品",
+            ["iType"] = type,
+            ["iPlugId"] = "9805",
+            ["sAppIds"] = "1003",
+            ["iPrice"] = price,
+            ["dtBeginTime"] = "2020-01-01 00:00:00",
+            ["dtEndTime"] = "2099-01-01 00:00:00",
             ["limit"] = new JArray(new JObject { ["left"] = left, ["type"] = "2" }, new JObject { ["left"] = TotalLeft, ["type"] = "4" })
         };
     }

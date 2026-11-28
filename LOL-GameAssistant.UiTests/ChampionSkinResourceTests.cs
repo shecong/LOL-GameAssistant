@@ -1,7 +1,7 @@
 using LOL_GameAssistant.Application.LeagueClient;
 using LOL_GameAssistant.Application.Skins;
-using LOL_GameAssistant.Infrastructure.LeagueClient;
 using LOL_GameAssistant.Domain.Skins;
+using LOL_GameAssistant.Infrastructure.LeagueClient;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;

@@ -1,7 +1,6 @@
-using System.Net;
-using LOL_GameAssistant.Application.Skins;
 using LOL_GameAssistant.Infrastructure.Skins;
 using Newtonsoft.Json;
+using System.Net;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;
@@ -108,6 +107,7 @@ public sealed class OpggSkinPopularityTests
         public Version? Version;
         public HttpVersionPolicy Policy;
         public string UserAgent = "";
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             Requests++; Url = request.RequestUri?.AbsoluteUri;

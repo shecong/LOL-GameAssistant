@@ -1,4 +1,3 @@
-using Panel = AntdUI.Panel;
 using LOL_GameAssistant.Domain.Settings;
 using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Infrastructure.LeagueClient;
@@ -33,7 +32,7 @@ public sealed class QuickShoutForm : UserControl, IThemeAware
     private readonly Func<Action<AssistantSettings>, bool>? _saveOption;
     private bool _loadingSettings = true;
     private int _updatingSelection;
-    private readonly AntdUI.Table _phrases = new() { Dock = DockStyle.Fill, Bordered = true, AutoSizeColumnsMode = AntdUI.ColumnsMode.Fill, LostFocusClearSelection = false, EnableFocusNavigation = true };
+    private readonly AntdUI.Table _phrases = new() { Dock = DockStyle.Fill, Bordered = true, AutoSizeColumnsMode = AntdUI.ColumnsMode.Fill, LostFocusClearSelection = false, EnableFocusNavigation = true, MultipleRows = true };
     private PhraseItem[] _phraseItems = [];
     private readonly AntdUI.Input _selectedPhrase = new() { Dock = DockStyle.Fill, ReadOnly = true, Multiline = true };
     private readonly AntdUI.Input _customPhrases = new() { Dock = DockStyle.Fill, Multiline = true };
@@ -47,12 +46,22 @@ public sealed class QuickShoutForm : UserControl, IThemeAware
     private readonly AntdUI.Checkbox _kdaHotkeyEnabled = new() { Text = "手动发送对局 KDA", AutoSize = true };
     private readonly AntdUI.Checkbox _playerHotkeysEnabled = new() { Text = "小键盘逐人 KDA 测评", AutoSize = true };
     private readonly AntdUI.Input _kdaHotkey = new() { ReadOnly = true, Width = 180, Height = 36, Anchor = AnchorStyles.Left, Text = "F9" };
-    private readonly AntdUI.Button _multiSelect = new() { Text = "多选：关", AutoSize = true };
-    private readonly AntdUI.Label _previewLabel = new() { Text = "待发送内容预览", Dock = DockStyle.Fill, Padding = new Padding(0, 6, 0, 0) };
+    private readonly AntdUI.Label _previewLabel = OptionLabel("待发送内容预览");
     private readonly AntdUI.InputNumber _minimumInterval = new() { Minimum = 2, Maximum = 30, Value = 3, Width = 96, Height = 36 };
+
+    private readonly AntdUI.InputNumber _typingDelay = new()
+    {
+        Minimum = 0,
+        Maximum = AssistantSettings.MaximumQuickShoutTypingDelayMilliseconds,
+        Width = 96,
+        Height = 36,
+        AccessibleName = "模拟键盘打字间隔"
+    };
+
+    private int _savedTypingDelay;
     private readonly AntdUI.Label _status = new() { Dock = DockStyle.Bottom, Height = 32, Padding = new Padding(12, 5, 0, 0) };
     private readonly AntdUI.Button _clientSend = new() { Text = "发送到客户端群聊", AutoSize = true };
-    private readonly AntdUI.Button _gameSend = new() { Text = "一键发送到游戏", AutoSize = true };
+    private readonly AntdUI.Button _gameSend = new() { Text = "一键发送到游戏", AutoSize = true, Type = AntdUI.TTypeMini.Primary };
     private readonly AntdUI.Button _testGameEnter = new() { Text = "测试游戏回车", AutoSize = true };
     private readonly Func<Task<GameShoutSendResult>>? _calibrateGameChatWidth;
     private readonly AntdUI.Button _testGameWidth = new() { Name = "TestGameChatWidth", Text = "测试每行字数", AutoSize = true };
@@ -75,85 +84,19 @@ public sealed class QuickShoutForm : UserControl, IThemeAware
         _saveOption = saveOption;
         _calibrateGameChatWidth = calibrateGameChatWidth;
         Dock = DockStyle.Fill;
+        BuildLayout();
 
-        var header = new Panel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(12, 2, 12, 2) };
-        var heading = new AntdUI.Label
+        var playerHotkeysTip = new UiToolTip();
+        void UpdatePlayerHotkeysTip(object? sender, EventArgs e) =>
+            playerHotkeysTip.SetToolTip(_playerHotkeysEnabled,
+                UiLanguage.T("开启后，在游戏内按小键盘 1–5 对应蓝方 5 人，6、7、8、9、0 对应红方 5 人。每次按键把对应玩家的近期战绩发到游戏聊天。"));
+        UpdatePlayerHotkeysTip(this, EventArgs.Empty);
+        UiLanguage.Changed += UpdatePlayerHotkeysTip;
+        Disposed += (_, _) =>
         {
-            Dock = DockStyle.Fill,
-            Padding = new Padding(4, 0, 0, 0),
-            Text = "一键喊话"
+            UiLanguage.Changed -= UpdatePlayerHotkeysTip;
+            playerHotkeysTip.Dispose();
         };
-        var toggleOptions = new AntdUI.Button { Name = "quickShoutToggleOptions", Text = "发送与快捷键设置 ▾", Dock = DockStyle.Right, Width = 164 };
-        header.Controls.Add(heading);
-        header.Controls.Add(toggleOptions);
-        var columns = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 2,
-            RowCount = 1,
-            Padding = new Padding(12, 4, 12, 4)
-        };
-        columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
-        columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
-
-        var left = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 4, ColumnCount = 1, Padding = new Padding(0, 0, 10, 0) };
-        left.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        left.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        left.RowStyles.Add(new RowStyle(SizeType.Absolute, 29));
-        left.RowStyles.Add(new RowStyle(SizeType.Absolute, 70));
-
-        var randomButtons = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true };
-        var randomBuiltIn = new AntdUI.Button { Text = "默认词库随机", AutoSize = true };
-        var randomCustom = new AntdUI.Button { Text = "自定义词库随机", AutoSize = true };
-        randomBuiltIn.Click += (_, _) => SelectRandom(false);
-        randomCustom.Click += (_, _) => SelectRandom(true);
-        randomButtons.Controls.Add(randomBuiltIn);
-        randomButtons.Controls.Add(randomCustom);
-        randomButtons.Controls.Add(_multiSelect);
-        left.Controls.Add(randomButtons, 0, 0);
-        left.Controls.Add(_phrases, 0, 1);
-        left.Controls.Add(_previewLabel, 0, 2);
-        left.Controls.Add(_selectedPhrase, 0, 3);
-        var right = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2, ColumnCount = 1, Padding = new Padding(10, 0, 0, 0) };
-        right.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
-        right.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-
-        right.Controls.Add(new AntdUI.Label { Text = "自定义词库（一行一句）", Dock = DockStyle.Fill, Padding = new Padding(0, 10, 0, 0) }, 0, 0);
-        right.Controls.Add(_customPhrases, 0, 1);
-        columns.Controls.Add(left, 0, 0);
-        columns.Controls.Add(right, 1, 0);
-        // Keep the phrase list useful at small window heights; expanded settings scroll instead of crushing it.
-        var viewport = new System.Windows.Forms.Panel { Name = "quickShoutViewport", Dock = DockStyle.Fill, AutoScroll = true };
-        var content = new System.Windows.Forms.Panel { Location = Point.Empty };
-        var options = CreateOptionsArea();
-        var playerOptions = CreatePlayerHotkeyOptions();
-        content.Controls.Add(columns);
-        content.Controls.Add(options);
-        content.Controls.Add(playerOptions);
-        viewport.Controls.Add(content);
-        bool optionsExpanded = false;
-        void ResizeContent()
-        {
-            int height = Math.Max(viewport.ClientSize.Height, optionsExpanded ? 720 : 300);
-            content.Size = new Size(viewport.ClientSize.Width, height);
-        }
-        viewport.Resize += (_, _) => ResizeContent();
-        void SetOptionsVisible(bool visible)
-        {
-            optionsExpanded = visible;
-            options.Visible = playerOptions.Visible = visible;
-            toggleOptions.Text = visible ? "收起发送与快捷键 ▴" : "发送与快捷键设置 ▾";
-            toggleOptions.AccessibleDescription = visible ? "收起发送选项和快捷键设置" : "展开发送选项和快捷键设置";
-            if (!visible) viewport.AutoScrollPosition = Point.Empty;
-            ResizeContent();
-            viewport.PerformLayout();
-        }
-        toggleOptions.Click += (_, _) => SetOptionsVisible(!optionsExpanded);
-        SetOptionsVisible(false);
-        Controls.Add(viewport);
-        Controls.Add(CreateActionBar());
-        Controls.Add(_status);
-        Controls.Add(header);
 
         _phrases.Columns.Add(new AntdUI.Column(nameof(PhraseItem.Category), "分类") { Width = "80" });
         _phrases.Columns.Add(new AntdUI.Column(nameof(PhraseItem.Text), "喊话内容") { LineBreak = true });
@@ -161,7 +104,7 @@ public sealed class QuickShoutForm : UserControl, IThemeAware
         {
             if (e.Button != MouseButtons.Left || e.Record is not PhraseItem) return;
             e.Handled = true;
-            var selected = _phrases.MultipleRows ? _phrases.SelectedIndexs.ToHashSet() : [];
+            var selected = _phrases.SelectedIndexs.ToHashSet();
             if (!selected.Add(e.RowIndex)) selected.Remove(e.RowIndex);
             _phrases.SelectedIndexs = selected.Order().ToArray();
         };
@@ -170,12 +113,6 @@ public sealed class QuickShoutForm : UserControl, IThemeAware
             UpdateSelectionPreview();
             if (_updatingSelection == 0 && !_loadingSettings && SelectedItems().Length <= 10)
                 AutoSave(s => s.QuickShoutSelectedPhrases = SelectedItems().Select(PhraseKey).ToList());
-        };
-        _multiSelect.Click += (_, _) =>
-        {
-            bool previous = _phrases.MultipleRows;
-            SetMultiSelect(!previous);
-            if (!AutoSave(s => s.QuickShoutMultiSelectEnabled = !previous)) SetMultiSelect(previous);
         };
         _customPhrases.TextChanged += (_, _) => RefreshPhrases();
         _clientSend.Click += async (_, _) => await SendClientAsync();
@@ -201,10 +138,19 @@ public sealed class QuickShoutForm : UserControl, IThemeAware
         Bind(_perCharacter, (s, v) => s.QuickShoutPerCharacter = v);
         Bind(_sendToAll, (s, v) => s.QuickShoutSendToAll = v);
         Bind(_useClipboard, (s, v) => s.QuickShoutUseClipboard = v);
+        _useClipboard.CheckedChanged += (_, _) => _typingDelay.Enabled = !_useClipboard.Checked;
         Bind(_hotkeysEnabled, (s, v) => s.QuickShoutHotkeysEnabled = v);
         Bind(_kdaHotkeyEnabled, (s, v) => s.GameKdaHotkeyEnabled = v);
         Bind(_playerHotkeysEnabled, (s, v) => s.GameKdaPlayerHotkeysEnabled = v);
         _minimumInterval.ValueChanged += (_, _) => AutoSave(s => s.QuickMessageSendIntervalSeconds = (int)_minimumInterval.Value);
+        _typingDelay.ValueChanged += (_, _) =>
+        {
+            if (_loadingSettings) return;
+            int value = (int)_typingDelay.Value;
+            if (value == _savedTypingDelay) return;
+            if (AutoSave(s => s.QuickShoutTypingDelayMilliseconds = value)) _savedTypingDelay = value;
+            else _typingDelay.Value = _savedTypingDelay;
+        };
         _customPhrases.Leave += (_, _) => SaveOptions();
         RefreshPhrases();
         ApplyTheme(UiTheme.Palette);
@@ -217,22 +163,23 @@ public sealed class QuickShoutForm : UserControl, IThemeAware
         _loadingSettings = true;
         try
         {
-        _customPhrases.Text = settings.QuickMessageCustomPhrases ?? "";
-        _perCharacter.Checked = settings.QuickShoutPerCharacter;
-        _sendToAll.Checked = settings.QuickShoutSendToAll;
-        _useClipboard.Checked = settings.QuickShoutUseClipboard;
-        _hotkeysEnabled.Checked = settings.QuickShoutHotkeysEnabled;
-        _builtInHotkey.Text = settings.QuickShoutBuiltInHotkey;
-        _customHotkey.Text = settings.QuickShoutCustomHotkey;
-        _batchHotkey.Text = settings.QuickShoutBatchHotkey;
-        _kdaHotkeyEnabled.Checked = settings.GameKdaHotkeyEnabled;
-        _kdaHotkey.Text = settings.GameKdaHotkey;
-        _playerHotkeysEnabled.Checked = settings.GameKdaPlayerHotkeysEnabled;
-        _kdaCustomRemarks = new Dictionary<string, string>(settings.GameKdaCustomRemarks);
-        _minimumInterval.Value = Math.Clamp(settings.QuickMessageSendIntervalSeconds, 2, 30);
-        SetMultiSelect(settings.QuickShoutMultiSelectEnabled);
-        RefreshPhrases();
-        RestoreSelection(settings.QuickShoutSelectedPhrases);
+            _customPhrases.Text = settings.QuickMessageCustomPhrases ?? "";
+            _perCharacter.Checked = settings.QuickShoutPerCharacter;
+            _sendToAll.Checked = settings.QuickShoutSendToAll;
+            _useClipboard.Checked = settings.QuickShoutUseClipboard;
+            _hotkeysEnabled.Checked = settings.QuickShoutHotkeysEnabled;
+            _builtInHotkey.Text = settings.QuickShoutBuiltInHotkey;
+            _customHotkey.Text = settings.QuickShoutCustomHotkey;
+            _batchHotkey.Text = settings.QuickShoutBatchHotkey;
+            _kdaHotkeyEnabled.Checked = settings.GameKdaHotkeyEnabled;
+            _kdaHotkey.Text = settings.GameKdaHotkey;
+            _playerHotkeysEnabled.Checked = settings.GameKdaPlayerHotkeysEnabled;
+            _kdaCustomRemarks = new Dictionary<string, string>(settings.GameKdaCustomRemarks);
+            _minimumInterval.Value = Math.Clamp(settings.QuickMessageSendIntervalSeconds, 2, 30);
+            _typingDelay.Value = _savedTypingDelay = Math.Clamp(settings.QuickShoutTypingDelayMilliseconds, 0, AssistantSettings.MaximumQuickShoutTypingDelayMilliseconds);
+            _typingDelay.Enabled = !_useClipboard.Checked;
+            RefreshPhrases();
+            RestoreSelection(settings.QuickShoutSelectedPhrases);
         }
         finally { _loadingSettings = false; }
     }
@@ -268,9 +215,9 @@ public sealed class QuickShoutForm : UserControl, IThemeAware
         settings.GameKdaHotkey = _kdaHotkey.Text;
         settings.GameKdaPlayerHotkeysEnabled = _playerHotkeysEnabled.Checked;
         settings.GameKdaCustomRemarks = new Dictionary<string, string>(_kdaCustomRemarks);
-        settings.QuickShoutMultiSelectEnabled = _phrases.MultipleRows;
         settings.QuickShoutSelectedPhrases = SelectedItems().Select(PhraseKey).ToList();
         settings.QuickMessageSendIntervalSeconds = (int)_minimumInterval.Value;
+        settings.QuickShoutTypingDelayMilliseconds = (int)_typingDelay.Value;
     }
 
     /// <summary>保存快捷喊话相关选项。</summary>
@@ -322,52 +269,136 @@ public sealed class QuickShoutForm : UserControl, IThemeAware
         })) target.Text = previous;
     }
 
+    private void BuildLayout()
+    {
+        const int minimumWorkspaceHeight = 348;
+        const int optionsHeight = 288;
+        const int diagnosticsHeight = 48;
+        const int minimumContentHeight = minimumWorkspaceHeight + optionsHeight + diagnosticsHeight;
+
+        var header = OptionLabel("一键喊话");
+        header.Dock = DockStyle.Top;
+        header.Height = 44;
+        header.Padding = new Padding(15, 0, 12, 0);
+
+        var viewport = new System.Windows.Forms.Panel { Name = "quickShoutViewport", Dock = DockStyle.Fill, AutoScroll = true };
+        var content = new TableLayoutPanel { Location = Point.Empty, ColumnCount = 1, RowCount = 3 };
+        content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        content.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        content.RowStyles.Add(new RowStyle(SizeType.Absolute, optionsHeight));
+        content.RowStyles.Add(new RowStyle(SizeType.Absolute, diagnosticsHeight));
+        content.Controls.Add(CreateWorkspace(), 0, 0);
+        content.Controls.Add(CreateOptionsArea(), 0, 1);
+        var diagnostics = ActionRow(_testGameEnter, _testGameWidth);
+        diagnostics.Dock = DockStyle.Fill;
+        diagnostics.Padding = new Padding(12, 0, 12, 0);
+        content.Controls.Add(diagnostics, 0, 2);
+        viewport.Controls.Add(content);
+
+        void ResizeContent()
+        {
+            int scrollBar = viewport.Height < minimumContentHeight ? SystemInformation.VerticalScrollBarWidth : 0;
+            content.Size = new Size(Math.Max(0, viewport.Width - scrollBar), Math.Max(viewport.Height, minimumContentHeight));
+        }
+        viewport.Resize += (_, _) => ResizeContent();
+        Controls.Add(viewport);
+        Controls.Add(_status);
+        Controls.Add(header);
+        ResizeContent();
+    }
+
+    private Control CreateWorkspace()
+    {
+        var workspace = CreateTwoColumns(new Padding(12, 4, 12, 4));
+        var library = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, Margin = new Padding(0, 0, 8, 0) };
+        library.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        library.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        library.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
+        library.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        library.Controls.Add(OptionLabel("喊话词库"), 0, 0);
+        _phrases.Margin = new Padding(3, 3, 8, 3);
+        library.Controls.Add(_phrases, 0, 1);
+        library.Controls.Add(OptionLabel("自定义词库（一行一句）"), 1, 0);
+        library.Controls.Add(_customPhrases, 1, 1);
+
+        var preview = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = new Padding(8, 0, 0, 0) };
+        preview.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
+        preview.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        preview.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _selectedPhrase.AccessibleName = "待发送内容预览";
+        _customPhrases.AccessibleName = "自定义词库（一行一句）";
+        preview.Controls.Add(_previewLabel, 0, 0);
+        preview.Controls.Add(_selectedPhrase, 0, 1);
+        preview.Controls.Add(ActionRow(_clientSend, _gameSend), 0, 2);
+        workspace.Controls.Add(library, 0, 0);
+        workspace.Controls.Add(preview, 1, 0);
+        return workspace;
+    }
+
+    private static TableLayoutPanel CreateTwoColumns(Padding padding)
+    {
+        var area = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = padding, Margin = Padding.Empty };
+        area.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60));
+        area.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
+        return area;
+    }
+
+    private static FlowLayoutPanel ActionRow(params Control[] controls)
+    {
+        var row = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = Padding.Empty };
+        row.Controls.AddRange(controls);
+        return row;
+    }
+
     /// <summary>创建快捷喊话选项区域。</summary>
     private Control CreateOptionsArea()
     {
-        var area = new TableLayoutPanel
-        {
-            Name = "QuickShoutOptions", Dock = DockStyle.Bottom, Height = 264, ColumnCount = 2, RowCount = 1,
-            Padding = new Padding(12, 8, 12, 4)
-        };
-        area.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
-        area.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
-        var sending = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Padding = new Padding(8, 0, 16, 0) };
+        var area = CreateTwoColumns(new Padding(12, 8, 12, 4));
+        area.Name = "QuickShoutOptions";
+        var sending = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 8, Margin = new Padding(0, 0, 8, 0) };
         sending.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        sending.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+        sending.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
         for (int i = 0; i < 3; i++) sending.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
-        sending.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
-        sending.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        sending.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
+        sending.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
+        sending.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
+        sending.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         sending.Controls.Add(OptionLabel("发送选项"), 0, 0);
-        sending.Controls.Add(_perCharacter, 0, 1);
-        sending.Controls.Add(_sendToAll, 0, 2);
-        sending.Controls.Add(_useClipboard, 0, 3);
-        var cooldown = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty };
-        cooldown.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        cooldown.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 102));
-        cooldown.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 36));
-        cooldown.Controls.Add(OptionLabel("触发冷却"), 0, 0);
-        _minimumInterval.Anchor = AnchorStyles.Left;
-        cooldown.Controls.Add(_minimumInterval, 1, 0);
-        cooldown.Controls.Add(OptionLabel("秒"), 2, 0);
-        sending.Controls.Add(cooldown, 0, 4);
+        AntdUI.Checkbox[] sendingToggles = [_perCharacter, _sendToAll, _useClipboard];
+        for (int index = 0; index < sendingToggles.Length; index++)
+        {
+            var checkbox = sendingToggles[index];
+            checkbox.AutoSize = false;
+            checkbox.Dock = DockStyle.Fill;
+            sending.Controls.Add(checkbox, 0, index + 1);
+        }
+        sending.Controls.Add(NumericOption("触发冷却", _minimumInterval, "秒"), 0, 4);
+        sending.Controls.Add(NumericOption("模拟键盘打字间隔", _typingDelay, "毫秒/字（0 为自动）"), 0, 5);
+        sending.Controls.Add(OptionLabel("KDA 测评"), 0, 6);
+        var customize = new AntdUI.Button { Text = "自定义测评文案", AutoSize = true };
+        customize.Click += (_, _) => EditKdaRemarks();
+        sending.Controls.Add(ActionRow(_playerHotkeysEnabled, customize), 0, 7);
 
-        var shortcuts = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 6, Padding = new Padding(12, 0, 8, 0) };
-        shortcuts.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 52));
-        shortcuts.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 48));
+        var shortcuts = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 7, Margin = new Padding(8, 0, 0, 0) };
+        shortcuts.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 59));
+        shortcuts.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 41));
         shortcuts.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+        shortcuts.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
         for (int i = 0; i < 4; i++) shortcuts.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
         shortcuts.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        shortcuts.Controls.Add(_hotkeysEnabled, 0, 0);
+        var shortcutTitle = OptionLabel("快捷键");
+        shortcuts.Controls.Add(shortcutTitle, 0, 0);
+        shortcuts.SetColumnSpan(shortcutTitle, 2);
+        shortcuts.Controls.Add(_hotkeysEnabled, 0, 1);
         shortcuts.SetColumnSpan(_hotkeysEnabled, 2);
-        shortcuts.Controls.Add(OptionLabel("默认词库随机"), 0, 1);
-        shortcuts.Controls.Add(_builtInHotkey, 1, 1);
-        shortcuts.Controls.Add(OptionLabel("自定义词库随机"), 0, 2);
-        shortcuts.Controls.Add(_customHotkey, 1, 2);
-        shortcuts.Controls.Add(OptionLabel("多选批量发送"), 0, 3);
-        shortcuts.Controls.Add(_batchHotkey, 1, 3);
-        shortcuts.Controls.Add(_kdaHotkeyEnabled, 0, 4);
-        shortcuts.Controls.Add(_kdaHotkey, 1, 4);
+        shortcuts.Controls.Add(OptionLabel("默认词库随机"), 0, 2);
+        shortcuts.Controls.Add(_builtInHotkey, 1, 2);
+        shortcuts.Controls.Add(OptionLabel("自定义词库随机"), 0, 3);
+        shortcuts.Controls.Add(_customHotkey, 1, 3);
+        shortcuts.Controls.Add(OptionLabel("多选批量发送"), 0, 4);
+        shortcuts.Controls.Add(_batchHotkey, 1, 4);
+        shortcuts.Controls.Add(_kdaHotkeyEnabled, 0, 5);
+        shortcuts.Controls.Add(_kdaHotkey, 1, 5);
         foreach (var input in new[] { _builtInHotkey, _customHotkey, _batchHotkey, _kdaHotkey })
         {
             input.Dock = DockStyle.Fill;
@@ -380,19 +411,18 @@ public sealed class QuickShoutForm : UserControl, IThemeAware
         return area;
     }
 
-    /// <summary>创建逐人测评热键的配置区域。</summary>
-    private Control CreatePlayerHotkeyOptions()
+    private static Control NumericOption(string label, AntdUI.InputNumber input, string units)
     {
-        var panel = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = 44, ColumnCount = 1, RowCount = 1, Padding = new Padding(20, 0, 20, 0) };
-        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty };
-        var customize = new AntdUI.Button { Text = "自定义测评文案", Width = 150, Height = 28, Margin = new Padding(12, 0, 0, 0) };
-        customize.Click += (_, _) => EditKdaRemarks();
-        actions.Controls.Add(_playerHotkeysEnabled);
-        actions.Controls.Add(customize);
-        panel.Controls.Add(actions, 0, 0);
-        return panel;
+        var row = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, Margin = Padding.Empty };
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 144));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 102));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        input.Anchor = AnchorStyles.Left;
+        input.Margin = new Padding(3, 0, 3, 0);
+        row.Controls.Add(OptionLabel(label), 0, 0);
+        row.Controls.Add(input, 1, 0);
+        row.Controls.Add(OptionLabel(units), 2, 0);
+        return row;
     }
 
     /// <summary>打开 KDA 文案编辑器并处理保存结果。</summary>
@@ -412,29 +442,13 @@ public sealed class QuickShoutForm : UserControl, IThemeAware
         editor.ShowDialog(FindForm());
     }
 
-    /// <summary>创建快捷喊话界面的操作按钮区域。</summary>
-    private Control CreateActionBar()
-    {
-        var bar = new Panel { Dock = DockStyle.Bottom, Height = 48, Padding = new Padding(12, 4, 12, 4) };
-        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = true };
-        actions.Controls.Add(_clientSend);
-        actions.Controls.Add(_gameSend);
-        actions.Controls.Add(_testGameEnter);
-        actions.Controls.Add(_testGameWidth);
-        bar.Controls.Add(actions);
-        actions.SizeChanged += (_, _) =>
-        {
-            int required = actions.Controls.Cast<Control>().Sum(control => control.Width + control.Margin.Horizontal);
-            int height = required > actions.ClientSize.Width ? 92 : 48;
-            if (bar.Height != height) bar.Height = height;
-        };
-        return bar;
-    }
-
     /// <summary>创建设置项的说明标签。</summary>
     private static AntdUI.Label OptionLabel(string text) => new()
     {
-        Text = text, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, TextMultiLine = true,
+        Text = text,
+        Dock = DockStyle.Fill,
+        TextAlign = ContentAlignment.MiddleLeft,
+        TextMultiLine = true,
         Margin = new Padding(3, 0, 3, 0)
     };
 
@@ -488,27 +502,12 @@ public sealed class QuickShoutForm : UserControl, IThemeAware
         _updatingSelection++;
         try
         {
-        var wanted = new HashSet<string>(keys ?? Array.Empty<string>(), StringComparer.Ordinal);
-        int[] selected = _phraseItems.Select((item, index) => (item, index))
-            .Where(pair => wanted.Contains(PhraseKey(pair.item))).Select(pair => pair.index + 1).ToArray();
-        if (!_phrases.MultipleRows) selected = selected.Take(1).ToArray();
-        if (selected.Length == 0 && _phraseItems.Length > 0) selected = [1];
-        _phrases.SelectedIndexs = selected;
-        UpdateSelectionPreview();
-        }
-        finally { _updatingSelection--; }
-    }
-
-    /// <summary>切换列表的多选模式。</summary>
-    private void SetMultiSelect(bool enabled)
-    {
-        _updatingSelection++;
-        try
-        {
-        string[] selected = SelectedItems().Select(PhraseKey).ToArray();
-        _phrases.MultipleRows = enabled;
-        _multiSelect.Text = enabled ? "多选：开" : "多选：关";
-        RestoreSelection(selected);
+            var wanted = new HashSet<string>(keys ?? Array.Empty<string>(), StringComparer.Ordinal);
+            int[] selected = _phraseItems.Select((item, index) => (item, index))
+                .Where(pair => wanted.Contains(PhraseKey(pair.item))).Select(pair => pair.index + 1).ToArray();
+            if (selected.Length == 0 && _phraseItems.Length > 0) selected = [1];
+            _phrases.SelectedIndexs = selected;
+            UpdateSelectionPreview();
         }
         finally { _updatingSelection--; }
     }
@@ -521,20 +520,6 @@ public sealed class QuickShoutForm : UserControl, IThemeAware
         _selectedPhrase.Text = string.Join(Environment.NewLine, selected.Select(item => item.Text));
         _clientSend.Text = selected.Length > 1 ? $"发送客户端（{selected.Length}）" : "发送到客户端群聊";
         _gameSend.Text = selected.Length > 1 ? $"发送游戏（{selected.Length}）" : "一键发送到游戏";
-    }
-
-    /// <summary>从可用文案中选择随机条目。</summary>
-    private void SelectRandom(bool custom)
-    {
-        int[] indices = _phraseItems.AsEnumerable().Select((item, index) => (item, index))
-            .Where(pair => pair.item.IsCustom == custom).Select(pair => pair.index).ToArray();
-        if (indices.Length == 0)
-        {
-            _status.Text = custom ? "自定义词库为空，请先填写并保存。" : "默认词库为空。";
-            return;
-        }
-        _phrases.SelectedIndexs = [];
-        _phrases.SelectedIndex = indices[Random.Shared.Next(indices.Length)] + 1;
     }
 
     /// <summary>验证当前输入和选择是否满足发送条件。</summary>
@@ -622,32 +607,33 @@ public sealed class QuickShoutForm : UserControl, IThemeAware
         finally { if (!IsDisposed) _testGameWidth.Enabled = true; }
     }
 
-    /// <summary>将当前主题的文字颜色应用到相关标签。</summary>
-    private static void ApplyLabelColors(Control root, Color color)
+    private static void ApplyControlColors(Control root, ThemePalette palette)
     {
         foreach (Control child in root.Controls)
         {
-            if (child is AntdUI.Label label) label.ForeColor = color;
-            ApplyLabelColors(child, color);
+            if (child is AntdUI.Label label)
+                label.ForeColor = palette.TextPrimary;
+            else if (child is AntdUI.Button { Type: AntdUI.TTypeMini.Default } button)
+            {
+                button.ForeColor = palette.TextPrimary;
+                button.DefaultBack = palette.SurfaceMuted;
+                button.DefaultBorderColor = palette.Border;
+            }
+            ApplyControlColors(child, palette);
         }
     }
 
     /// <summary>将语义主题颜色应用到当前控件或窗口。</summary>
     public void ApplyTheme(ThemePalette palette)
     {
+        AntdContentTheme.Apply(this, palette);
         BackColor = palette.Surface;
         ForeColor = palette.TextPrimary;
-        _phrases.BackColor = palette.SurfaceRaised;
-        _phrases.ForeColor = palette.TextPrimary;
-        _selectedPhrase.BackColor = palette.SurfaceRaised;
-        _selectedPhrase.ForeColor = palette.TextPrimary;
-        _customPhrases.BackColor = palette.SurfaceRaised;
-        _customPhrases.ForeColor = palette.TextPrimary;
-        _selectedPhrase.BorderColor = palette.Border;
-        _customPhrases.BorderColor = palette.Border;
+        _phrases.RowSelectedBg = palette.SurfaceMuted;
+        _phrases.RowSelectedFore = palette.TextPrimary;
         foreach (var checkbox in new[] { _perCharacter, _sendToAll, _useClipboard, _hotkeysEnabled, _kdaHotkeyEnabled, _playerHotkeysEnabled })
             checkbox.ForeColor = palette.TextPrimary;
-        ApplyLabelColors(this, palette.TextPrimary);
+        ApplyControlColors(this, palette);
         foreach (var input in new[] { _builtInHotkey, _customHotkey, _batchHotkey, _kdaHotkey })
         {
             input.BackColor = palette.SurfaceRaised;
@@ -656,9 +642,12 @@ public sealed class QuickShoutForm : UserControl, IThemeAware
             input.BorderHover = palette.Accent;
             input.BorderActive = palette.Accent;
         }
-        _minimumInterval.BackColor = palette.SurfaceRaised;
-        _minimumInterval.ForeColor = palette.TextPrimary;
-        _minimumInterval.BorderColor = palette.Border;
+        foreach (var input in new[] { _minimumInterval, _typingDelay })
+        {
+            input.BackColor = palette.SurfaceRaised;
+            input.ForeColor = palette.TextPrimary;
+            input.BorderColor = palette.Border;
+        }
         _status.ForeColor = palette.TextSecondary;
     }
 }

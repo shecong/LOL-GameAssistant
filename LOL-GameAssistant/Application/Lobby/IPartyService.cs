@@ -11,10 +11,16 @@ public sealed record PartyActionResult(bool Succeeded, string Message);
 public interface IPartyService
 {
     Task<IReadOnlyList<PartyQueue>> GetQueuesAsync(CancellationToken token = default);
+
     Task<PartySnapshot> GetSnapshotAsync(CancellationToken token = default);
+
     Task<PartyActionResult> CreateAsync(int queueId, CancellationToken token = default);
+
     Task<PartyActionResult> InviteFriendAsync(string puuid, CancellationToken token = default);
+
     Task<PartyActionResult> AcceptInvitationAsync(string id, CancellationToken token = default);
+
     Task<PartyActionResult> SetPositionsAsync(string first, string second, CancellationToken token = default);
+
     Task<PartyActionResult> StartSearchAsync(CancellationToken token = default);
 }

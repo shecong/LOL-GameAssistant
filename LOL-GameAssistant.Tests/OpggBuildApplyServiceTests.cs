@@ -1,8 +1,8 @@
 ﻿using LOL_GameAssistant.Application.Builds;
 using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.Application.LeagueClient;
-using LOL_GameAssistant.Domain.GameData;
 using LOL_GameAssistant.Domain.Builds;
+using LOL_GameAssistant.Domain.GameData;
 using LOL_GameAssistant.Infrastructure.LeagueClient;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -70,8 +70,12 @@ public sealed class OpggBuildApplyServiceTests
         string uid = lcu.ItemSets["itemSets"]![0]!.Value<string>("uid")!;
         var preset = new LOL_GameAssistant.Domain.Builds.PersonalRunePreset
         {
-            Name = "我的另一套方案", ChampionId = 2, PrimaryStyleId = 8000, SubStyleId = 8200,
-            RunePerkIds = CreateOption().RunePerkIds.ToList(), SummonerSpellIds = [4, 14],
+            Name = "我的另一套方案",
+            ChampionId = 2,
+            PrimaryStyleId = 8000,
+            SubStyleId = 8200,
+            RunePerkIds = CreateOption().RunePerkIds.ToList(),
+            SummonerSpellIds = [4, 14],
             ItemBlocks = [new("核心", [3006, 3031, 3094])]
         };
         Assert.True((await service.ApplyPersonalRunePresetAsync(preset)).Succeeded);
@@ -81,6 +85,88 @@ public sealed class OpggBuildApplyServiceTests
         Assert.True((await service.ApplyBuildAsync(3, "TOP", CreateOption())).Succeeded);
         Assert.Equal(uid, Assert.Single((JArray)lcu.ItemSets["itemSets"]!).Value<string>("uid"));
         Assert.Single(lcu.RunePages);
+    }
+
+    [Fact]
+    public async Task EquipmentWritesRemoveStaleGameExportsAndKeepOneCopyPerMap()
+    {
+        string install = Path.Combine(Path.GetTempPath(), "lol-item-cache-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string gameDirectory = Path.Combine(install, "Game");
+            Directory.CreateDirectory(Path.Combine(gameDirectory, "DATA"));
+            File.WriteAllText(Path.Combine(gameDirectory, "League of Legends.exe"), "");
+            string config = Path.Combine(gameDirectory, "Config");
+            string recommendations = Path.Combine(config, "Champions", "Annie", "Recommended");
+            string oldHero = Path.Combine(config, "Champions", "Olaf", "Recommended");
+            string global = Path.Combine(config, "Global", "Recommended");
+            foreach (string directory in new[] { recommendations, oldHero, global }) Directory.CreateDirectory(directory);
+
+            var lcu = new FakeLcuRequestSender(10, 0) { InstallDirectory = Path.Combine(install, "LeagueClient") };
+            var cache = new GameItemSetCache(lcu, () => throw new InvalidOperationException("Use the connected client's install"));
+            var service = new OpggBuildApplyService(lcu, new FakeChampionCatalog(), null, cache);
+            Assert.True((await service.ApplyBuildAsync(1, "TOP", CreateOption())).Succeeded);
+            var current = (JObject)Assert.Single((JArray)lcu.ItemSets["itemSets"]!);
+
+            void Export(string directory, int number, string map, Action<JObject>? edit = null)
+            {
+                var copy = (JObject)current.DeepClone();
+                copy["map"] = map;
+                copy["sortrank"] = 9999;
+                edit?.Invoke(copy);
+                File.WriteAllText(Path.Combine(directory, $"RIOT_ItemSet_{number}.json"), copy.ToString(Formatting.None));
+            }
+
+            Export(recommendations, 1, "SR", copy => copy["blocks"] = new JArray());
+            Export(recommendations, 2, "SR");
+            Export(recommendations, 3, "SR");
+            Export(recommendations, 4, "HA");
+            Export(recommendations, 5, "HA");
+            Export(recommendations, 6, "SR", copy => copy["title"] = "我的自定义出装");
+            Export(recommendations, 7, "SR", copy => copy["type"] = "riot");
+            Export(oldHero, 1, "SR", copy => copy["associatedChampions"] = new JArray(2));
+            Export(global, 1, "SR", copy => copy["title"] = "LOL助手 个人 · 旧出装");
+            string unmanagedFile = Path.Combine(recommendations, "imported.json");
+            File.WriteAllText(unmanagedFile, current.ToString(Formatting.None));
+
+            lcu.FailItemWrite = true;
+            Assert.False((await service.ApplyBuildAsync(1, "TOP", CreateOption())).Succeeded);
+            Assert.True(File.Exists(Path.Combine(recommendations, "RIOT_ItemSet_1.json")));
+            Assert.Single(Directory.GetFiles(oldHero));
+            lcu.FailItemWrite = false;
+
+            var result = await service.ApplyBuildAsync(1, "TOP", CreateOption());
+            Assert.True(result.Succeeded, result.Message);
+            Assert.Contains("已清理 5 份", result.Message);
+            Assert.Empty(Directory.GetFiles(oldHero));
+            Assert.Empty(Directory.GetFiles(global));
+            Assert.True(File.Exists(unmanagedFile));
+            var entries = Directory.GetFiles(recommendations, "RIOT_ItemSet_*.json")
+                .Select(path => JObject.Parse(File.ReadAllText(path))).ToArray();
+            Assert.Equal(4, entries.Length);
+            Assert.Equal(new[] { "HA", "SR" }, entries.Where(entry => GameItemSetCache.IsManaged(entry) &&
+                entry.Value<string>("type") == "custom").Select(entry => entry.Value<string>("map")).Order());
+
+            var preset = new PersonalRunePreset
+            {
+                Name = "个人出装",
+                ChampionId = 2,
+                PrimaryStyleId = 8000,
+                SubStyleId = 8200,
+                RunePerkIds = CreateOption().RunePerkIds.ToList(),
+                SummonerSpellIds = [4, 14],
+                ItemBlocks = [new("核心", [3006])]
+            };
+            var personal = await service.ApplyPersonalRunePresetAsync(preset);
+            Assert.True(personal.Succeeded, personal.Message);
+            Assert.Contains("已清理 2 份", personal.Message);
+            Assert.Equal(new[] { "RIOT_ItemSet_6.json", "RIOT_ItemSet_7.json", "imported.json" },
+                Directory.GetFiles(recommendations).Select(Path.GetFileName).Order(StringComparer.Ordinal));
+        }
+        finally
+        {
+            if (Directory.Exists(install)) Directory.Delete(install, recursive: true);
+        }
     }
 
     [Fact]
@@ -179,6 +265,7 @@ public sealed class OpggBuildApplyServiceTests
         Assert.Empty(lcu.DeleteEndpoints);
         Assert.Empty(lcu.PutEndpoints);
     }
+
     [Fact]
     public async Task PreconfigurationWritesRunesAndItemsWithoutPatchingSummonerSpells()
     {
@@ -263,8 +350,12 @@ public sealed class OpggBuildApplyServiceTests
         var service = new OpggBuildApplyService(lcu, new FakeChampionCatalog());
         var preset = new LOL_GameAssistant.Domain.Builds.PersonalRunePreset
         {
-            Name = "个人方案", ChampionId = 1, PrimaryStyleId = 8000, SubStyleId = 8200,
-            RunePerkIds = CreateOption().RunePerkIds.ToList(), SummonerSpellIds = [4, 14],
+            Name = "个人方案",
+            ChampionId = 1,
+            PrimaryStyleId = 8000,
+            SubStyleId = 8200,
+            RunePerkIds = CreateOption().RunePerkIds.ToList(),
+            SummonerSpellIds = [4, 14],
             ItemBlocks = [new("核心", [3006, 3031, 3094])]
         };
         var result = await service.ApplyPersonalRunePresetAsync(preset, allowReplaceCurrentRunePage: true);
@@ -278,8 +369,12 @@ public sealed class OpggBuildApplyServiceTests
     {
         var original = new JObject
         {
-            ["id"] = 22, ["name"] = "原当前页", ["current"] = true, ["isEditable"] = true,
-            ["primaryStyleId"] = 8100, ["subStyleId"] = 8000,
+            ["id"] = 22,
+            ["name"] = "原当前页",
+            ["current"] = true,
+            ["isEditable"] = true,
+            ["primaryStyleId"] = 8100,
+            ["subStyleId"] = 8000,
             ["order"] = 0,
             ["selectedPerkIds"] = new JArray(8112, 8139, 8120, 8105, 9111, 9104)
         };
@@ -300,8 +395,11 @@ public sealed class OpggBuildApplyServiceTests
     {
         var original = new JObject
         {
-            ["id"] = 22, ["name"] = "原当前页", ["current"] = true,
-            ["isEditable"] = editable, ["isTemporary"] = temporary
+            ["id"] = 22,
+            ["name"] = "原当前页",
+            ["current"] = true,
+            ["isEditable"] = editable,
+            ["isTemporary"] = temporary
         };
         var lcu = new FakeLcuRequestSender(1, 1, original) { RejectRuneCreation = true };
         var service = new OpggBuildApplyService(lcu, new FakeChampionCatalog());
@@ -452,13 +550,24 @@ public sealed class OpggBuildApplyServiceTests
     {
         var lcu = new FakeLcuRequestSender(2, 1, new JObject { ["id"] = 11, ["name"] = "用户符文页", ["current"] = true })
         {
-            SelectionSession = new JObject { ["localPlayerCellId"] = 3, ["myTeam"] = new JArray(
+            SelectionSession = new JObject
+            {
+                ["localPlayerCellId"] = 3,
+                ["myTeam"] = new JArray(
                 new JObject { ["cellId"] = 1, ["spell1Id"] = 4, ["spell2Id"] = 14 },
-                new JObject { ["cellId"] = 3, ["spell1Id"] = 7, ["spell2Id"] = 4 }) }
+                new JObject { ["cellId"] = 3, ["spell1Id"] = 7, ["spell2Id"] = 4 })
+            }
         };
         var option = CreateOption();
-        var preset = new PersonalRunePreset { Name = "我的方案", ChampionId = 1, PrimaryStyleId = option.PrimaryStyleId,
-            SubStyleId = option.SubStyleId, RunePerkIds = option.RunePerkIds.ToList(), SummonerSpellIds = [4, 7] };
+        var preset = new PersonalRunePreset
+        {
+            Name = "我的方案",
+            ChampionId = 1,
+            PrimaryStyleId = option.PrimaryStyleId,
+            SubStyleId = option.SubStyleId,
+            RunePerkIds = option.RunePerkIds.ToList(),
+            SummonerSpellIds = [4, 7]
+        };
         var result = await new OpggBuildApplyService(lcu, new FakeChampionCatalog()).ApplyPersonalRunePresetAsync(preset);
         Assert.True(result.Succeeded);
         Assert.Equal(7, lcu.LastSpellPatch!.Value<int>("spell1Id"));
@@ -472,7 +581,9 @@ public sealed class OpggBuildApplyServiceTests
         {
             CurrentRunePage = new JObject
             {
-                ["name"] = "我的致命节奏", ["primaryStyleId"] = 8000, ["subStyleId"] = 8100,
+                ["name"] = "我的致命节奏",
+                ["primaryStyleId"] = 8000,
+                ["subStyleId"] = 8100,
                 ["selectedPerkIds"] = new JArray(8005, 9111, 9104, 8014, 8139, 8105)
             },
             SelectionSession = new JObject
@@ -480,7 +591,9 @@ public sealed class OpggBuildApplyServiceTests
                 ["localPlayerCellId"] = 3,
                 ["myTeam"] = new JArray(new JObject
                 {
-                    ["cellId"] = 3, ["spell1Id"] = 4, ["spell2Id"] = 7
+                    ["cellId"] = 3,
+                    ["spell1Id"] = 4,
+                    ["spell2Id"] = 7
                 })
             }
         };
@@ -502,8 +615,12 @@ public sealed class OpggBuildApplyServiceTests
         var service = new OpggBuildApplyService(lcu, new FakeChampionCatalog());
         var preset = new LOL_GameAssistant.Domain.Builds.PersonalRunePreset
         {
-            Name = "常用射手", ChampionId = 22, Mode = "ranked", Position = "adc",
-            PrimaryStyleId = 8000, SubStyleId = 8100,
+            Name = "常用射手",
+            ChampionId = 22,
+            Mode = "ranked",
+            Position = "adc",
+            PrimaryStyleId = 8000,
+            SubStyleId = 8100,
             RunePerkIds = [8005, 9111, 9104, 8014, 8139, 8105],
             SummonerSpellIds = [4, 7]
         };
@@ -550,6 +667,7 @@ public sealed class OpggBuildApplyServiceTests
         public bool RejectRuneCreation { get; set; }
         public bool FailRuneDeletion { get; set; }
         public bool FailItemWrite { get; set; }
+        public string? InstallDirectory { get; set; }
         public JObject? CurrentRunePage { get; set; }
         public JObject? MySelection { get; set; }
         public JObject? LastSpellPatch { get; private set; }
@@ -577,6 +695,7 @@ public sealed class OpggBuildApplyServiceTests
                     ["customPageCount"] = _customPageCount
                 }.ToString(Formatting.None),
                 "/lol-summoner/v1/current-summoner" => new JObject { ["summonerId"] = 1, ["accountId"] = 1 }.ToString(Formatting.None),
+                "/data-store/v1/install-dir" => JsonConvert.SerializeObject(InstallDirectory),
                 _ when endpoint.StartsWith("/lol-item-sets/v1/item-sets/", StringComparison.Ordinal) =>
                     ItemSets.ToString(Formatting.None),
                 _ => "{}"

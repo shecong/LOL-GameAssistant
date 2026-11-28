@@ -7,8 +7,12 @@ internal static class UpdateBadge
     {
         var badge = new AntdUI.Tag
         {
-            Name = name, Text = "有新版本更新", Size = new Size(116, 24),
-            Type = AntdUI.TTypeMini.Primary, Cursor = Cursors.Hand, Visible = false,
+            Name = name,
+            Text = "有新版本更新",
+            Size = new Size(116, 24),
+            Type = AntdUI.TTypeMini.Primary,
+            Cursor = Cursors.Hand,
+            Visible = false,
             Margin = new Padding(4, 6, 4, 0)
         };
         void Refresh(object? sender, EventArgs e)

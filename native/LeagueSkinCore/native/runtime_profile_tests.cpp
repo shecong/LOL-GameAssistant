@@ -31,7 +31,7 @@ int main(int argc,char** argv) {
         assert(p.timestamp==fixture.timestamp && p.image_size==fixture.size && strlen(p.sha)==64);
         assert(p.player_slot==fixture.player && p.champion_slot==fixture.champions && p.translate==fixture.translate);
         assert(p.update==fixture.update && p.push==fixture.push && p.stack_offset==fixture.stack && p.skin_offset==fixture.skin);
-        assert(p.skinCodec==(fixture.timestamp==1793650179 ? 2u : fixture.timestamp==1794962899 ? 3u : 1u));
+        assert(p.skinCodec==fixture.codec);
         runtimeGame=p;
         for(int value=0;value<=10000;value++) {
             uint32_t encoded=skinEncoded(value);int decoded=-1;
@@ -142,5 +142,5 @@ int main(int argc,char** argv) {
         }
         assert(checked);VirtualFree(image,0,MEM_RELEASE);UnmapViewOfFile(cache);CloseHandle(owner);
     }
-    puts("Runtime resolver: four saved builds (16.21/16.22/16.23), three codecs, isolated DWORD writes/restoration, mixed-codec rejection, synthetic relocation, ambiguity, missing code, invalid targets, unreadable pages and feature isolation passed.");
+    puts("Runtime resolver: five saved builds (16.21, 16.22, 16.23.839, 16.23.840), three codecs, isolated DWORD writes/restoration, mixed-codec rejection, synthetic relocation, ambiguity, missing code, invalid targets, unreadable pages and feature isolation passed.");
 }

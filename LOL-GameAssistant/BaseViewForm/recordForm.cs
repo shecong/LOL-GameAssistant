@@ -1,6 +1,3 @@
-using Panel = AntdUI.Panel;
-using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
-using PictureBox = AntdUI.Avatar;
 using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.Application.Matches;
 using LOL_GameAssistant.Bootstrap;
@@ -9,6 +6,9 @@ using LOL_GameAssistant.Domain.MatchAnalysis;
 using LOL_GameAssistant.Domain.Matches;
 using LOL_GameAssistant.Helper;
 using System.Data;
+using Panel = AntdUI.Panel;
+using PictureBox = AntdUI.Avatar;
+using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
 
 namespace LOL_GameAssistant.BaseViewForm
 {
@@ -353,11 +353,25 @@ namespace LOL_GameAssistant.BaseViewForm
                 bool isMe = identity?.puuid == puuid;
                 string name = !string.IsNullOrWhiteSpace(identity?.gameName) ? identity.gameName
                     : !string.IsNullOrWhiteSpace(identity?.summonerName) ? identity.summonerName : $"玩家{p.participantId}";
-                var entry = new Panel { Name = "teamPlayer", BackColor = Color.Transparent,
-                    Back = UiTheme.Palette.SurfaceMuted, AccessibleName = name };
-                var nameLabel = new AntdUI.Label { Name = "summonerName", Text = name, AutoSize = false,
-                    AutoEllipsis = true, TextMultiLine = false, BackColor = Color.Transparent, ForeColor = UiTheme.Palette.TextPrimary,
-                    Font = new Font(UiMetrics.FontFamily, 8F), TextAlign = ContentAlignment.MiddleCenter };
+                var entry = new Panel
+                {
+                    Name = "teamPlayer",
+                    BackColor = Color.Transparent,
+                    Back = UiTheme.Palette.SurfaceMuted,
+                    AccessibleName = name
+                };
+                var nameLabel = new AntdUI.Label
+                {
+                    Name = "summonerName",
+                    Text = name,
+                    AutoSize = false,
+                    AutoEllipsis = true,
+                    TextMultiLine = false,
+                    BackColor = Color.Transparent,
+                    ForeColor = UiTheme.Palette.TextPrimary,
+                    Font = new Font(UiMetrics.FontFamily, 8F),
+                    TextAlign = ContentAlignment.MiddleCenter
+                };
 
                 var avatar = new RoundPictureBox
                 {

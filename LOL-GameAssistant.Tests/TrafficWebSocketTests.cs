@@ -1,9 +1,9 @@
+using LOL_GameAssistant.Helper;
 using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text;
-using LOL_GameAssistant.Helper;
 using Xunit;
 
 namespace LOL_GameAssistant.Tests;

@@ -1,5 +1,3 @@
-using Panel = AntdUI.Panel;
-using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
 using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.Application.Teams;
 using LOL_GameAssistant.Bootstrap;
@@ -8,6 +6,7 @@ using LOL_GameAssistant.Domain.Teams;
 using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Infrastructure.GameData;
 using System.Collections.Concurrent;
+using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -18,9 +17,12 @@ public sealed class MatchHistoryCard : UserControl, IThemeAware
     private static readonly SemaphoreSlim PremadeGate = new(2);
     private static readonly ConcurrentDictionary<(string Platform, long GameId, int OwnTeamId), Task<PremadeDetectionResult>> PremadeCache = new();
     private static readonly object CacheSync = new();
+
     internal static (int Entries, long Bytes) MeasureSharedCache() =>
         CacheDataSize.Measure(PremadeCache.Values.Select(task => task.IsCompletedSuccessfully ? task.Result : null));
-    internal static void ClearSharedCache() { lock (CacheSync) PremadeCache.Clear(); }
+
+    internal static void ClearSharedCache()
+    { lock (CacheSync) PremadeCache.Clear(); }
 
     private readonly MatchDetail _match;
     private readonly string _viewerPuuid;
@@ -384,11 +386,11 @@ public sealed class MatchHistoryCard : UserControl, IThemeAware
         {
             lock (CacheSync)
             {
-            if (PremadeCache.Count > 128) PremadeCache.Clear();
-            var cacheKey = (_match.PlatformId, _match.GameId, ownTeamId);
-            task = _match.GameId > 0
-                ? PremadeCache.GetOrAdd(cacheKey, _ => DetectWithLimitAsync(own, other))
-                : DetectWithLimitAsync(own, other);
+                if (PremadeCache.Count > 128) PremadeCache.Clear();
+                var cacheKey = (_match.PlatformId, _match.GameId, ownTeamId);
+                task = _match.GameId > 0
+                    ? PremadeCache.GetOrAdd(cacheKey, _ => DetectWithLimitAsync(own, other))
+                    : DetectWithLimitAsync(own, other);
             }
             PremadeDetectionResult result = await task;
             if (IsDisposed) return;

@@ -12,6 +12,7 @@ namespace LOL_GameAssistant.Infrastructure.LeagueClient;
 public sealed partial class LcuClientFeatureService : IClientFeatureService
 {
     private const string BackupsDirectoryName = "game-settings-backups";
+    private const string CurrentSummonerProfileEndpoint = "/lol-summoner/v1/current-summoner/summoner-profile";
     private readonly ILcuRequestSender _lcu;
     private readonly SemaphoreSlim _profileSkinCatalogGate = new(1, 1);
     private IReadOnlyDictionary<long, ProfileSkinAsset>? _profileSkinCatalog;
@@ -22,7 +23,9 @@ public sealed partial class LcuClientFeatureService : IClientFeatureService
 
     /// <summary>初始化 LcuClientFeatureService 的实例状态，并保存传入的依赖或数据。</summary>
     private readonly IClientCapabilityService _capabilities;
+
     private readonly string? _backupRoot;
+
     public LcuClientFeatureService(ILcuRequestSender lcu, IClientCapabilityService? capabilities = null, string? backupRoot = null, HttpClient? rewardHttpClient = null)
     {
         _lcu = lcu; _capabilities = capabilities ?? new LcuClientCapabilityService(lcu); _backupRoot = backupRoot;
@@ -206,8 +209,14 @@ public sealed partial class LcuClientFeatureService : IClientFeatureService
             string folder = await GetAccountBackupDirectoryAsync(cancellationToken).ConfigureAwait(false);
             if (folder != initialFolder) return ClientFeatureResult.Failure("账号已变化，未保存设置备份");
             Directory.CreateDirectory(folder); string target = Path.Combine(folder, safeName + ".json"), temp = target + ".tmp";
-            await File.WriteAllTextAsync(temp, new JObject { ["formatVersion"] = 2, ["createdAt"] = DateTimeOffset.UtcNow,
-                ["clientVersion"] = capabilities.Build, ["gameSettings"] = game, ["inputSettings"] = input }.ToString(), cancellationToken).ConfigureAwait(false);
+            await File.WriteAllTextAsync(temp, new JObject
+            {
+                ["formatVersion"] = 2,
+                ["createdAt"] = DateTimeOffset.UtcNow,
+                ["clientVersion"] = capabilities.Build,
+                ["gameSettings"] = game,
+                ["inputSettings"] = input
+            }.ToString(), cancellationToken).ConfigureAwait(false);
             File.Move(temp, target, true);
             return ClientFeatureResult.Success($"已保存“{safeName}”：游戏设置" + (input == null ? "；按键未取得，已标记缺失" : "和按键设置"));
         }
@@ -402,11 +411,22 @@ public sealed partial class LcuClientFeatureService : IClientFeatureService
         }
     }
 
+    public async Task<ClientProfileAppearance> GetCurrentProfileAppearanceAsync(CancellationToken cancellationToken = default)
+    {
+        var summonerRequest = _lcu.GetStringAsync("/lol-summoner/v1/current-summoner", cancellationToken);
+        var profileRequest = _lcu.GetStringAsync(CurrentSummonerProfileEndpoint, cancellationToken);
+        await Task.WhenAll(summonerRequest, profileRequest).ConfigureAwait(false);
+
+        JObject? summoner = await summonerRequest.ConfigureAwait(false) is { Length: > 0 } summonerJson ? JObject.Parse(summonerJson) : null;
+        JObject? profile = await profileRequest.ConfigureAwait(false) is { Length: > 0 } profileJson ? JObject.Parse(profileJson) : null;
+        return new(profile?.Value<long?>("backgroundSkinId"), summoner?.Value<int?>("profileIconId"));
+    }
+
     /// <summary>更新当前召唤师的生涯背景。</summary>
     public Task<ClientFeatureResult> UpdateProfileBackgroundAsync(long skinId, CancellationToken cancellationToken = default) =>
         skinId <= 0
             ? Task.FromResult(ClientFeatureResult.Failure("皮肤 ID 无效。"))
-            : PostResultAsync("/lol-summoner/v1/current-summoner/summoner-profile", JsonConvert.SerializeObject(new { key = "backgroundSkinId", value = skinId }), "已更新生涯背景。", "更新生涯背景失败", cancellationToken);
+            : PostResultAsync(CurrentSummonerProfileEndpoint, JsonConvert.SerializeObject(new { key = "backgroundSkinId", value = skinId }), "已更新生涯背景。", "更新生涯背景失败", cancellationToken);
 
     /// <summary>更新当前召唤师头像。</summary>
     public Task<ClientFeatureResult> SetProfileIconAsync(int profileIconId, CancellationToken cancellationToken = default) =>
@@ -426,7 +446,8 @@ public sealed partial class LcuClientFeatureService : IClientFeatureService
             var result = await classified.SendAsync("POST", endpoint, body, cancellationToken).ConfigureAwait(false);
             return result.Succeeded ? ClientFeatureResult.Success(success) :
                 ClientFeatureResult.Failure($"{failed}：{result.Failure}" + (result.StatusCode == null ? "" : $" (HTTP {(int)result.StatusCode})"))
-                with { FailureKind = result.Failure, StatusCode = result.StatusCode };
+                with
+                { FailureKind = result.Failure, StatusCode = result.StatusCode };
         }
         return await _lcu.PostAsync(endpoint, body, cancellationToken).ConfigureAwait(false)
             ? ClientFeatureResult.Success(success) : ClientFeatureResult.Failure(failed);
@@ -440,7 +461,8 @@ public sealed partial class LcuClientFeatureService : IClientFeatureService
             var result = await classified.SendAsync("PUT", endpoint, body, cancellationToken).ConfigureAwait(false);
             return result.Succeeded ? ClientFeatureResult.Success(success) :
                 ClientFeatureResult.Failure($"{failed}：{result.Failure}" + (result.StatusCode == null ? "" : $" (HTTP {(int)result.StatusCode})"))
-                with { FailureKind = result.Failure, StatusCode = result.StatusCode };
+                with
+                { FailureKind = result.Failure, StatusCode = result.StatusCode };
         }
         return await _lcu.PutAsync(endpoint, body, cancellationToken).ConfigureAwait(false)
             ? ClientFeatureResult.Success(success)

@@ -1,7 +1,7 @@
-using Panel = AntdUI.Panel;
 using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.Domain.Skins;
 using LOL_GameAssistant.Helper;
+using Panel = AntdUI.Panel;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -9,8 +9,15 @@ public sealed partial class SkinToolsForm
 {
     private AntdUI.Panel? _otherSettingsCard;
     private readonly AntdUI.Switch _cameraEnabled = new() { Name = "UnlimitedZoomEnabled", Width = 52, Height = 30, AccessibleName = "无限视距" };
-    private readonly AntdUI.Label _cameraDistance = new() { Name = "UnlimitedZoomDistance", Dock = DockStyle.Top,
-        Height = 48, Text = "当前缩放上限：进入对局后读取默认值" };
+
+    private readonly AntdUI.Label _cameraDistance = new()
+    {
+        Name = "UnlimitedZoomDistance",
+        Dock = DockStyle.Top,
+        Height = 48,
+        Text = "当前缩放上限：进入对局后读取默认值"
+    };
+
     private decimal _cameraDistanceValue;
     private readonly AntdUI.Label _cameraStatus = new() { Name = "UnlimitedZoomStatus", Dock = DockStyle.Top, Height = 96, TextMultiLine = true };
     private readonly AntdUI.Button _cameraRead = new() { Name = "CameraRead", Text = "重新读取视距", Width = 150, Height = 42 };
@@ -24,25 +31,53 @@ public sealed partial class SkinToolsForm
 
     private Control CreateOtherSettingsPage()
     {
-        var page = new Panel { Name = "OtherSkinSettingsPage", Dock = DockStyle.Fill, AutoScroll = true,
-            Padding = new Padding(12), Visible = false };
-        _otherSettingsCard = new AntdUI.Panel { Dock = DockStyle.Top, Height = 520, Radius = 14,
-            Padding = new Padding(24), BorderWidth = 1 };
+        var page = new Panel
+        {
+            Name = "OtherSkinSettingsPage",
+            Dock = DockStyle.Fill,
+            AutoScroll = true,
+            Padding = new Padding(12),
+            Visible = false
+        };
+        _otherSettingsCard = new AntdUI.Panel
+        {
+            Dock = DockStyle.Top,
+            Height = 520,
+            Radius = 14,
+            Padding = new Padding(24),
+            BorderWidth = 1
+        };
         var row = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 52, WrapContents = false };
         row.Controls.Add(new AntdUI.Label { Text = "无限视距", Width = 180, Height = 32 });
         row.Controls.Add(_cameraEnabled);
-        var buttons = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 64, AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true };
+        var buttons = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            Height = 64,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            WrapContents = true
+        };
         buttons.Controls.AddRange([_cameraRead, _cameraRestore]);
         _surfaceRows.AddRange([row, buttons]);
         _otherSettingsCard.Controls.Add(_cameraStatus);
         _otherSettingsCard.Controls.Add(buttons);
-        _otherSettingsCard.Controls.Add(new AntdUI.Label { Dock = DockStyle.Top, Height = 80, TextMultiLine = true,
-            Text = "开启时保留当前画面和缩放上限。滚轮每格调整上限 18（600–1700），关闭时恢复开启前的视距和缩放上限。滚轮中键可恢复游戏默认视距，Home 面板可切换开关。" });
+        _otherSettingsCard.Controls.Add(new AntdUI.Label
+        {
+            Dock = DockStyle.Top,
+            Height = 80,
+            TextMultiLine = true,
+            Text = "开启时保留当前画面和缩放上限。滚轮每格调整上限 18（600–1700），关闭时恢复开启前的视距和缩放上限。滚轮中键可恢复游戏默认视距，Home 面板可切换开关。"
+        });
         _otherSettingsCard.Controls.Add(_cameraDistance);
         _otherSettingsCard.Controls.Add(row);
-        _otherSettingsCard.Controls.Add(new AntdUI.Label { Text = "其他设置", Dock = DockStyle.Top, Height = 48,
-            Font = new Font(UiMetrics.FontFamily, 16, FontStyle.Bold) });
+        _otherSettingsCard.Controls.Add(new AntdUI.Label
+        {
+            Text = "其他设置",
+            Dock = DockStyle.Top,
+            Height = 48,
+            Font = new Font(UiMetrics.FontFamily, 16, FontStyle.Bold)
+        });
         page.Controls.Add(_otherSettingsCard);
         _cameraRead.Click += async (_, _) => { _cameraFaulted = false; await RunCameraAsync(0); };
         _cameraRestore.Click += async (_, _) => await SetCameraEnabledAsync(false);

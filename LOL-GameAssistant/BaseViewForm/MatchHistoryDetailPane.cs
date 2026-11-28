@@ -24,10 +24,15 @@ internal sealed class MatchHistoryDetailPane : UserControl, IThemeAware
     internal string StateText => _state.Text ?? "";
     internal MatchDetailLayout LayoutMode => _statistics.LayoutMode;
     internal MatchDetailStatisticsView Statistics => _statistics;
+
     internal event Action? CloseRequested;
+
     internal event Action? RetryRequested;
+
     internal event Action<MatchDetail, string>? FullDetailRequested;
+
     internal event Action<string, string>? PlayerRequested;
+
     internal event Action? PreferredHeightChanged;
 
     internal MatchHistoryDetailPane(IGameAssetService assets, IChampionCatalog champions, MatchDetailLayoutPreference? preference = null)
@@ -57,6 +62,7 @@ internal sealed class MatchHistoryDetailPane : UserControl, IThemeAware
         };
         ApplyTheme(UiTheme.Palette);
     }
+
     internal void SetLayout(MatchDetailLayout mode)
     {
         if (!Enum.IsDefined(mode)) return;
@@ -67,6 +73,7 @@ internal sealed class MatchHistoryDetailPane : UserControl, IThemeAware
         _content.AutoScrollPosition = Point.Empty;
         ResizeBody(); _statistics.Invalidate();
     }
+
     private void Reset()
     {
         Detail = null; _expand.Enabled = false; _retry.Visible = false;
@@ -74,17 +81,20 @@ internal sealed class MatchHistoryDetailPane : UserControl, IThemeAware
         _content.AutoScrollPosition = Point.Empty; _content.AutoScrollMinSize = Size.Empty;
         ControlLifetime.ClearAndDispose(_actions);
     }
+
     internal void SetLoading(MatchHistoryGame game, string puuid)
     {
         Reset(); ViewerPuuid = puuid; _title.Text = "对局详情 · 加载中";
         _state.Text = $"正在读取本局详情… {game.GetModeText()}";
         ResizeBody();
     }
+
     internal void SetError(string message)
     {
         Reset(); _title.Text = "对局详情 · 暂不可用"; _state.Text = $"本局详情加载失败：{message}";
         _retry.Visible = true; _retry.BringToFront(); ResizeBody();
     }
+
     internal void SetDetail(MatchDetail detail, string puuid)
     {
         Reset(); Detail = detail; ViewerPuuid = puuid; _expand.Enabled = true;
@@ -94,6 +104,7 @@ internal sealed class MatchHistoryDetailPane : UserControl, IThemeAware
         _actions.Controls.Add(new AntdUI.Label { Text = detail.IsCrossRegion ? "跨区回放不可用" : $"对局 {detail.GameId} · {detail.participants.Count} 人", Width = 290, Height = 32 });
         ResizeBody(); ApplyTheme(UiTheme.Palette);
     }
+
     private void ResizeBody()
     {
         if (_resizing || IsDisposed) return;
@@ -112,6 +123,7 @@ internal sealed class MatchHistoryDetailPane : UserControl, IThemeAware
         }
         finally { _resizing = false; }
     }
+
     public void ApplyTheme(ThemePalette palette)
     {
         BackColor = _content.BackColor = _actions.BackColor = palette.SurfaceRaised;

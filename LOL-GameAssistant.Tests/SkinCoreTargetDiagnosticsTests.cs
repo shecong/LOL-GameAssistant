@@ -1,6 +1,6 @@
-using System.Diagnostics;
 using LOL_GameAssistant.Domain.Skins;
 using LOL_GameAssistant.Infrastructure.Skins;
+using System.Diagnostics;
 using Xunit;
 
 namespace LOL_GameAssistant.Tests;
@@ -10,8 +10,15 @@ public sealed class SkinCoreTargetDiagnosticsTests
     [Fact]
     public void MissingModuleAfterCleanupDoesNotProveBlocking()
     {
-        var probe = new SkinCoreTargetProbe { TargetRunning = true, TargetArchitecture = "x64",
-            AssistantElevated = false, TargetElevated = false, WindowHung = false, CoreModuleLoadedAfterCleanup = false };
+        var probe = new SkinCoreTargetProbe
+        {
+            TargetRunning = true,
+            TargetArchitecture = "x64",
+            AssistantElevated = false,
+            TargetElevated = false,
+            WindowHung = false,
+            CoreModuleLoadedAfterCleanup = false
+        };
         string assessment = SkinCoreTargetDiagnostics.Assess(probe, "x64", 0);
         Assert.Contains("不能区分", assessment);
         Assert.Contains("不代表此前从未加载", assessment);

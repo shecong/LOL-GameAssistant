@@ -6,6 +6,8 @@ public sealed record ResourceSkinState(string GameDirectory, IReadOnlyList<Resou
 public interface IResourceSkinService
 {
     ResourceSkinState State { get; }
+
     Task ApplyAsync(string gameDirectory, IReadOnlyList<string> packages, CancellationToken token = default);
+
     Task ClearAsync(CancellationToken token = default);
 }

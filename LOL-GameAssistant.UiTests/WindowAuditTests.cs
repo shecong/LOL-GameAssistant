@@ -1,4 +1,3 @@
-using System.Reflection;
 using LOL_GameAssistant.Application.Builds;
 using LOL_GameAssistant.Application.ClientFeatures;
 using LOL_GameAssistant.Application.Coaching;
@@ -11,8 +10,6 @@ using LOL_GameAssistant.Application.Profiles;
 using LOL_GameAssistant.Application.Settings;
 using LOL_GameAssistant.Application.Skins;
 using LOL_GameAssistant.BaseViewForm;
-using LOL_GameAssistant.Domain.ApplicationInfo;
-using LOL_GameAssistant.Domain.LeagueClient;
 using LOL_GameAssistant.Domain.Matches;
 using LOL_GameAssistant.Domain.Settings;
 using LOL_GameAssistant.Helper;
@@ -25,6 +22,7 @@ namespace LOL_GameAssistant.UiTests;
 public sealed class WindowAuditTests
 {
     private static T Empty<T>() where T : class => Service<T>((method, _) => Default(method.ReturnType));
+
     private static object? Default(Type type)
     {
         if (type == typeof(void)) return null;
@@ -37,6 +35,7 @@ public sealed class WindowAuditTests
             return Array.CreateInstance(type.GenericTypeArguments[0], 0);
         return type.IsValueType ? Activator.CreateInstance(type) : null;
     }
+
     private static IClientFeatureService Features() => Service<IClientFeatureService>((method, _) => method.Name switch
     {
         "GetReplayStateAsync" => Task.FromResult(new ClientReplayState(1, ReplayAvailability.Downloadable, null, "录像可下载，尚未开始下载。")),
@@ -86,6 +85,7 @@ public sealed class WindowAuditTests
             [typeof(AntdContentWindow)] = () => ContentWindow()
         };
     }
+
     private static AntdUI.Window CreateJungle()
     {
         var controller = new EnemyJungleRouteController(new(Empty<ILobbyService>(), Empty<IPlayerProfileService>(), Empty<IMatchHistoryService>(), Empty<IMatchTimelineService>()));
@@ -93,6 +93,7 @@ public sealed class WindowAuditTests
         window.Disposed += (_, _) => controller.Dispose();
         return window;
     }
+
     private static AntdUI.Window ContentWindow()
     {
         var window = new AntdContentWindow { Text = "内容详情", Size = new(640, 400), MinimumSize = new(420, 300), StartPosition = FormStartPosition.CenterParent };
@@ -114,123 +115,124 @@ public sealed class WindowAuditTests
     [InlineData("Light", true)]
     [InlineData("Dark", true)]
     public void DialogActionsFitAtDefaultAndMinimumSizes(string theme, bool minimum) => MatchListScrollingTests.OnUiThread(() =>
-    {
-        string old = UiTheme.Mode;
-        var errors = new List<string>();
-        try
-        {
-            UiTheme.SetMode(theme);
-            using var owner = new AntdUI.Window { Size = new(1100, 780), StartPosition = FormStartPosition.Manual, Location = new(180, 80), Opacity = 0, ShowInTaskbar = false };
-            owner.Show();
-            foreach (var (type, create) in Windows())
             {
-                using var window = create(); window.Opacity = 0; window.ShowInTaskbar = false; window.TopMost = false;
-                window.Show(owner); System.Windows.Forms.Application.DoEvents();
-                Assert.Equal(FormBorderStyle.None, window.FormBorderStyle);
-                Assert.Single(window.Controls.OfType<AntdUI.PageHeader>());
-                if (minimum && window.MinimumSize != Size.Empty) window.Size = window.MinimumSize;
-                UiTheme.Apply(window); window.PerformLayout(); System.Windows.Forms.Application.DoEvents();
-                Assert.True(Screen.FromControl(window).WorkingArea.Contains(window.Bounds), type.Name + " 超出工作区");
-                foreach (Control control in Children(window).Where(c => c.Visible))
+                string old = UiTheme.Mode;
+                var errors = new List<string>();
+                try
                 {
-                    if (control is Button or TextBox or ComboBox or CheckBox or DataGridView or ListView or RichTextBox)
-                        errors.Add(type.Name + " 使用原生交互控件 " + control.GetType().Name);
-                    if (control is AntdUI.Button or AntdUI.Checkbox or AntdUI.Input && control.Height < 20)
-                        errors.Add($"{type.Name}: {control.Text} 可交互控件高度不足 {control.Height}");
-                    if (control.Parent is FlowLayoutPanel { AutoScroll: false } flow && control is AntdUI.IControl &&
-                        !Rectangle.Inflate(flow.ClientRectangle, 1, 1).Contains(control.Bounds))
-                        errors.Add($"{type.Name}: {control.Text} {control.Bounds} 超出操作栏 {flow.ClientRectangle}");
+                    UiTheme.SetMode(theme);
+                    using var owner = new AntdUI.Window { Size = new(1100, 780), StartPosition = FormStartPosition.Manual, Location = new(180, 80), Opacity = 0, ShowInTaskbar = false };
+                    owner.Show();
+                    foreach (var (type, create) in Windows())
+                    {
+                        using var window = create(); window.Opacity = 0; window.ShowInTaskbar = false; window.TopMost = false;
+                        window.Show(owner); System.Windows.Forms.Application.DoEvents();
+                        Assert.Equal(FormBorderStyle.None, window.FormBorderStyle);
+                        Assert.Single(window.Controls.OfType<AntdUI.PageHeader>());
+                        if (minimum && window.MinimumSize != Size.Empty) window.Size = window.MinimumSize;
+                        UiTheme.Apply(window); window.PerformLayout(); System.Windows.Forms.Application.DoEvents();
+                        Assert.True(Screen.FromControl(window).WorkingArea.Contains(window.Bounds), type.Name + " 超出工作区");
+                        foreach (Control control in Children(window).Where(c => c.Visible))
+                        {
+                            if (control is Button or TextBox or ComboBox or CheckBox or DataGridView or ListView or RichTextBox)
+                                errors.Add(type.Name + " 使用原生交互控件 " + control.GetType().Name);
+                            if (control is AntdUI.Button or AntdUI.Checkbox or AntdUI.Input && control.Height < 20)
+                                errors.Add($"{type.Name}: {control.Text} 可交互控件高度不足 {control.Height}");
+                            if (control.Parent is FlowLayoutPanel { AutoScroll: false } flow && control is AntdUI.IControl &&
+                                !Rectangle.Inflate(flow.ClientRectangle, 1, 1).Contains(control.Bounds))
+                                errors.Add($"{type.Name}: {control.Text} {control.Bounds} 超出操作栏 {flow.ClientRectangle}");
+                        }
+                        if (window is RunePresetManagerForm)
+                            Assert.False(((FlowLayoutPanel)window.Controls.Find("runePresetEditor", true).Single()).HorizontalScroll.Visible, "符文编辑区不应出现横向滚动条");
+                        Capture(window, $"{type.Name}-{theme}-{(minimum ? "minimum" : "default")}");
+                    }
                 }
-                if (window is RunePresetManagerForm)
-                    Assert.False(((FlowLayoutPanel)window.Controls.Find("runePresetEditor", true).Single()).HorizontalScroll.Visible, "符文编辑区不应出现横向滚动条");
-                Capture(window, $"{type.Name}-{theme}-{(minimum ? "minimum" : "default")}");
-            }
-        }
-        finally { UiTheme.SetMode(old); }
-        Assert.True(errors.Count == 0, string.Join("\n", errors));
-    });
+                finally { UiTheme.SetMode(old); }
+                Assert.True(errors.Count == 0, string.Join("\n", errors));
+            });
 
     [Fact]
     public void ModelessWindowsCenterOnOwnerAndManualPositionsArePreserved() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        using var owner = new AntdUI.Window { StartPosition = FormStartPosition.Manual, Bounds = new(200, 100, 800, 600), Opacity = 0, ShowInTaskbar = false };
-        owner.Show();
-        using var child = new AntdUI.Window { StartPosition = FormStartPosition.CenterParent, Size = new(400, 300), Opacity = 0, ShowInTaskbar = false };
-        AntdWindowChrome.AddHeader(child); child.Show(owner); System.Windows.Forms.Application.DoEvents();
-        Assert.InRange(Math.Abs((child.Left * 2 + child.Width) - (owner.Left * 2 + owner.Width)), 0, 2);
-        Assert.InRange(Math.Abs((child.Top * 2 + child.Height) - (owner.Top * 2 + owner.Height)), 0, 2);
-        using var manual = new AntdUI.Window { StartPosition = FormStartPosition.Manual, Bounds = new(60, 60, 400, 300), Opacity = 0, ShowInTaskbar = false };
-        AntdWindowChrome.AddHeader(manual); manual.Show(owner); System.Windows.Forms.Application.DoEvents();
-        Assert.Equal(new Point(60, 60), manual.Location);
-    });
+            {
+                using var owner = new AntdUI.Window { StartPosition = FormStartPosition.Manual, Bounds = new(200, 100, 800, 600), Opacity = 0, ShowInTaskbar = false };
+                owner.Show();
+                using var child = new AntdUI.Window { StartPosition = FormStartPosition.CenterParent, Size = new(400, 300), Opacity = 0, ShowInTaskbar = false };
+                AntdWindowChrome.AddHeader(child); child.Show(owner); System.Windows.Forms.Application.DoEvents();
+                Assert.InRange(Math.Abs((child.Left * 2 + child.Width) - (owner.Left * 2 + owner.Width)), 0, 2);
+                Assert.InRange(Math.Abs((child.Top * 2 + child.Height) - (owner.Top * 2 + owner.Height)), 0, 2);
+                using var manual = new AntdUI.Window { StartPosition = FormStartPosition.Manual, Bounds = new(60, 60, 400, 300), Opacity = 0, ShowInTaskbar = false };
+                AntdWindowChrome.AddHeader(manual); manual.Show(owner); System.Windows.Forms.Application.DoEvents();
+                Assert.Equal(new Point(60, 60), manual.Location);
+            });
 
     [Theory]
     [InlineData(760, "Dark")]
     [InlineData(1100, "Light")]
     public void EverySettingsCategoryHasUsableControlsAndReachableToolbars(int width, string theme) => MatchListScrollingTests.OnUiThread(() =>
-    {
-        string old = UiTheme.Mode;
-        try
-        {
-            UiTheme.SetMode(theme);
-            var settings = Service<IApplicationSettingsStore>((m, _) => m.Name == "Load" ? new AssistantSettings() : m.Name == "GetStoragePath" ? "audit-settings.json" : Default(m.ReturnType));
-            using var page = new SettingForm(Empty<IGameClientLauncher>(), settings, Empty<ISettingsSecretProtector>(), Features());
-            using var host = new AntdUI.Window { ClientSize = new(width, 780), Opacity = 0, ShowInTaskbar = false };
-            page.Dock = DockStyle.Fill; host.Controls.Add(page); host.Show();
-            var navigation = Field<AntdUI.Segmented>(page, "_settingsSegmented");
-            var errors = new List<string>();
-            for (int index = 0; index < navigation.Items.Count; index++)
             {
-                navigation.SelectIndex = index; System.Windows.Forms.Application.DoEvents();
-                UiTheme.Apply(page); page.PerformLayout(); System.Windows.Forms.Application.DoEvents();
-                foreach (Control control in Children(page).Where(c => c.Visible))
+                string old = UiTheme.Mode;
+                try
                 {
-                    if (control is AntdUI.Button or AntdUI.Checkbox or AntdUI.Input && control.Height < 20)
-                        errors.Add($"{navigation.Items[index].Text}: {control.Name} 高度不足 {control.Height}");
-                    if (control.Parent is FlowLayoutPanel { AutoScroll: false } flow && control is AntdUI.IControl &&
-                        !Rectangle.Inflate(flow.ClientRectangle, 1, 1).Contains(control.Bounds))
-                        errors.Add($"{navigation.Items[index].Text}: {control.Text} {control.Bounds} 超出操作栏 {flow.ClientRectangle}");
+                    UiTheme.SetMode(theme);
+                    var settings = Service<IApplicationSettingsStore>((m, _) => m.Name == "Load" ? new AssistantSettings() : m.Name == "GetStoragePath" ? "audit-settings.json" : Default(m.ReturnType));
+                    using var page = new SettingForm(Empty<IGameClientLauncher>(), settings, Empty<ISettingsSecretProtector>(), Features());
+                    using var host = new AntdUI.Window { ClientSize = new(width, 780), Opacity = 0, ShowInTaskbar = false };
+                    page.Dock = DockStyle.Fill; host.Controls.Add(page); host.Show();
+                    var navigation = Field<AntdUI.Segmented>(page, "_settingsSegmented");
+                    var errors = new List<string>();
+                    for (int index = 0; index < navigation.Items.Count; index++)
+                    {
+                        navigation.SelectIndex = index; System.Windows.Forms.Application.DoEvents();
+                        UiTheme.Apply(page); page.PerformLayout(); System.Windows.Forms.Application.DoEvents();
+                        foreach (Control control in Children(page).Where(c => c.Visible))
+                        {
+                            if (control is AntdUI.Button or AntdUI.Checkbox or AntdUI.Input && control.Height < 20)
+                                errors.Add($"{navigation.Items[index].Text}: {control.Name} 高度不足 {control.Height}");
+                            if (control.Parent is FlowLayoutPanel { AutoScroll: false } flow && control is AntdUI.IControl &&
+                                !Rectangle.Inflate(flow.ClientRectangle, 1, 1).Contains(control.Bounds))
+                                errors.Add($"{navigation.Items[index].Text}: {control.Text} {control.Bounds} 超出操作栏 {flow.ClientRectangle}");
+                        }
+                        Capture(page, $"Settings-{index}-{width}-{theme}");
+                    }
+                    Assert.True(errors.Count == 0, string.Join("\n", errors));
                 }
-                Capture(page, $"Settings-{index}-{width}-{theme}");
-            }
-            Assert.True(errors.Count == 0, string.Join("\n", errors));
-        }
-        finally { UiTheme.SetMode(old); }
-    });
+                finally { UiTheme.SetMode(old); }
+            });
 
     [Fact]
     public void ReturningFromSmallMonitorRestoresDesignedMinimumAndHandlesNegativeCoordinates() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        using var window = new AntdUI.Window { MinimumSize = new(900, 650), Size = new(1000, 700), StartPosition = FormStartPosition.Manual };
-        WindowLayout.FitToWorkingArea(window, new Rectangle(-800, 0, 800, 600), 96);
-        Assert.Equal(new Size(768, 568), window.MinimumSize);
-        Assert.True(new Rectangle(-784, 16, 768, 568).Contains(window.Bounds));
-        WindowLayout.FitToWorkingArea(window, new Rectangle(0, 0, 1920, 1080), 96);
-        Assert.Equal(new Size(900, 650), window.MinimumSize);
-        WindowLayout.FitToWorkingArea(window, new Rectangle(0, 0, 2560, 1440), 144);
-        Assert.Equal(new Size(1350, 975), window.MinimumSize);
-    });
+            {
+                using var window = new AntdUI.Window { MinimumSize = new(900, 650), Size = new(1000, 700), StartPosition = FormStartPosition.Manual };
+                WindowLayout.FitToWorkingArea(window, new Rectangle(-800, 0, 800, 600), 96);
+                Assert.Equal(new Size(768, 568), window.MinimumSize);
+                Assert.True(new Rectangle(-784, 16, 768, 568).Contains(window.Bounds));
+                WindowLayout.FitToWorkingArea(window, new Rectangle(0, 0, 1920, 1080), 96);
+                Assert.Equal(new Size(900, 650), window.MinimumSize);
+                WindowLayout.FitToWorkingArea(window, new Rectangle(0, 0, 2560, 1440), 144);
+                Assert.Equal(new Size(1350, 975), window.MinimumSize);
+            });
 
     [Fact]
     public void BackupRestoreRequiresSelectionAndRejectsDuplicateSubmission() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        var completion = new TaskCompletionSource<ClientFeatureResult>(); int calls = 0;
-        var features = Service<IClientFeatureService>((method, _) => method.Name == "PreviewBackupAsync"
-            ? Task.FromResult(new ClientBackupPreview("audit", true, true, [], "请选择"))
-            : Submit());
-        Task<ClientFeatureResult> Submit() { calls++; return completion.Task; }
-        using var window = new BackupPreviewForm("audit", features); window.Show(); System.Windows.Forms.Application.DoEvents();
-        var checks = Children(window).OfType<AntdUI.Checkbox>().ToArray();
-        var restore = Children(window).OfType<AntdUI.Button>().Single();
-        foreach (var check in checks) check.Checked = false;
-        Assert.False(restore.Enabled); restore.PerformClick(); Assert.Equal(0, calls);
-        checks[0].Checked = true; Assert.True(restore.Enabled); restore.PerformClick();
-        checks[1].Checked = true; Assert.False(restore.Enabled); restore.PerformClick(); Assert.Equal(1, calls);
-        completion.SetResult(ClientFeatureResult.Success("已完成"));
-        PumpUntil(() => restore.Enabled);
-    });
+            {
+                var completion = new TaskCompletionSource<ClientFeatureResult>(); int calls = 0;
+                var features = Service<IClientFeatureService>((method, _) => method.Name == "PreviewBackupAsync"
+                    ? Task.FromResult(new ClientBackupPreview("audit", true, true, [], "请选择"))
+                    : Submit());
+                Task<ClientFeatureResult> Submit() { calls++; return completion.Task; }
+                using var window = new BackupPreviewForm("audit", features); window.Show(); System.Windows.Forms.Application.DoEvents();
+                var checks = Children(window).OfType<AntdUI.Checkbox>().ToArray();
+                var restore = Children(window).OfType<AntdUI.Button>().Single();
+                foreach (var check in checks) check.Checked = false;
+                Assert.False(restore.Enabled); restore.PerformClick(); Assert.Equal(0, calls);
+                checks[0].Checked = true; Assert.True(restore.Enabled); restore.PerformClick();
+                checks[1].Checked = true; Assert.False(restore.Enabled); restore.PerformClick(); Assert.Equal(1, calls);
+                completion.SetResult(ClientFeatureResult.Success("已完成"));
+                PumpUntil(() => restore.Enabled);
+            });
 
     private static IEnumerable<Control> Children(Control root) => root.Controls.Cast<Control>().SelectMany(c => new[] { c }.Concat(Children(c)));
+
     private static void Capture(Control control, string name)
     {
         string? folder = Environment.GetEnvironmentVariable("WINDOW_AUDIT_PREVIEWS"); if (folder == null) return;

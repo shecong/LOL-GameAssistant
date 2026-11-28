@@ -51,7 +51,6 @@ namespace LOL_GameAssistant.LoLApi
 
             /// <summary>puuid → 开黑小组（不在任何小组的玩家无记录）。</summary>
             public Dictionary<string, PremadeGroupInfo> GroupByPuuid { get; set; } = new();
-
         }
 
         /// <summary>
@@ -209,6 +208,5 @@ namespace LOL_GameAssistant.LoLApi
 
             return await Task.WhenAll(tasks).ConfigureAwait(false);
         }
-
     }
 }

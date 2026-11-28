@@ -1,10 +1,10 @@
+using LOL_GameAssistant.Application.LeagueClient;
+using LOL_GameAssistant.Application.Matches;
 using LOL_GameAssistant.Helper;
+using Newtonsoft.Json.Linq;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
-using LOL_GameAssistant.Application.LeagueClient;
-using LOL_GameAssistant.Application.Matches;
-using Newtonsoft.Json.Linq;
 
 namespace LOL_GameAssistant.Infrastructure.Sgp;
 
@@ -22,8 +22,9 @@ public sealed class SgpClient
     private readonly IReadOnlyDictionary<string, string> _servers;
     private readonly string? _targetPlatform;
     private readonly SemaphoreSlim _gate = new(6);
+
     private static readonly HttpClient SharedHttp = new(NetworkTrafficService.Handler(NetworkModule.Ranked, new HttpClientHandler { AllowAutoRedirect = false }))
-        { Timeout = TimeSpan.FromSeconds(25) };
+    { Timeout = TimeSpan.FromSeconds(25) };
 
     // Only captured/verified addresses. Do not synthesize hosts from realm names.
     private static readonly IReadOnlyDictionary<string, string> BuiltinServers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)

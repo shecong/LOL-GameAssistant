@@ -1,7 +1,6 @@
 using LOL_GameAssistant.Application.ClientFeatures;
-using LOL_GameAssistant.Helper;
-
 using LOL_GameAssistant.Domain.Settings;
+using LOL_GameAssistant.Helper;
 
 namespace LOL_GameAssistant.BaseViewForm;
 

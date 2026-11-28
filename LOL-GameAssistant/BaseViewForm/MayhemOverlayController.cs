@@ -28,49 +28,60 @@ internal sealed class MayhemOverlayController : IDisposable
     private bool _tracking, _mayhemActive, _busy, _scanning, _collapsed, _sawOfferGap;
     private string _lastOfferKey = "", _dismissedOfferKey = "", _pendingOfferKey = "";
     public bool IsDisposed { get; private set; }
-    public MayhemOverlayController() : this(AppCompositionRoot.AugmentScanner) { }
+
+    public MayhemOverlayController() : this(AppCompositionRoot.AugmentScanner)
+    {
+    }
+
     internal MayhemOverlayController(IAugmentScanner scanner, IGameOverlayBridge? overlay = null)
     {
-        _scanner=scanner; _overlay=overlay ?? AppCompositionRoot.GameOverlay;
-        _timer.Tick += async (_,_)=>await PollAsync();
-        _visibilityTimer.Tick += (_,_)=>MaintainOverlayVisibility();
+        _scanner = scanner; _overlay = overlay ?? AppCompositionRoot.GameOverlay;
+        _timer.Tick += async (_, _) => await PollAsync();
+        _visibilityTimer.Tick += (_, _) => MaintainOverlayVisibility();
         UiLanguage.Changed += LanguageChanged;
     }
+
     private async void LanguageChanged(object? sender, EventArgs args)
     {
-        if(IsDisposed) return;
-        _offered="";
-        if(_choices!=null) try { await RenderRecommendationsAsync(); }
-        catch(Exception ex) { if(!IsDisposed) _status=UiLanguage.T($"数据暂不可用：{ex.Message}"); }
+        if (IsDisposed) return;
+        _offered = "";
+        if (_choices != null) try { await RenderRecommendationsAsync(); }
+            catch (Exception ex) { if (!IsDisposed) _status = UiLanguage.T($"数据暂不可用：{ex.Message}"); }
     }
+
     public void StartTracking()
     {
-        if(IsDisposed || _tracking) return;
-        _tracking=true; _status=UiLanguage.T("正在读取当前对局与海克斯数据…");
-        _timer.Start(); _visibilityTimer.Start(); _=PollAsync();
+        if (IsDisposed || _tracking) return;
+        _tracking = true; _status = UiLanguage.T("正在读取当前对局与海克斯数据…");
+        _timer.Start(); _visibilityTimer.Start(); _ = PollAsync();
     }
+
     public void StopTracking()
     {
-        if(IsDisposed) return;
-        _tracking=_mayhemActive=false; _timer.Stop(); _visibilityTimer.Stop(); _overlay.Disable();
-        _collapsed=false; _lastOfferKey=_dismissedOfferKey=_pendingOfferKey="";
-        _pendingOfferScans=0; _sawOfferGap=false;
+        if (IsDisposed) return;
+        _tracking = _mayhemActive = false; _timer.Stop(); _visibilityTimer.Stop(); _overlay.Disable();
+        _collapsed = false; _lastOfferKey = _dismissedOfferKey = _pendingOfferKey = "";
+        _pendingOfferScans = 0; _sawOfferGap = false;
     }
+
     internal void MaintainOverlayVisibility()
     {
-        if(IsDisposed) return;
-        if(!_tracking || !_mayhemActive) { _overlay.Disable(); return; }
-        int command=_overlay.Publish(new(UiLanguage.T("海克斯大乱斗 · 增幅侧边栏"),_status,_recommendations,_offered,_rarity,_collapsed,_scanning));
-        if(command==1 && !_scanning) _=ScanAsync();
-        else if(command==2) { if(_collapsed) Expand(); else Collapse(); }
-        else if(command is >=10 and <=12) { _rarity=command-10; RenderSelectedRarity(); }
+        if (IsDisposed) return;
+        if (!_tracking || !_mayhemActive) { _overlay.Disable(); return; }
+        int command = _overlay.Publish(new(UiLanguage.T("海克斯大乱斗 · 增幅侧边栏"), _status, _recommendations, _offered, _rarity, _collapsed, _scanning));
+        if (command == 1 && !_scanning) _ = ScanAsync();
+        else if (command == 2) { if (_collapsed) Expand(); else Collapse(); }
+        else if (command is >= 10 and <= 12) { _rarity = command - 10; RenderSelectedRarity(); }
     }
+
     private void Collapse()
     {
-        _collapsed=true; _dismissedOfferKey=_lastOfferKey; _pendingOfferKey="";
-        _pendingOfferScans=0; _sawOfferGap=false; _autoScanMisses=0;
+        _collapsed = true; _dismissedOfferKey = _lastOfferKey; _pendingOfferKey = "";
+        _pendingOfferScans = 0; _sawOfferGap = false; _autoScanMisses = 0;
     }
-    private void Expand() => _collapsed=false;
+
+    private void Expand() => _collapsed = false;
+
     /// <summary>定期读取游戏上下文和推荐数据。</summary>
     private async Task PollAsync()
     {
@@ -265,10 +276,11 @@ internal sealed class MayhemOverlayController : IDisposable
 
     private static string DisplayName(AugmentInfo? item) => item == null ? "未知增幅" :
         UiLanguage.IsEnglish && !string.IsNullOrWhiteSpace(item.EnglishName) ? item.EnglishName : item.Name;
+
     public void Dispose()
     {
-        if(IsDisposed) return;
-        StopTracking(); IsDisposed=true; _lifetime.Cancel(); UiLanguage.Changed-=LanguageChanged;
+        if (IsDisposed) return;
+        StopTracking(); IsDisposed = true; _lifetime.Cancel(); UiLanguage.Changed -= LanguageChanged;
         _timer.Dispose(); _visibilityTimer.Dispose(); _lifetime.Dispose();
     }
 }

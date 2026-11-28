@@ -29,7 +29,7 @@ public sealed class AugmentNameMatcherTests
     {
         var names = LOL_GameAssistant.Infrastructure.GameData.AugmentCatalog.GetAll()
             .Where(item => item.Id >= 1000)
-            .SelectMany(item => new[] {(item.Id, item.Name), (item.Id, item.EnglishName ?? "")});
+            .SelectMany(item => new[] { (item.Id, item.Name), (item.Id, item.EnglishName ?? "") });
         Assert.Null(AugmentNameMatcher.MatchCard(text, names));
     }
 

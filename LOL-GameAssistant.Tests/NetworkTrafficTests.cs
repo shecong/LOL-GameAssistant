@@ -1,6 +1,6 @@
+using LOL_GameAssistant.Helper;
 using System.Net;
 using System.Text;
-using LOL_GameAssistant.Helper;
 using Xunit;
 
 namespace LOL_GameAssistant.Tests;
@@ -149,9 +149,13 @@ public sealed class NetworkTrafficTests
         Assert.Equal(0, Row(service, NetworkModule.Ranked).Requests);
         Assert.Equal(0, Row(service, NetworkModule.Ranked).Downloaded);
     }
+
     private static TrafficSnapshot Row(NetworkTrafficService service, NetworkModule module) => service.Snapshot().Single(s => s.Info.Module == module);
+
     private static HttpResponseMessage Reply(string value) => new(HttpStatusCode.OK) { Content = new StringContent(value) };
+
     private static HttpClient Client(NetworkTrafficService service, NetworkModule module, Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) => new(new NetworkTrafficService.TrafficHandler(service, module, new StubHandler(send)));
+
     private sealed class StubHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => send(request, cancellationToken);

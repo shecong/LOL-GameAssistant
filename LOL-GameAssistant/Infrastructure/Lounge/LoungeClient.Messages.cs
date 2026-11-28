@@ -13,8 +13,12 @@ public sealed partial class LoungeClient
     private bool? _initialHasOlder;
     public bool MessagesActive => _messagesActive;
     public long MessageEpoch => Interlocked.Read(ref _messageEpoch);
-    public long? HistoryBefore { get { lock (_gate) return _historyBefore; } }
-    public bool? InitialHasOlder { get { lock (_gate) return _initialHasOlder; } }
+
+    public long? HistoryBefore
+    { get { lock (_gate) return _historyBefore; } }
+
+    public bool? InitialHasOlder
+    { get { lock (_gate) return _initialHasOlder; } }
 
     public void SetMessagesActive(bool active)
     {

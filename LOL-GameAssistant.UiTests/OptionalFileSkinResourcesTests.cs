@@ -1,9 +1,9 @@
+using LOL_GameAssistant.Infrastructure.Skins;
 using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using LOL_GameAssistant.Infrastructure.Skins;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;
@@ -161,8 +161,11 @@ public sealed class OptionalFileSkinResourcesTests
     {
         using var fixture = new Fixture(); byte[] zip = File.ReadAllBytes(fixture.Archive()); fixture.Configure(zip, remote: true);
         string version = "26.1115";
-        using var service = fixture.Service(handler: () => new Handler(_ => new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new
-        { version, gamePatch = "16.22", sha256 = Convert.ToHexString(SHA256.HashData(zip)), urls = new[] { "https://github.com/resources.zip" } })) }));
+        using var service = fixture.Service(handler: () => new Handler(_ => new(HttpStatusCode.OK)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(new
+            { version, gamePatch = "16.22", sha256 = Convert.ToHexString(SHA256.HashData(zip)), urls = new[] { "https://github.com/resources.zip" } }))
+        }));
         Assert.True((await service.CheckForUpdatesAsync())!.CheckedOnline);
         version = "26.1109";
         var result = await service.CheckForUpdatesAsync();
@@ -199,63 +202,66 @@ public sealed class OptionalFileSkinResourcesTests
     [InlineData("Dark")]
     [InlineData("Light")]
     public void ResourceUpdatePromptAndControlsFitPage(string theme) => MatchListScrollingTests.OnUiThread(() =>
-    {
-        string previous = LOL_GameAssistant.Helper.UiTheme.Mode;
-        try
-        {
-            LOL_GameAssistant.Helper.UiTheme.SetMode(theme);
-            using var fixture = new Fixture(); byte[] zip = File.ReadAllBytes(fixture.Archive()); fixture.Configure(zip, remote: true);
-            using var service = fixture.Service(handler: () => new Handler(_ => new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new
-            { version = "26.1115", gamePatch = "16.22", sha256 = Convert.ToHexString(SHA256.HashData(zip)), urls = new[] { "https://github.com/resources.zip" } })) }));
-            using var page = new LOL_GameAssistant.BaseViewForm.FileSkinBrowserForm(service,
-                SecondPhaseRegressionTests.Service<LOL_GameAssistant.Application.Skins.ISkinEngineCoordinator>((method, _) => method.ReturnType == typeof(bool) ? false : null),
-                SecondPhaseRegressionTests.Service<LOL_GameAssistant.Application.Settings.IApplicationSettingsStore>((method, _) => method.Name == "Load" ? new LOL_GameAssistant.Domain.Settings.AssistantSettings() : null),
-                new FileSkinPreferencesStore(Path.Combine(fixture.Root, "preferences.json")),
-                SecondPhaseRegressionTests.Service<LOL_GameAssistant.Application.Skins.IFileSkinArtworkService>((_, _) => Task.FromResult<LOL_GameAssistant.Domain.GameData.GameAsset?>(null)), () => false);
-            using var host = new Form { ClientSize = new(1100,820), ShowInTaskbar = false };
-            host.Controls.Add(page); host.Show(); LOL_GameAssistant.Helper.UiTheme.Apply(page);
-            SecondPhaseRegressionTests.Pump(page.CheckResourceUpdatesAsync());
-            var label = page.Controls.Find("FileSkinResourceUpdate", true).Single();
-            Assert.Contains("26.1115", label.Text); Assert.Contains("可更新", label.Text);
-            foreach (string name in new[] { "FileSkinCheckResourceUpdates", "FileSkinDownloadResources", "FileSkinImportResources" })
             {
-                var button = page.Controls.Find(name, true).Single();
-                Assert.True(button.Visible); Assert.True(button.Parent!.ClientRectangle.Contains(button.Bounds));
-            }
-            using var bitmap = new Bitmap(host.Width, host.Height); host.DrawToBitmap(bitmap, host.ClientRectangle);
-            bitmap.Save(Path.Combine(AppContext.BaseDirectory, "file-skin-resource-update-" + theme + ".png")); host.Close();
-        }
-        finally { LOL_GameAssistant.Helper.UiTheme.SetMode(previous); }
-    });
+                string previous = LOL_GameAssistant.Helper.UiTheme.Mode;
+                try
+                {
+                    LOL_GameAssistant.Helper.UiTheme.SetMode(theme);
+                    using var fixture = new Fixture(); byte[] zip = File.ReadAllBytes(fixture.Archive()); fixture.Configure(zip, remote: true);
+                    using var service = fixture.Service(handler: () => new Handler(_ => new(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(JsonSerializer.Serialize(new
+                        { version = "26.1115", gamePatch = "16.22", sha256 = Convert.ToHexString(SHA256.HashData(zip)), urls = new[] { "https://github.com/resources.zip" } }))
+                    }));
+                    using var page = new LOL_GameAssistant.BaseViewForm.FileSkinBrowserForm(service,
+                        SecondPhaseRegressionTests.Service<LOL_GameAssistant.Application.Skins.ISkinEngineCoordinator>((method, _) => method.ReturnType == typeof(bool) ? false : null),
+                        SecondPhaseRegressionTests.Service<LOL_GameAssistant.Application.Settings.IApplicationSettingsStore>((method, _) => method.Name == "Load" ? new LOL_GameAssistant.Domain.Settings.AssistantSettings() : null),
+                        new FileSkinPreferencesStore(Path.Combine(fixture.Root, "preferences.json")),
+                        SecondPhaseRegressionTests.Service<LOL_GameAssistant.Application.Skins.IFileSkinArtworkService>((_, _) => Task.FromResult<LOL_GameAssistant.Domain.GameData.GameAsset?>(null)), () => false);
+                    using var host = new Form { ClientSize = new(1100, 820), ShowInTaskbar = false };
+                    host.Controls.Add(page); host.Show(); LOL_GameAssistant.Helper.UiTheme.Apply(page);
+                    SecondPhaseRegressionTests.Pump(page.CheckResourceUpdatesAsync());
+                    var label = page.Controls.Find("FileSkinResourceUpdate", true).Single();
+                    Assert.Contains("26.1115", label.Text); Assert.Contains("可更新", label.Text);
+                    foreach (string name in new[] { "FileSkinCheckResourceUpdates", "FileSkinDownloadResources", "FileSkinImportResources" })
+                    {
+                        var button = page.Controls.Find(name, true).Single();
+                        Assert.True(button.Visible); Assert.True(button.Parent!.ClientRectangle.Contains(button.Bounds));
+                    }
+                    using var bitmap = new Bitmap(host.Width, host.Height); host.DrawToBitmap(bitmap, host.ClientRectangle);
+                    bitmap.Save(Path.Combine(AppContext.BaseDirectory, "file-skin-resource-update-" + theme + ".png")); host.Close();
+                }
+                finally { LOL_GameAssistant.Helper.UiTheme.SetMode(previous); }
+            });
 
     [Theory]
     [InlineData(0, "server.test")]
     [InlineData(1, "server.test")]
     [InlineData(2, "github.com")]
     public void SourceSelectionTriesRequestedHostBeforeFallback(int selected, string expectedHost) => MatchListScrollingTests.OnUiThread(() =>
-    {
-        using var fixture = new Fixture(); byte[] zip = File.ReadAllBytes(fixture.Archive()); fixture.Configure(zip);
-        var requested = new List<string>();
-        using var service = fixture.Service(handler: () => new Handler(request =>
-        {
-            requested.Add(request.RequestUri!.Host);
-            return new(HttpStatusCode.NotFound);
-        }));
-        using var page = new LOL_GameAssistant.BaseViewForm.FileSkinBrowserForm(service,
-            SecondPhaseRegressionTests.Service<LOL_GameAssistant.Application.Skins.ISkinEngineCoordinator>((method, _) => method.ReturnType == typeof(bool) ? false : null),
-            SecondPhaseRegressionTests.Service<LOL_GameAssistant.Application.Settings.IApplicationSettingsStore>((method, _) => method.Name == "Load" ? new LOL_GameAssistant.Domain.Settings.AssistantSettings() : null),
-            new FileSkinPreferencesStore(Path.Combine(fixture.Root, "preferences.json")),
-            SecondPhaseRegressionTests.Service<LOL_GameAssistant.Application.Skins.IFileSkinArtworkService>((_, _) => Task.FromResult<LOL_GameAssistant.Domain.GameData.GameAsset?>(null)), () => false);
-        var source = (AntdUI.Select)page.Controls.Find("FileSkinResourceSource", true).Single();
-        Assert.Equal(new[] { "自动选源", "服务器", "GitHub" }, source.Items.Cast<object>().Select(item => item.ToString()));
-        source.SelectedIndex = selected;
-        var installing = (Task)typeof(LOL_GameAssistant.BaseViewForm.FileSkinBrowserForm).GetMethod("InstallResourcesAsync",
-            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(page, [service, null])!;
-        SecondPhaseRegressionTests.Pump(installing);
-        Assert.Equal(expectedHost, requested.First());
-        Assert.Equal(2, requested.Count);
-        Assert.NotEqual(requested[0], requested[1]);
-    });
+            {
+                using var fixture = new Fixture(); byte[] zip = File.ReadAllBytes(fixture.Archive()); fixture.Configure(zip);
+                var requested = new List<string>();
+                using var service = fixture.Service(handler: () => new Handler(request =>
+                {
+                    requested.Add(request.RequestUri!.Host);
+                    return new(HttpStatusCode.NotFound);
+                }));
+                using var page = new LOL_GameAssistant.BaseViewForm.FileSkinBrowserForm(service,
+                    SecondPhaseRegressionTests.Service<LOL_GameAssistant.Application.Skins.ISkinEngineCoordinator>((method, _) => method.ReturnType == typeof(bool) ? false : null),
+                    SecondPhaseRegressionTests.Service<LOL_GameAssistant.Application.Settings.IApplicationSettingsStore>((method, _) => method.Name == "Load" ? new LOL_GameAssistant.Domain.Settings.AssistantSettings() : null),
+                    new FileSkinPreferencesStore(Path.Combine(fixture.Root, "preferences.json")),
+                    SecondPhaseRegressionTests.Service<LOL_GameAssistant.Application.Skins.IFileSkinArtworkService>((_, _) => Task.FromResult<LOL_GameAssistant.Domain.GameData.GameAsset?>(null)), () => false);
+                var source = (AntdUI.Select)page.Controls.Find("FileSkinResourceSource", true).Single();
+                Assert.Equal(new[] { "自动选源", "服务器", "GitHub" }, source.Items.Cast<object>().Select(item => item.ToString()));
+                source.SelectedIndex = selected;
+                var installing = (Task)typeof(LOL_GameAssistant.BaseViewForm.FileSkinBrowserForm).GetMethod("InstallResourcesAsync",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(page, [service, null])!;
+                SecondPhaseRegressionTests.Pump(installing);
+                Assert.Equal(expectedHost, requested.First());
+                Assert.Equal(2, requested.Count);
+                Assert.NotEqual(requested[0], requested[1]);
+            });
 
     [Theory]
     [InlineData("26.1109", "26.1116.1")]
@@ -270,7 +276,9 @@ public sealed class OptionalFileSkinResourcesTests
         Directory.CreateDirectory(Path.Combine(fixture.Root, "cache"));
         File.WriteAllText(Path.Combine(fixture.Root, "cache", "latest-resource.json"), JsonSerializer.Serialize(new
         {
-            version = cachedVersion, gamePatch = "", sha256 = Convert.ToHexString(SHA256.HashData(zip)),
+            version = cachedVersion,
+            gamePatch = "",
+            sha256 = Convert.ToHexString(SHA256.HashData(zip)),
             urls = new[] { "https://server.test/resources.zip" }
         }));
         using var service = fixture.Service(handler: () => new Handler(_ => new(HttpStatusCode.NotFound)));
@@ -283,17 +291,22 @@ public sealed class OptionalFileSkinResourcesTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => Task.FromResult(respond(request));
     }
+
     private sealed class Fixture : IDisposable
     {
         public string Root { get; } = Path.Combine(Path.GetTempPath(), "optional-skins-" + Guid.NewGuid().ToString("N"));
+
         public Fixture() => Directory.CreateDirectory(Root);
+
         public OptionalCslolSkinService Service(Func<bool>? gameRunning = null, Func<HttpMessageHandler>? handler = null) => new(
             Path.Combine(Root, "app"), Path.Combine(Root, "cache"), Path.Combine(Root, "work"),
             Path.Combine(Root, "source.json"), () => false, gameRunning ?? (() => false), handler);
+
         public void Configure(byte[] zip, bool remote = false) => File.WriteAllText(Path.Combine(Root, "source.json"), JsonSerializer.Serialize(new
         {
             fileSkinResources = new { version = "26.1109", gamePatch = "16.20", manifestUrls = remote ? new[] { "https://server.test/manifest.json" } : Array.Empty<string>(), urls = new[] { "https://server.test/resources.zip", "https://github.com/resources.zip" }, sha256 = Convert.ToHexString(SHA256.HashData(zip)) }
         }));
+
         public string Archive(bool corrupt = false, string? extra = null, bool omitHash = false, bool extraSkin = false)
         {
             string path = Path.Combine(Root, Guid.NewGuid().ToString("N") + ".zip");
@@ -301,7 +314,9 @@ public sealed class OptionalFileSkinResourcesTests
             {
                 ["Data/Skins/skins.plskin"] = [1, 2, 3],
                 ["Data/Skins/manifest.json"] = Encoding.UTF8.GetBytes("[{\"ChampionKey\":\"Annie\",\"SkinName\":\"test\",\"FileName\":\"Annie/test\",\"Size\":1,\"Sha256\":\"" + new string('a', 64) + "\"}]"),
-                ["Tools/Cslol/mod-tools.exe"] = [1], ["Tools/Cslol/cslol-dll.dll"] = [2], ["Tools/Cslol/hashes.game.txt"] = [3]
+                ["Tools/Cslol/mod-tools.exe"] = [1],
+                ["Tools/Cslol/cslol-dll.dll"] = [2],
+                ["Tools/Cslol/hashes.game.txt"] = [3]
             };
             if (extraSkin) files["Data/Skins/skins.plskin"] = [4, 5, 6, 7];
             if (omitHash) files.Remove("Tools/Cslol/hashes.game.txt");
@@ -313,6 +328,7 @@ public sealed class OptionalFileSkinResourcesTests
             foreach (var file in files) { using var stream = archive.CreateEntry(file.Key).Open(); stream.Write(file.Value); }
             return path;
         }
+
         public void Dispose() => Directory.Delete(Root, true);
     }
 }

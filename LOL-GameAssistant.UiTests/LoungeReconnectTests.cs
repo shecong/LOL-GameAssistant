@@ -1,7 +1,7 @@
-using System.Reflection;
 using LOL.Lounge;
 using LOL_GameAssistant.Infrastructure.LeagueClient;
 using LOL_GameAssistant.Infrastructure.Lounge;
+using System.Reflection;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;

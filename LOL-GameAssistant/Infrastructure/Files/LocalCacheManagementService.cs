@@ -8,6 +8,7 @@ internal sealed class LocalCacheManagementService(string? root = null,
     IReadOnlyList<(Func<(int Entries, long Bytes)> Measure, Action Clear)>? matchCaches = null) : ILocalCacheManagementService
 {
     private readonly string _root = Path.GetFullPath(root ?? LocalDataCache<string>.Root);
+
     public Task<IReadOnlyList<LocalCacheUsage>> GetUsageAsync(CancellationToken cancellationToken = default) =>
         Task.Run<IReadOnlyList<LocalCacheUsage>>(() =>
         {

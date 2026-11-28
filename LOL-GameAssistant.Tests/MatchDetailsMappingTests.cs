@@ -21,11 +21,14 @@ public sealed class MatchDetailsMappingTests
         })!;
         var summary = LegacyMatchReadModelMapper.ToDomain(new GameHeadModel.MatchHistoryResponse
         {
-            Games = new() { Games = [new()
+            Games = new()
+            {
+                Games = [new()
             {
                 Participants = [new() { ParticipantId = 2, TeamId = 200, Stats = new() }],
                 Teams = [new() { TeamId = 100, Win = "Win" }, new() { TeamId = 200, Win = result }]
-            }] }
+            }]
+            }
         })!;
         foreach (var stats in new[] { detail.participants[0].stats!, summary.Games!.Games[0].Participants[0].stats! })
         {

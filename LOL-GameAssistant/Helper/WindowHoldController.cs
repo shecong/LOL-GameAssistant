@@ -4,7 +4,8 @@ using System.Runtime.InteropServices;
 
 namespace LOL_GameAssistant.Helper;
 
-public enum QuickShoutHotkeyAction { RandomBuiltIn, RandomCustom, SelectedBatch, GameKda, EnemyJungleRoute, Player1 = 100, Player2, Player3, Player4, Player5, Player6, Player7, Player8, Player9, Player10, SkinPrevious = 200, SkinNext, SkinPicker }
+public enum QuickShoutHotkeyAction
+{ RandomBuiltIn, RandomCustom, SelectedBatch, GameKda, EnemyJungleRoute, Player1 = 100, Player2, Player3, Player4, Player5, Player6, Player7, Player8, Player9, Player10, SkinPrevious = 200, SkinNext, SkinPicker }
 
 /// <summary>
 /// 置顶键使用 Windows 热键；局内面板同时检测按键状态，避免游戏拦截热键消息后无响应。
@@ -528,7 +529,8 @@ public sealed class WindowHoldController : IDisposable
     private static extern short GetAsyncKeyState(int virtualKey);
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct NativeRect { public int Left, Top, Right, Bottom; }
+    private struct NativeRect
+    { public int Left, Top, Right, Bottom; }
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

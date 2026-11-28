@@ -66,11 +66,12 @@ public static class JungleRoutePredictor
         string activity = fights == null ? "历史样本未提供可靠的早期交战事件。" :
             $"历史首次参与击杀/助攻：{fights.Key}，{fights.Min(p => p.Event!.Seconds) / 60}:{fights.Min(p => p.Event!.Seconds) % 60:D2}–{fights.Max(p => p.Event!.Seconds) / 60}:{fights.Max(p => p.Event!.Seconds) % 60:D2}（{fights.Count()}/{routes.Length} 场）";
         return new(representative.Points, support, total, same.Length >= 2, confidence, group.Key)
-            { RepresentativeGameId = representative.Sample.GameId, ActivityHint = activity, RouteAgreementGames = agreement };
+        { RepresentativeGameId = representative.Sample.GameId, ActivityHint = activity, RouteAgreementGames = agreement };
     }
 
     private static double RouteDistance(IReadOnlyList<JungleObservation> a, IReadOnlyList<JungleObservation> b) =>
         (AlignedDistance(a, b) + AlignedDistance(b, a)) / 2;
+
     private static double AlignedDistance(IReadOnlyList<JungleObservation> a, IReadOnlyList<JungleObservation> b)
     {
         // Compare positions at the same stage, rather than matching a later visit to the same place.
@@ -86,9 +87,11 @@ public static class JungleRoutePredictor
         }
         return sum / weights;
     }
+
     public static bool IsJungleArea(RiftPoint p) =>
         p.Distance(new(500, 500)) > 2300 && p.Distance(new(14500, 14500)) > 2300 &&
         p.X is > 1800 and < 13200 && p.Y is > 1800 and < 13200 && Math.Abs(p.X - p.Y) > 1300;
+
     public static string Region(RiftPoint p) => (p.Y > p.X ? "上半区" : "下半区") + (p.X + p.Y < 15000 ? " · 蓝方侧" : " · 红方侧");
 }
 

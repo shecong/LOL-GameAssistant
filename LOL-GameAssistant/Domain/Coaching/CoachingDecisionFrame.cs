@@ -13,8 +13,16 @@ public sealed record CoachingDecisionFrame(IReadOnlyList<CoachingFact> Facts, IR
     public string ToPromptText() => JsonSerializer.Serialize(new
     {
         facts = Facts.Select(f => new { id = f.Id, value = f.Value }),
-        opportunities = Opportunities.Select(o => new { id = o.Id, category = o.Category, question = o.Question,
-            requiredFacts = o.RequiredFacts, allowedActions = o.AllowedActions, maxPriority = o.MaxPriority.ToString().ToLowerInvariant(), lifetimeSeconds = o.LifetimeSeconds })
+        opportunities = Opportunities.Select(o => new
+        {
+            id = o.Id,
+            category = o.Category,
+            question = o.Question,
+            requiredFacts = o.RequiredFacts,
+            allowedActions = o.AllowedActions,
+            maxPriority = o.MaxPriority.ToString().ToLowerInvariant(),
+            lifetimeSeconds = o.LifetimeSeconds
+        })
     });
 
     public static CoachingDecisionFrame Create(AiGameContext c)

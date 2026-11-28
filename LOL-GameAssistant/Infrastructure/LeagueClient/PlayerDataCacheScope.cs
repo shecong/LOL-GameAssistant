@@ -1,6 +1,6 @@
-using System.Text.Json;
 using LOL_GameAssistant.Application.LeagueClient;
 using LOL_GameAssistant.Application.Matches;
+using System.Text.Json;
 
 namespace LOL_GameAssistant.Infrastructure.LeagueClient;
 
@@ -54,6 +54,7 @@ internal sealed class PlayerDataCacheScope(ILcuRequestSender lcu)
         using var json = JsonDocument.Parse(raw);
         return json.RootElement.ValueKind == JsonValueKind.String ? json.RootElement.GetString() : null;
     }
+
     private static string? ReadProperty(string? raw, string name)
     {
         if (string.IsNullOrWhiteSpace(raw)) return null;

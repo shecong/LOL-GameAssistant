@@ -1,6 +1,4 @@
-using System.Reflection;
 using LOL_GameAssistant.Application.Coaching;
-using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.Application.Lobby;
 using LOL_GameAssistant.Application.Matches;
 using LOL_GameAssistant.Application.Players;
@@ -14,6 +12,7 @@ using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Infrastructure.Settings;
 using LOL_GameAssistant.Infrastructure.Sgp;
 using Newtonsoft.Json.Linq;
+using System.Reflection;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;
@@ -180,18 +179,18 @@ public sealed class EnemyJungleRouteTests
 
     [Fact]
     public void MapNumbersEveryNodeAndSeparatesRepeatedPositions() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        using var map = new JungleRouteMap { Size = new(620, 680) };
-        var points = Enumerable.Range(1, 6).Select(i => new JungleObservation(i * 60, new(6500, 5500), "历史位置采样")).Reverse().ToArray();
-        map.SetRoute(points, true);
-        using var bitmap = new Bitmap(map.Width, map.Height);
-        using var graphics = Graphics.FromImage(bitmap); map.RenderOverlay(graphics);
-        Assert.Equal(Enumerable.Range(1, 6), map.RouteNodes.Select(n => n.Number));
-        Assert.Equal(Enumerable.Range(1, 6).Select(i => i * 60), map.RouteNodes.Select(n => n.Observation.Seconds));
-        Assert.All(map.RouteNodes, node => Assert.DoesNotContain(map.RouteNodes, other => other.Number != node.Number && other.Bounds.IntersectsWith(node.Bounds)));
-        if (Environment.GetEnvironmentVariable("JUNGLE_ROUTE_SCREENSHOTS") is string directory)
-        { Directory.CreateDirectory(directory); bitmap.Save(Path.Combine(directory, "Repeated-Nodes.png")); }
-    });
+            {
+                using var map = new JungleRouteMap { Size = new(620, 680) };
+                var points = Enumerable.Range(1, 6).Select(i => new JungleObservation(i * 60, new(6500, 5500), "历史位置采样")).Reverse().ToArray();
+                map.SetRoute(points, true);
+                using var bitmap = new Bitmap(map.Width, map.Height);
+                using var graphics = Graphics.FromImage(bitmap); map.RenderOverlay(graphics);
+                Assert.Equal(Enumerable.Range(1, 6), map.RouteNodes.Select(n => n.Number));
+                Assert.Equal(Enumerable.Range(1, 6).Select(i => i * 60), map.RouteNodes.Select(n => n.Observation.Seconds));
+                Assert.All(map.RouteNodes, node => Assert.DoesNotContain(map.RouteNodes, other => other.Number != node.Number && other.Bounds.IntersectsWith(node.Bounds)));
+                if (Environment.GetEnvironmentVariable("JUNGLE_ROUTE_SCREENSHOTS") is string directory)
+                { Directory.CreateDirectory(directory); bitmap.Save(Path.Combine(directory, "Repeated-Nodes.png")); }
+            });
 
     [Fact]
     public async Task ExcludesNonJungleCustomRemakesAndUnsupportedMode()
@@ -221,99 +220,99 @@ public sealed class EnemyJungleRouteTests
 
     [Fact]
     public void TurningOffCancelsInflightAnalysisAndClearsMap() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        var pending = new TaskCompletionSource<JungleTimeline>();
-        var fixture = new Fixture { Timeline = (_, token) => pending.Task.WaitAsync(token) };
-        using var controller = new EnemyJungleRouteController(fixture.Service);
-        controller.Apply(true);
-        Assert.Equal(0, fixture.TimelineReads);
-        _ = controller.RefreshAsync(true);
-        Assert.Equal(1, fixture.TimelineReads);
-        controller.Apply(false);
-        pending.TrySetResult(Timeline(1));
-        System.Windows.Forms.Application.DoEvents();
-        Assert.Null(controller.Current.Prediction);
-        Assert.Contains("未开启", controller.Current.Status);
-    });
+            {
+                var pending = new TaskCompletionSource<JungleTimeline>();
+                var fixture = new Fixture { Timeline = (_, token) => pending.Task.WaitAsync(token) };
+                using var controller = new EnemyJungleRouteController(fixture.Service);
+                controller.Apply(true);
+                Assert.Equal(0, fixture.TimelineReads);
+                _ = controller.RefreshAsync(true);
+                Assert.Equal(1, fixture.TimelineReads);
+                controller.Apply(false);
+                pending.TrySetResult(Timeline(1));
+                System.Windows.Forms.Application.DoEvents();
+                Assert.Null(controller.Current.Prediction);
+                Assert.Contains("未开启", controller.Current.Status);
+            });
 
     [Fact]
     public void RouteWindowRendersPredictionAndHistoricalEvidenceInBothThemes() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        var fixture = new Fixture();
-        using var controller = new EnemyJungleRouteController(fixture.Service);
-        controller.Apply(true);
-        controller.RefreshAsync(true).GetAwaiter().GetResult();
-        Assert.NotNull(controller.Current.Prediction);
-        string previous = UiTheme.Mode;
-        try
-        {
-            foreach (string mode in new[] { "Dark", "Light" })
             {
-                UiTheme.SetMode(mode);
-                using var window = new EnemyJungleRouteForm(controller) { ShowInTaskbar = false, Opacity = 0 };
-                window.Show();
-                System.Windows.Forms.Application.DoEvents();
-                var sample = (AntdUI.Select)All(window).Single(c => c.Name == "jungleSample");
-                var events = (AntdUI.Table)All(window).Single(c => c.Name == "jungleRouteEvidence");
-                Assert.Equal(9, sample.Items.Count);
-                sample.SelectedIndex = 1;
-                Assert.Contains(Assert.IsType<EnemyJungleRouteForm.EvidenceRow[]>(events.DataSource), row => row.Evidence.Contains("击杀"));
-                string? screenshots = Environment.GetEnvironmentVariable("JUNGLE_ROUTE_SCREENSHOTS");
-                if (screenshots != null)
-                {
-                    Directory.CreateDirectory(screenshots);
-                    using var image = new Bitmap(window.Width, window.Height);
-                    window.DrawToBitmap(image, window.ClientRectangle);
-                    image.Save(Path.Combine(screenshots, mode + ".png"));
-                    sample.SelectedIndex = 0;
-                    using var forecast = new Bitmap(window.Width, window.Height);
-                    window.DrawToBitmap(forecast, window.ClientRectangle);
-                    forecast.Save(Path.Combine(screenshots, mode + "-Prediction.png"));
-                    var map = (JungleRouteMap)All(window).Single(c => c.Name == "jungleRouteMap");
-                    map.ZoomAt(map.Project(new(8500, 8500)), 2);
-                    using var zoomed = new Bitmap(window.Width, window.Height);
-                    window.DrawToBitmap(zoomed, window.ClientRectangle);
-                    zoomed.Save(Path.Combine(screenshots, mode + "-Zoom.png"));
-                    map.ResetView();
-                }
-                controller.Apply(false);
-                Assert.Empty(Assert.IsType<EnemyJungleRouteForm.EvidenceRow[]>(events.DataSource));
-                window.ClientSize = new Size(900, 640);
-                System.Windows.Forms.Application.DoEvents();
-                Assert.True(All(window).Single(c => c.Name == "jungleRouteMap").Width >= 450);
-                if (screenshots != null)
-                {
-                    using var empty = new Bitmap(window.Width, window.Height);
-                    window.DrawToBitmap(empty, window.ClientRectangle);
-                    empty.Save(Path.Combine(screenshots, mode + "-Empty.png"));
-                }
+                var fixture = new Fixture();
+                using var controller = new EnemyJungleRouteController(fixture.Service);
                 controller.Apply(true);
                 controller.RefreshAsync(true).GetAwaiter().GetResult();
-            }
-        }
-        finally { UiTheme.SetMode(previous); }
-    });
+                Assert.NotNull(controller.Current.Prediction);
+                string previous = UiTheme.Mode;
+                try
+                {
+                    foreach (string mode in new[] { "Dark", "Light" })
+                    {
+                        UiTheme.SetMode(mode);
+                        using var window = new EnemyJungleRouteForm(controller) { ShowInTaskbar = false, Opacity = 0 };
+                        window.Show();
+                        System.Windows.Forms.Application.DoEvents();
+                        var sample = (AntdUI.Select)All(window).Single(c => c.Name == "jungleSample");
+                        var events = (AntdUI.Table)All(window).Single(c => c.Name == "jungleRouteEvidence");
+                        Assert.Equal(9, sample.Items.Count);
+                        sample.SelectedIndex = 1;
+                        Assert.Contains(Assert.IsType<EnemyJungleRouteForm.EvidenceRow[]>(events.DataSource), row => row.Evidence.Contains("击杀"));
+                        string? screenshots = Environment.GetEnvironmentVariable("JUNGLE_ROUTE_SCREENSHOTS");
+                        if (screenshots != null)
+                        {
+                            Directory.CreateDirectory(screenshots);
+                            using var image = new Bitmap(window.Width, window.Height);
+                            window.DrawToBitmap(image, window.ClientRectangle);
+                            image.Save(Path.Combine(screenshots, mode + ".png"));
+                            sample.SelectedIndex = 0;
+                            using var forecast = new Bitmap(window.Width, window.Height);
+                            window.DrawToBitmap(forecast, window.ClientRectangle);
+                            forecast.Save(Path.Combine(screenshots, mode + "-Prediction.png"));
+                            var map = (JungleRouteMap)All(window).Single(c => c.Name == "jungleRouteMap");
+                            map.ZoomAt(map.Project(new(8500, 8500)), 2);
+                            using var zoomed = new Bitmap(window.Width, window.Height);
+                            window.DrawToBitmap(zoomed, window.ClientRectangle);
+                            zoomed.Save(Path.Combine(screenshots, mode + "-Zoom.png"));
+                            map.ResetView();
+                        }
+                        controller.Apply(false);
+                        Assert.Empty(Assert.IsType<EnemyJungleRouteForm.EvidenceRow[]>(events.DataSource));
+                        window.ClientSize = new Size(900, 640);
+                        System.Windows.Forms.Application.DoEvents();
+                        Assert.True(All(window).Single(c => c.Name == "jungleRouteMap").Width >= 450);
+                        if (screenshots != null)
+                        {
+                            using var empty = new Bitmap(window.Width, window.Height);
+                            window.DrawToBitmap(empty, window.ClientRectangle);
+                            empty.Save(Path.Combine(screenshots, mode + "-Empty.png"));
+                        }
+                        controller.Apply(true);
+                        controller.RefreshAsync(true).GetAwaiter().GetResult();
+                    }
+                }
+                finally { UiTheme.SetMode(previous); }
+            });
 
     [Fact]
     public void MapZoomKeepsWorldAnchorAndTerrainCoordinatesAligned() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        using var map = new JungleRouteMap { Size = new(600, 700) };
-        var original = map.MapBounds;
-        Assert.Equal(new PointF(original.Left, original.Bottom), map.Project(new(0, 0)));
-        Assert.Equal(new PointF(original.Right, original.Top), map.Project(new(15000, 15000)));
-        var anchor = new RiftPoint(8500, 8500);
-        var screen = map.Project(anchor);
-        var neighbor = map.Project(new(9500, 8500));
-        map.ZoomAt(screen, 2);
-        Assert.InRange(Math.Abs(map.Project(anchor).X - screen.X), 0, .01);
-        Assert.InRange(Math.Abs(map.Project(anchor).Y - screen.Y), 0, .01);
-        Assert.InRange(Math.Abs(map.Project(new(9500, 8500)).X - screen.X - 2 * (neighbor.X - screen.X)), 0, .01);
-        Assert.Equal(original.Width * 2, map.MapBounds.Width);
-        map.ZoomAt(screen, 20);
-        Assert.Equal(original.Width * 3, map.MapBounds.Width);
-        map.ResetView();
-        Assert.Equal(original, map.MapBounds);
-    });
+            {
+                using var map = new JungleRouteMap { Size = new(600, 700) };
+                var original = map.MapBounds;
+                Assert.Equal(new PointF(original.Left, original.Bottom), map.Project(new(0, 0)));
+                Assert.Equal(new PointF(original.Right, original.Top), map.Project(new(15000, 15000)));
+                var anchor = new RiftPoint(8500, 8500);
+                var screen = map.Project(anchor);
+                var neighbor = map.Project(new(9500, 8500));
+                map.ZoomAt(screen, 2);
+                Assert.InRange(Math.Abs(map.Project(anchor).X - screen.X), 0, .01);
+                Assert.InRange(Math.Abs(map.Project(anchor).Y - screen.Y), 0, .01);
+                Assert.InRange(Math.Abs(map.Project(new(9500, 8500)).X - screen.X - 2 * (neighbor.X - screen.X)), 0, .01);
+                Assert.Equal(original.Width * 2, map.MapBounds.Width);
+                map.ZoomAt(screen, 20);
+                Assert.Equal(original.Width * 3, map.MapBounds.Width);
+                map.ResetView();
+                Assert.Equal(original, map.MapBounds);
+            });
 
     [Fact]
     public void SettingRoundTripsAndDefaultsOff()
@@ -321,82 +320,84 @@ public sealed class EnemyJungleRouteTests
         Assert.False(new AssistantSettings().EnemyJungleRouteEnabled);
         Assert.Equal("F10", new AssistantSettings().EnemyJungleRouteHotkey);
         var settings = LegacySettingsMapper.ToDomain(LegacySettingsMapper.ToLegacy(new AssistantSettings
-            { EnemyJungleRouteEnabled = true, EnemyJungleRouteHotkey = "Ctrl+F10" }));
+        { EnemyJungleRouteEnabled = true, EnemyJungleRouteHotkey = "Ctrl+F10" }));
         Assert.True(settings.EnemyJungleRouteEnabled);
         Assert.Equal("Ctrl+F10", settings.EnemyJungleRouteHotkey);
     }
 
     [Fact]
     public void ShortcutAnalyzesOnlyOnOpeningAndPublishesMapWithoutOpeningAWindow() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        var fixture = new Fixture();
-        using var bridge = new RecordingGameOverlay();
-        bool foreground = true;
-        using var controller = new EnemyJungleRouteController(fixture.Service, bridge, () => foreground);
-        int openWindows = System.Windows.Forms.Application.OpenForms.Count;
-        controller.Apply(true);
-        System.Windows.Forms.Application.DoEvents();
-        Assert.Equal(0, fixture.HistoryReads);
-        Assert.Empty(bridge.Panels);
-        controller.ToggleForGameAsync("F10").GetAwaiter().GetResult();
-        Assert.Equal(1, fixture.HistoryReads);
-        Assert.True(controller.OverlayVisible);
-        Assert.Equal(openWindows, System.Windows.Forms.Application.OpenForms.Count);
-        var image = Assert.Single(bridge.Panels).Value.Image!;
-        Assert.Equal(new Size(1120, 740), image.Size);
-        Assert.NotNull(controller.Current.Prediction);
-        string? previews = Environment.GetEnvironmentVariable("JUNGLE_ROUTE_SCREENSHOTS");
-        if (previews != null) { Directory.CreateDirectory(previews); image.Save(Path.Combine(previews, "Overlay.png")); }
-        controller.ToggleForGameAsync("F10").GetAwaiter().GetResult();
-        Assert.False(controller.OverlayVisible);
-        Assert.Empty(bridge.Panels);
-        Assert.Equal(1, fixture.HistoryReads);
-        controller.ToggleForGameAsync("F10").GetAwaiter().GetResult();
-        Assert.Equal(2, fixture.HistoryReads);
-        foreground = false;
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        while (controller.OverlayVisible && watch.Elapsed < TimeSpan.FromSeconds(2))
-        { System.Windows.Forms.Application.DoEvents(); Thread.Sleep(5); }
-        Assert.False(controller.OverlayVisible);
-        Assert.Empty(bridge.Panels);
-        controller.ToggleForGameAsync("F10").GetAwaiter().GetResult();
-        Assert.Equal(2, fixture.HistoryReads);
-        foreground = true;
-        controller.Apply(false);
-        controller.ToggleForGameAsync("F10").GetAwaiter().GetResult();
-        Assert.Equal(2, fixture.HistoryReads);
-    });
+            {
+                var fixture = new Fixture();
+                using var bridge = new RecordingGameOverlay();
+                bool foreground = true;
+                using var controller = new EnemyJungleRouteController(fixture.Service, bridge, () => foreground);
+                int openWindows = System.Windows.Forms.Application.OpenForms.Count;
+                controller.Apply(true);
+                System.Windows.Forms.Application.DoEvents();
+                Assert.Equal(0, fixture.HistoryReads);
+                Assert.Empty(bridge.Panels);
+                controller.ToggleForGameAsync("F10").GetAwaiter().GetResult();
+                Assert.Equal(1, fixture.HistoryReads);
+                Assert.True(controller.OverlayVisible);
+                Assert.Equal(openWindows, System.Windows.Forms.Application.OpenForms.Count);
+                var image = Assert.Single(bridge.Panels).Value.Image!;
+                Assert.Equal(new Size(1120, 740), image.Size);
+                Assert.NotNull(controller.Current.Prediction);
+                string? previews = Environment.GetEnvironmentVariable("JUNGLE_ROUTE_SCREENSHOTS");
+                if (previews != null) { Directory.CreateDirectory(previews); image.Save(Path.Combine(previews, "Overlay.png")); }
+                controller.ToggleForGameAsync("F10").GetAwaiter().GetResult();
+                Assert.False(controller.OverlayVisible);
+                Assert.Empty(bridge.Panels);
+                Assert.Equal(1, fixture.HistoryReads);
+                controller.ToggleForGameAsync("F10").GetAwaiter().GetResult();
+                Assert.Equal(2, fixture.HistoryReads);
+                foreground = false;
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                while (controller.OverlayVisible && watch.Elapsed < TimeSpan.FromSeconds(2))
+                { System.Windows.Forms.Application.DoEvents(); Thread.Sleep(5); }
+                Assert.False(controller.OverlayVisible);
+                Assert.Empty(bridge.Panels);
+                controller.ToggleForGameAsync("F10").GetAwaiter().GetResult();
+                Assert.Equal(2, fixture.HistoryReads);
+                foreground = true;
+                controller.Apply(false);
+                controller.ToggleForGameAsync("F10").GetAwaiter().GetResult();
+                Assert.Equal(2, fixture.HistoryReads);
+            });
 
     [Fact]
     public void ClosingDuringAnalysisCancelsAndCannotReopenFromLateResults() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        var pending = new TaskCompletionSource<JungleTimeline>();
-        CancellationToken requestToken = default;
-        var fixture = new Fixture { Timeline = (_, token) => { requestToken = token; return pending.Task.WaitAsync(token); } };
-        using var bridge = new RecordingGameOverlay();
-        using var controller = new EnemyJungleRouteController(fixture.Service, bridge, () => true);
-        controller.Apply(true);
-        var analysis = controller.ToggleForGameAsync("F10");
-        Assert.False(analysis.IsCompleted);
-        controller.ToggleForGameAsync("F10").GetAwaiter().GetResult();
-        Assert.True(requestToken.IsCancellationRequested);
-        pending.TrySetResult(Timeline(1));
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        while (!analysis.IsCompleted && watch.Elapsed < TimeSpan.FromSeconds(2))
-        { System.Windows.Forms.Application.DoEvents(); Thread.Sleep(5); }
-        Assert.True(analysis.IsCompletedSuccessfully);
-        Assert.False(controller.OverlayVisible);
-        Assert.Empty(bridge.Panels);
-        Assert.Null(controller.Current.Prediction);
-    });
+            {
+                var pending = new TaskCompletionSource<JungleTimeline>();
+                CancellationToken requestToken = default;
+                var fixture = new Fixture { Timeline = (_, token) => { requestToken = token; return pending.Task.WaitAsync(token); } };
+                using var bridge = new RecordingGameOverlay();
+                using var controller = new EnemyJungleRouteController(fixture.Service, bridge, () => true);
+                controller.Apply(true);
+                var analysis = controller.ToggleForGameAsync("F10");
+                Assert.False(analysis.IsCompleted);
+                controller.ToggleForGameAsync("F10").GetAwaiter().GetResult();
+                Assert.True(requestToken.IsCancellationRequested);
+                pending.TrySetResult(Timeline(1));
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                while (!analysis.IsCompleted && watch.Elapsed < TimeSpan.FromSeconds(2))
+                { System.Windows.Forms.Application.DoEvents(); Thread.Sleep(5); }
+                Assert.True(analysis.IsCompletedSuccessfully);
+                Assert.False(controller.OverlayVisible);
+                Assert.Empty(bridge.Panels);
+                Assert.Null(controller.Current.Prediction);
+            });
 
     private static IEnumerable<Control> All(Control control) => control.Controls.Cast<Control>().SelectMany(c => new[] { c }.Concat(All(c)));
+
     private static readonly IReadOnlyList<JungleObservation> Points =
     [new(120, new(3900, 7900), "历史位置采样"), new(180, new(3800, 6500), "历史位置采样"),
         new(240, new(6500, 5500), "历史位置采样"), new(300, new(7800, 4100), "历史位置采样"),
         new(360, new(8400, 2700), "历史位置采样"), new(420, new(9900, 4500), "历史位置采样")];
+
     private static JungleTimeline Timeline(long id) => new(id, new Dictionary<int, IReadOnlyList<JungleObservation>> { [1] = Points })
-        { Events = [new(260, [1], new(6500, 5500), "历史参与击杀事件", "KILL")] };
+    { Events = [new(260, [1], new(6500, 5500), "历史参与击杀事件", "KILL")] };
 
     private sealed class Fixture
     {
@@ -405,13 +406,21 @@ public sealed class EnemyJungleRouteTests
         public int HistoryReads, TimelineReads;
         public (int, int) Range;
         public Func<long, CancellationToken, Task<JungleTimeline>> Timeline = (id, _) => Task.FromResult(EnemyJungleRouteTests.Timeline(id));
+
         public List<MatchHistoryGame> Games = Enumerable.Range(1, 10).Select(i => new MatchHistoryGame
         {
-            GameId = i, GameCreation = 1000000 - i * 1000, GameDuration = 1200, GameMode = "CLASSIC", QueueId = 420, GameType = "MATCHED_GAME",
+            GameId = i,
+            GameCreation = 1000000 - i * 1000,
+            GameDuration = 1200,
+            GameMode = "CLASSIC",
+            QueueId = 420,
+            GameType = "MATCHED_GAME",
             Participants = [new() { participantId = 1, championId = 64, teamId = 100, Spell1Id = 11 }],
             ParticipantIdentities = [new() { ParticipantId = 1, Player = new() { Puuid = "enemy" } }]
         }).ToList();
+
         public EnemyJungleRouteService Service { get; }
+
         public Fixture()
         {
             Session = CreateSession(1);
@@ -420,9 +429,17 @@ public sealed class EnemyJungleRouteTests
                 ServiceProxy<IMatchHistoryService>((_, args) => { HistoryReads++; Range = ((int)args[1]!, (int)args[2]!); return Task.FromResult<MatchHistoryResponse?>(new() { Games = new() { Games = Games } }); }),
                 ServiceProxy<IMatchTimelineService>((_, args) => { TimelineReads++; return Timeline((long)args[0]!, (CancellationToken)args[1]!); }));
         }
-        public ActiveGameSnapshot CreateSession(long id) => new() { GameId = id, GameMode = "CLASSIC", QueueId = 420,
-            TeamOne = [new() { Puuid = "me" }], TeamTwo = [new() { Puuid = "enemy", SummonerName = "敌方打野（测试样本）", ChampionId = 64, Position = Role }] };
+
+        public ActiveGameSnapshot CreateSession(long id) => new()
+        {
+            GameId = id,
+            GameMode = "CLASSIC",
+            QueueId = 420,
+            TeamOne = [new() { Puuid = "me" }],
+            TeamTwo = [new() { Puuid = "enemy", SummonerName = "敌方打野（测试样本）", ChampionId = 64, Position = Role }]
+        };
     }
+
     private static T ServiceProxy<T>(Func<MethodInfo, object?[], object?> handler) where T : class
     {
         var proxy = DispatchProxy.Create<T, ChampSelectCompanionTests.ServiceProxy>();

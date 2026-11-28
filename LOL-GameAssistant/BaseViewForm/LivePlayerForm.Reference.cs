@@ -1,6 +1,6 @@
-using LOL_GameAssistant.Helper;
-using LOL_GameAssistant.Domain.Matches;
 using LOL_GameAssistant.Domain.MatchAnalysis;
+using LOL_GameAssistant.Domain.Matches;
+using LOL_GameAssistant.Helper;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -9,15 +9,33 @@ public partial class LivePlayerForm
     internal int? PlayerLevel { get; private set; }
     internal int RecentWins { get; private set; }
     internal int RecentSampleSize { get; private set; }
+
     internal event EventHandler? OverviewChanged;
+
     private AntdUI.Label? _historyHeading;
     internal IReadOnlyList<MatchHistoryGame>? RecentEncounterHistory { get; private set; }
     internal bool RecentEncounterUnavailable { get; private set; }
-    private readonly AntdUI.Label _kdaLabel = new() { Name = "lblRecentKda", Text = "KDA —",
-        AutoSize = false, AutoEllipsis = true, BackColor = Color.Transparent, Font = new Font(UiMetrics.FontFamily, 8F) };
-    private readonly AntdUI.Label _encounterLabel = new() { Name = "lblRecentEncounter", Text = "遇见检测中",
-        AutoSize = false, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleRight,
-        BackColor = Color.Transparent, Font = new Font(UiMetrics.FontFamily, 8F) };
+
+    private readonly AntdUI.Label _kdaLabel = new()
+    {
+        Name = "lblRecentKda",
+        Text = "KDA —",
+        AutoSize = false,
+        AutoEllipsis = true,
+        BackColor = Color.Transparent,
+        Font = new Font(UiMetrics.FontFamily, 8F)
+    };
+
+    private readonly AntdUI.Label _encounterLabel = new()
+    {
+        Name = "lblRecentEncounter",
+        Text = "遇见检测中",
+        AutoSize = false,
+        AutoEllipsis = true,
+        TextAlign = ContentAlignment.MiddleRight,
+        BackColor = Color.Transparent,
+        Font = new Font(UiMetrics.FontFamily, 8F)
+    };
 
     internal void SetRecentEncounterHistory(MatchHistoryResponse history)
     {
@@ -73,9 +91,14 @@ public partial class LivePlayerForm
     {
         if (_historyHeading == null)
         {
-            _historyHeading = new AntdUI.Label { AutoSize = false, AutoEllipsis = true,
+            _historyHeading = new AntdUI.Label
+            {
+                AutoSize = false,
+                AutoEllipsis = true,
                 Name = "recentHistoryHeading",
-                BackColor = Color.Transparent, Font = new Font(UiMetrics.FontFamily, 9F, FontStyle.Bold) };
+                BackColor = Color.Transparent,
+                Font = new Font(UiMetrics.FontFamily, 9F, FontStyle.Bold)
+            };
             headerPanel.Controls.Add(_historyHeading);
             headerPanel.Controls.Add(_kdaLabel);
             headerPanel.Controls.Add(_encounterLabel);

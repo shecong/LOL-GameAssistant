@@ -1,7 +1,7 @@
-using System.Diagnostics;
-using System.Text;
 using LOL_GameAssistant.Domain.ApplicationInfo;
 using LOL_GameAssistant.Infrastructure.ApplicationInfo;
+using System.Diagnostics;
+using System.Text;
 
 namespace LOL_GameAssistant.Helper;
 
@@ -24,7 +24,8 @@ internal static class UpdateInstaller
         {
             var start = new ProcessStartInfo(Path.Combine(update.Directory, "runner", "Updater.exe"))
             {
-                UseShellExecute = false, WorkingDirectory = update.Directory
+                UseShellExecute = false,
+                WorkingDirectory = update.Directory
             };
             start.ArgumentList.Add("--job");
             start.ArgumentList.Add(update.JobPath);

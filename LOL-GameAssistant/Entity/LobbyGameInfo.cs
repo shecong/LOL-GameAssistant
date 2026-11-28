@@ -529,5 +529,4 @@ namespace LOL_GameAssistant.Entity
         [JsonProperty("targetRegion")]
         public string TargetRegion { get; set; } = "";
     }
-
 }

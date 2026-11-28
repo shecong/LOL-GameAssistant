@@ -1,6 +1,5 @@
-using LOL_GameAssistant.Domain.Teams;
-using LOL_GameAssistant.Domain.ChampionSelect;
 using LOL_GameAssistant.Bootstrap;
+using LOL_GameAssistant.Domain.ChampionSelect;
 using LOL_GameAssistant.Helper;
 
 namespace LOL_GameAssistant.BaseViewForm;

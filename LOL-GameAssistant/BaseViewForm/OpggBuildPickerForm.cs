@@ -1,15 +1,15 @@
-using Button = AntdUI.Button;
-using Label = AntdUI.Label;
-using Panel = AntdUI.Panel;
-using CheckBox = AntdUI.Checkbox;
-using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
-using PictureBox = AntdUI.Avatar;
 using LOL_GameAssistant.Application.Builds;
 using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.Bootstrap;
 using LOL_GameAssistant.Domain.GameData;
 using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Infrastructure.GameData;
+using Button = AntdUI.Button;
+using CheckBox = AntdUI.Checkbox;
+using Label = AntdUI.Label;
+using Panel = AntdUI.Panel;
+using PictureBox = AntdUI.Avatar;
+using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -29,19 +29,30 @@ internal sealed class OpggBuildPickerForm : BorderlessAntdWindow, IThemeAware
     private bool _applyingSelection;
     private bool _hasAppliedSelection;
     private string _availabilityMessage = "";
+
     private readonly Label _applyStatus = new()
     {
-        Name = "applyStatus", Dock = DockStyle.Fill, ForeColor = Muted,
+        Name = "applyStatus",
+        Dock = DockStyle.Fill,
+        ForeColor = Muted,
         TextAlign = ContentAlignment.MiddleLeft
     };
+
     private readonly Label _heading = new();
     private readonly Label _source = new();
+
     private readonly AntdUI.PageHeader _windowHeader = new()
     {
-        Dock = DockStyle.Top, Height = 38, ShowButton = true, ShowIcon = true,
-        UseSystemStyleColor = false, UseForeColorDrawIcons = true, MinimizeBox = false,
+        Dock = DockStyle.Top,
+        Height = 38,
+        ShowButton = true,
+        ShowIcon = true,
+        UseSystemStyleColor = false,
+        UseForeColorDrawIcons = true,
+        MinimizeBox = false,
         ColorScheme = AntdUI.TAMode.Dark
     };
+
     private readonly List<Button> _laneTabs = new();
     private readonly Dictionary<(string Mode, string Position), OpggBuildChoices> _cache = new();
     private readonly CancellationTokenSource _visualLifetime = new();
@@ -60,11 +71,16 @@ internal sealed class OpggBuildPickerForm : BorderlessAntdWindow, IThemeAware
     private readonly Label _note = new();
     private readonly Label _empty = new();
     private readonly PictureBox _championIcon = new();
+
     private readonly CheckBox _replaceCurrentRunePage = new()
     {
-        Text = "符文页已满时，允许覆盖当前自定义符文页", Checked = true,
-        AutoSize = true, ForeColor = Muted, BackColor = Navy
+        Text = "符文页已满时，允许覆盖当前自定义符文页",
+        Checked = true,
+        AutoSize = true,
+        ForeColor = Muted,
+        BackColor = Navy
     };
+
     private readonly List<RouteCard> _cards = new();
     private readonly List<Button> _tabs = new();
     private readonly List<Image> _ownedImages = new();
@@ -75,8 +91,10 @@ internal sealed class OpggBuildPickerForm : BorderlessAntdWindow, IThemeAware
 
     /// <summary>返回推荐选择器当前选中的方案。</summary>
     public OpggBuildOption? SelectedOption => _selectedCard?.Option;
+
     /// <summary>返回推荐选择器当前选中的分路。</summary>
     public string SelectedPosition => _selectedCard?.Position ?? _position;
+
     /// <summary>返回用户是否允许方案应用时覆盖当前符文页。</summary>
     public bool AllowReplaceCurrentRunePage => _replaceCurrentRunePage.Checked;
 
@@ -94,7 +112,11 @@ internal sealed class OpggBuildPickerForm : BorderlessAntdWindow, IThemeAware
         _applySelection = applySelection;
         _position = choices.PositionName switch
         {
-            "上路" => "TOP", "打野" => "JUNGLE", "下路" => "BOTTOM", "辅助" => "UTILITY", _ => "MIDDLE"
+            "上路" => "TOP",
+            "打野" => "JUNGLE",
+            "下路" => "BOTTOM",
+            "辅助" => "UTILITY",
+            _ => "MIDDLE"
         };
         _initialPosition = _position;
         _initialOrder = initiallySelectedOrder;
@@ -146,24 +168,38 @@ internal sealed class OpggBuildPickerForm : BorderlessAntdWindow, IThemeAware
     /// <summary>创建推荐方案中的文本标签。</summary>
     private static Label TextLabel(string text, Color color, int height = 24) => new()
     {
-        Text = text, ForeColor = color, BackColor = Color.Transparent,
-        AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Height = height,
-        Dock = DockStyle.Fill, Margin = Padding.Empty
+        Text = text,
+        ForeColor = color,
+        BackColor = Color.Transparent,
+        AutoEllipsis = true,
+        TextAlign = ContentAlignment.MiddleLeft,
+        Height = height,
+        Dock = DockStyle.Fill,
+        Margin = Padding.Empty
     };
 
     /// <summary>创建推荐选择器使用的金色操作按钮。</summary>
     private static Button CreateGoldButton(string text) => new()
     {
-        Text = text, ForeColor = Gold, BackColor = Navy,
-        Size = new Size(116, 32), Cursor = Cursors.Hand,
-        DefaultBorderColor = Gold, BorderWidth = 1, DefaultBack = Navy
+        Text = text,
+        ForeColor = Gold,
+        BackColor = Navy,
+        Size = new Size(116, 32),
+        Cursor = Cursors.Hand,
+        DefaultBorderColor = Gold,
+        BorderWidth = 1,
+        DefaultBack = Navy
     };
 
     /// <summary>创建装备、符文或召唤师技能图标行。</summary>
     private static FlowLayoutPanel AssetRow() => new()
     {
-        Dock = DockStyle.Fill, WrapContents = false, AutoScroll = true,
-        Margin = Padding.Empty, Padding = Padding.Empty, BackColor = Color.Transparent
+        Dock = DockStyle.Fill,
+        WrapContents = false,
+        AutoScroll = true,
+        Margin = Padding.Empty,
+        Padding = Padding.Empty,
+        BackColor = Color.Transparent
     };
 
     /// <summary>创建当前界面使用的布局和操作控件。</summary>
@@ -250,7 +286,10 @@ internal sealed class OpggBuildPickerForm : BorderlessAntdWindow, IThemeAware
 
         var footer = new TableLayoutPanel
         {
-            Dock = DockStyle.Bottom, Height = 142, ColumnCount = 2, RowCount = 3,
+            Dock = DockStyle.Bottom,
+            Height = 142,
+            ColumnCount = 2,
+            RowCount = 3,
             Padding = new Padding(8, 10, 0, 8)
         };
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -328,8 +367,11 @@ internal sealed class OpggBuildPickerForm : BorderlessAntdWindow, IThemeAware
         bool mayhem = option.Mode == "aram_mayhem";
         var root = new Panel
         {
-            Width = 900, Height = 236, Padding = new Padding(20, 14, 14, 14),
-            Margin = new Padding(0, 0, 0, 4), Cursor = Cursors.Hand
+            Width = 900,
+            Height = 236,
+            Padding = new Padding(20, 14, 14, 14),
+            Margin = new Padding(0, 0, 0, 4),
+            Cursor = Cursors.Hand
         };
         root.Paint += (_, e) =>
         {
@@ -425,7 +467,10 @@ internal sealed class OpggBuildPickerForm : BorderlessAntdWindow, IThemeAware
         layout.Controls.Add(details, 0, 1);
         var stats = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(8, 24, 0, 0)
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 4,
+            Padding = new Padding(8, 24, 0, 0)
         };
         stats.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
         stats.RowStyles.Add(new RowStyle(SizeType.Absolute, 27));
@@ -455,15 +500,20 @@ internal sealed class OpggBuildPickerForm : BorderlessAntdWindow, IThemeAware
     /// <summary>创建竖向排列的路线标签。</summary>
     private static Label VerticalTag(string text) => new()
     {
-        Text = text, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter,
-        ForeColor = Color.FromArgb(156, 206, 220), BackColor = Color.FromArgb(9, 48, 63),
+        Text = text,
+        Dock = DockStyle.Fill,
+        TextAlign = ContentAlignment.MiddleCenter,
+        ForeColor = Color.FromArgb(156, 206, 220),
+        BackColor = Color.FromArgb(9, 48, 63),
         Margin = new Padding(0, 4, 8, 4)
     };
 
     /// <summary>创建行内展示的说明标签。</summary>
     private static Label InlineTag(string text) => new()
     {
-        Text = text, AutoSize = true, ForeColor = Muted,
+        Text = text,
+        AutoSize = true,
+        ForeColor = Muted,
         Margin = new Padding(8, 4, 8, 0)
     };
 
@@ -758,6 +808,7 @@ internal sealed class OpggBuildPickerForm : BorderlessAntdWindow, IThemeAware
         foreach (RouteCard card in _cards) card.Root.Width = width;
         _empty.Width = width;
     }
+
     /// <summary>启动推荐界面所需的图标和名称加载。</summary>
     private async Task LoadVisualsAsync()
     {
@@ -771,6 +822,7 @@ internal sealed class OpggBuildPickerForm : BorderlessAntdWindow, IThemeAware
         card.ItemTiles.Select(tile => LoadItemVisualAsync(tile, token))
             .Concat(card.RuneTiles.Select(tile => LoadRuneVisualAsync(tile, token)))
             .Concat(card.SpellTiles.Select(tile => LoadSpellVisualAsync(tile, token))));
+
     /// <summary>读取推荐卡片中的英雄图像。</summary>
     private async Task LoadChampionVisualAsync()
     {
@@ -1012,6 +1064,7 @@ internal sealed class OpggBuildPickerForm : BorderlessAntdWindow, IThemeAware
         }
         catch { /* 图标不可用不会影响方案应用。 */ }
     }
+
     /// <summary>将语义主题颜色应用到当前控件或窗口。</summary>
     public void ApplyTheme(ThemePalette palette)
     {

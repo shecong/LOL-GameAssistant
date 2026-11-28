@@ -28,12 +28,16 @@ public sealed class PenguClientOptionsService(Func<string> configPath)
             }
         bool Get(string key, bool fallback = false) => values.GetValueOrDefault(key) switch
         {
-            "true" or "1" => true, "false" or "0" => false, _ => fallback
+            "true" or "1" => true,
+            "false" or "0" => false,
+            _ => fallback
         };
         return new()
         {
-            OptimizedClient = Get("optimized_client", true), LowSpecMode = Get("super_potato"),
-            SilentMode = Get("silent_mode"), RiotClientApi = Get("use_riotclient"),
+            OptimizedClient = Get("optimized_client", true),
+            LowSpecMode = Get("super_potato"),
+            SilentMode = Get("silent_mode"),
+            RiotClientApi = Get("use_riotclient"),
             InsecureMode = Get("isecure_mode", Get("insecure_mode"))
         };
     }
@@ -43,8 +47,10 @@ public sealed class PenguClientOptionsService(Func<string> configPath)
         string path = configPath();
         var changes = new Dictionary<string, bool>
         {
-            ["optimized_client"] = options.OptimizedClient, ["super_potato"] = options.LowSpecMode,
-            ["silent_mode"] = options.SilentMode, ["use_riotclient"] = options.RiotClientApi,
+            ["optimized_client"] = options.OptimizedClient,
+            ["super_potato"] = options.LowSpecMode,
+            ["silent_mode"] = options.SilentMode,
+            ["use_riotclient"] = options.RiotClientApi,
             ["insecure_mode"] = options.InsecureMode,
             // The local native core uses this historical spelling; keep both compatible.
             ["isecure_mode"] = options.InsecureMode

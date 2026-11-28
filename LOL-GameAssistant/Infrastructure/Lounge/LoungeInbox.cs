@@ -9,6 +9,7 @@ internal sealed class LoungeInbox
     public int Count => _unread.Count;
     public int Mentions { get; private set; }
     public bool Reading { get; set; }
+
     public bool Accept(LoungeMessage message, string ownPlayer, string ownSession, bool blocked, bool notify)
     {
         if (!notify || blocked || message.Kind == "deleted" || message.SenderId == ownSession || Reading) return false;
@@ -18,5 +19,7 @@ internal sealed class LoungeInbox
         if (mentioned) Mentions = Math.Min(300, Mentions + 1);
         return mentioned;
     }
-    public void Clear() { _unread.Clear(); Mentions = 0; }
+
+    public void Clear()
+    { _unread.Clear(); Mentions = 0; }
 }

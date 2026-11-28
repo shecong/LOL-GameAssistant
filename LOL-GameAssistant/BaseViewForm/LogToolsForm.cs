@@ -1,5 +1,5 @@
-using Panel = AntdUI.Panel;
 using LOL_GameAssistant.Helper;
+using Panel = AntdUI.Panel;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -8,9 +8,14 @@ internal sealed class LogToolsForm : UserControl, IThemeAware
 {
     private readonly AntdUI.Segmented _navigation = new()
     {
-        Dock = DockStyle.Left, Width = 200, Vertical = true, Full = false, SelectIndex = 0,
+        Dock = DockStyle.Left,
+        Width = 200,
+        Vertical = true,
+        Full = false,
+        SelectIndex = 0,
         Font = new Font(UiMetrics.FontFamily, 11F, FontStyle.Bold)
     };
+
     private readonly Panel _content = new() { Dock = DockStyle.Fill, Padding = new Padding(12, 0, 0, 0) };
 
     public LogToolsForm(InfoMsgForm messages, Func<Control> diagnostics)

@@ -5,9 +5,20 @@ namespace LOL_GameAssistant.BaseViewForm;
 
 public sealed partial class SkinToolsForm
 {
-    private readonly AntdUI.Select _skinVariants = new() { Name = "HeroSkinVariants", Dock = DockStyle.Top, Height = 48,
-        List = true, MaxCount = 12, AutoText = false, PrefixText = "炫彩 / 形态", PlaceholderText = "当前皮肤没有炫彩或其他形态" };
+    private readonly AntdUI.Select _skinVariants = new()
+    {
+        Name = "HeroSkinVariants",
+        Dock = DockStyle.Top,
+        Height = 48,
+        List = true,
+        MaxCount = 12,
+        AutoText = false,
+        PrefixText = "炫彩 / 形态",
+        PlaceholderText = "当前皮肤没有炫彩或其他形态"
+    };
+
     private List<SkinEntry> _variants = [];
+
     private SkinEntry? SelectedSkinEntry => _skinVariants.SelectedIndex >= 0 && _skinVariants.SelectedIndex < _variants.Count
         ? _variants[_skinVariants.SelectedIndex]
         : _entries.SelectedIndex >= 0 && _entries.SelectedIndex < _filtered.Count ? _filtered[_entries.SelectedIndex] : null;

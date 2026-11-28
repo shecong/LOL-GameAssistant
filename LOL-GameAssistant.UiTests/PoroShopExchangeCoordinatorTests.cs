@@ -1,5 +1,5 @@
-using System.Reflection;
 using LOL_GameAssistant.Application.ClientFeatures;
+using System.Reflection;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;

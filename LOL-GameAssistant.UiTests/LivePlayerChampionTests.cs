@@ -1,13 +1,13 @@
-using LOL_GameAssistant.Application.Ranked;
-using LOL_GameAssistant.Domain.Ranked;
-using System.Reflection;
 using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.Application.Matches;
 using LOL_GameAssistant.Application.Players;
 using LOL_GameAssistant.Application.Profiles;
+using LOL_GameAssistant.Application.Ranked;
 using LOL_GameAssistant.BaseViewForm;
 using LOL_GameAssistant.Domain.GameData;
 using LOL_GameAssistant.Domain.Players;
+using LOL_GameAssistant.Domain.Ranked;
+using System.Reflection;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;
@@ -42,99 +42,99 @@ public sealed class LivePlayerChampionTests
 
     [Fact]
     public void UnchangedRosterCanFillInPreviouslyUnknownChampion() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        var pendingProfile = new TaskCompletionSource<PlayerProfile?>();
-        var card = CreateCard(0, pendingProfile.Task, _ => Task.FromResult<GameAsset?>(null));
-        using var form = Mount(card);
-        Assert.False(Child(card, "lblChampionNow").Visible);
-        LiveGameForm.UpdateCurrentChampions(form, [("enemy", "对手", 22, "", false)]);
-        Assert.True(Child(card, "lblChampionNow").Visible);
-        Assert.Contains("艾希", Child(card, "lblChampionNow").Text);
-        // A transient missing ID must not erase a confirmed champion.
-        LiveGameForm.UpdateCurrentChampions(form, [("enemy", "对手", 0, "", false)]);
-        Assert.Contains("艾希", Child(card, "lblChampionNow").Text);
-        Assert.False(pendingProfile.Task.IsCompleted);
-    });
+            {
+                var pendingProfile = new TaskCompletionSource<PlayerProfile?>();
+                var card = CreateCard(0, pendingProfile.Task, _ => Task.FromResult<GameAsset?>(null));
+                using var form = Mount(card);
+                Assert.False(Child(card, "lblChampionNow").Visible);
+                LiveGameForm.UpdateCurrentChampions(form, [("enemy", "对手", 22, "", false)]);
+                Assert.True(Child(card, "lblChampionNow").Visible);
+                Assert.Contains("艾希", Child(card, "lblChampionNow").Text);
+                // A transient missing ID must not erase a confirmed champion.
+                LiveGameForm.UpdateCurrentChampions(form, [("enemy", "对手", 0, "", false)]);
+                Assert.Contains("艾希", Child(card, "lblChampionNow").Text);
+                Assert.False(pendingProfile.Task.IsCompleted);
+            });
 
     [Fact]
     public void OlderIconResponseDoesNotOverwriteNewChampion() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        var oldIcon = new TaskCompletionSource<GameAsset?>();
-        var newIcon = new TaskCompletionSource<GameAsset?>();
-        var card = CreateCard(0, new TaskCompletionSource<PlayerProfile?>().Task,
-            id => id == 22 ? oldIcon.Task : newIcon.Task);
-        using var form = Mount(card);
-        Task oldLoad = card.UpdateCurrentChampionAsync(22);
-        Task newLoad = card.UpdateCurrentChampionAsync(122);
-        newIcon.SetResult(Icon(Color.Blue));
-        System.Windows.Forms.Application.DoEvents();
-        Assert.True(newLoad.IsCompletedSuccessfully);
-        var picture = (AntdUI.Avatar)Child(card, "picCurrent");
-        Image? newestImage = picture.Image;
-        Assert.NotNull(newestImage);
-        oldIcon.SetResult(Icon(Color.Red));
-        System.Windows.Forms.Application.DoEvents();
-        Assert.True(oldLoad.IsCompletedSuccessfully);
-        Assert.Same(newestImage, picture.Image);
-        Assert.Contains("德莱厄斯", Child(card, "lblChampionNow").Text);
-    });
+            {
+                var oldIcon = new TaskCompletionSource<GameAsset?>();
+                var newIcon = new TaskCompletionSource<GameAsset?>();
+                var card = CreateCard(0, new TaskCompletionSource<PlayerProfile?>().Task,
+                    id => id == 22 ? oldIcon.Task : newIcon.Task);
+                using var form = Mount(card);
+                Task oldLoad = card.UpdateCurrentChampionAsync(22);
+                Task newLoad = card.UpdateCurrentChampionAsync(122);
+                newIcon.SetResult(Icon(Color.Blue));
+                System.Windows.Forms.Application.DoEvents();
+                Assert.True(newLoad.IsCompletedSuccessfully);
+                var picture = (AntdUI.Avatar)Child(card, "picCurrent");
+                Image? newestImage = picture.Image;
+                Assert.NotNull(newestImage);
+                oldIcon.SetResult(Icon(Color.Red));
+                System.Windows.Forms.Application.DoEvents();
+                Assert.True(oldLoad.IsCompletedSuccessfully);
+                Assert.Same(newestImage, picture.Image);
+                Assert.Contains("德莱厄斯", Child(card, "lblChampionNow").Text);
+            });
 
     [Fact]
     public void LoadedAllySurvivesSideChangeWithoutReloadAndReplaysAssessment() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        string puuid = Guid.NewGuid().ToString();
-        int historyRequests = 0;
-        var card = new LivePlayerForm(puuid, "队友", 22, "", false, true, true, 430, "CLASSIC",
-            Service<IPlayerProfileService>((_, _) => Task.FromResult<PlayerProfile?>(null)),
-            Service<IProfileIconService>((_, _) => Task.FromResult<byte[]?>(null)),
-            Service<IMatchHistoryService>((_, _) =>
             {
-                historyRequests++;
-                return Task.FromResult<LOL_GameAssistant.Domain.Matches.MatchHistoryResponse?>(null);
-            }),
-            Service<IGameAssetService>((_, _) => Task.FromResult<GameAsset?>(null)));
-        var published = new List<PlayerRecentPerformanceEventArgs>();
-        card.RecentPerformanceReady += (_, result) => published.Add(result);
-        using var form = new Form { Opacity = 0, ShowInTaskbar = false };
-        var blue = new FlowLayoutPanel { Dock = DockStyle.Left, Width = 200 };
-        var red = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 200 };
-        form.Controls.Add(blue);
-        form.Controls.Add(red);
-        blue.Controls.Add(card);
-        form.Show();
-        System.Windows.Forms.Application.DoEvents();
-        Assert.Single(published);
-        Assert.Equal(1, historyRequests);
-        Control existingContent = Child(card, "panelMatches").Controls[0];
-        var reusable = new Dictionary<string, LivePlayerForm> { [puuid] = card };
-        LiveGameForm.DetachReusablePlayerCards([(puuid, "队友", 122, "", false)],
-            true, true, 430, "", reusable);
-        Assert.Null(card.Parent);
-        Assert.False(card.IsDisposed);
-        red.Controls.Add(card);
-        card.ReplayRecentPerformance();
-        System.Windows.Forms.Application.DoEvents();
-        Assert.Same(existingContent, Child(card, "panelMatches").Controls[0]);
-        Assert.Equal(1, historyRequests);
-        Assert.Equal(2, published.Count);
-        Assert.Equal(published[0].Puuid, published[1].Puuid);
-        Assert.Equal(published[0].Assessment, published[1].Assessment);
-        Assert.True(published[1].IsAlly);
-        Assert.False(card.CanReuseFor(450, "ARAM", true, true, false));
-        Assert.False(card.CanReuseFor(430, "CLASSIC", false, true, false));
-    });
+                string puuid = Guid.NewGuid().ToString();
+                int historyRequests = 0;
+                var card = new LivePlayerForm(puuid, "队友", 22, "", false, true, true, 430, "CLASSIC",
+                    Service<IPlayerProfileService>((_, _) => Task.FromResult<PlayerProfile?>(null)),
+                    Service<IProfileIconService>((_, _) => Task.FromResult<byte[]?>(null)),
+                    Service<IMatchHistoryService>((_, _) =>
+                    {
+                        historyRequests++;
+                        return Task.FromResult<LOL_GameAssistant.Domain.Matches.MatchHistoryResponse?>(null);
+                    }),
+                    Service<IGameAssetService>((_, _) => Task.FromResult<GameAsset?>(null)));
+                var published = new List<PlayerRecentPerformanceEventArgs>();
+                card.RecentPerformanceReady += (_, result) => published.Add(result);
+                using var form = new Form { Opacity = 0, ShowInTaskbar = false };
+                var blue = new FlowLayoutPanel { Dock = DockStyle.Left, Width = 200 };
+                var red = new FlowLayoutPanel { Dock = DockStyle.Right, Width = 200 };
+                form.Controls.Add(blue);
+                form.Controls.Add(red);
+                blue.Controls.Add(card);
+                form.Show();
+                System.Windows.Forms.Application.DoEvents();
+                Assert.Single(published);
+                Assert.Equal(1, historyRequests);
+                Control existingContent = Child(card, "panelMatches").Controls[0];
+                var reusable = new Dictionary<string, LivePlayerForm> { [puuid] = card };
+                LiveGameForm.DetachReusablePlayerCards([(puuid, "队友", 122, "", false)],
+                    true, true, 430, "", reusable);
+                Assert.Null(card.Parent);
+                Assert.False(card.IsDisposed);
+                red.Controls.Add(card);
+                card.ReplayRecentPerformance();
+                System.Windows.Forms.Application.DoEvents();
+                Assert.Same(existingContent, Child(card, "panelMatches").Controls[0]);
+                Assert.Equal(1, historyRequests);
+                Assert.Equal(2, published.Count);
+                Assert.Equal(published[0].Puuid, published[1].Puuid);
+                Assert.Equal(published[0].Assessment, published[1].Assessment);
+                Assert.True(published[1].IsAlly);
+                Assert.False(card.CanReuseFor(450, "ARAM", true, true, false));
+                Assert.False(card.CanReuseFor(430, "CLASSIC", false, true, false));
+            });
 
     [Fact]
     public void IncompatibleCardRemainsAttachedForDisposal() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        var card = CreateCard(22, new TaskCompletionSource<PlayerProfile?>().Task,
-            _ => Task.FromResult<GameAsset?>(null), true);
-        using var panel = new FlowLayoutPanel();
-        panel.Controls.Add(card);
-        LiveGameForm.DetachReusablePlayerCards([("enemy", "队友", 22, "", false)],
-            true, true, 450, "ARAM", new Dictionary<string, LivePlayerForm> { ["enemy"] = card });
-        Assert.Same(panel, card.Parent);
-    });
+            {
+                var card = CreateCard(22, new TaskCompletionSource<PlayerProfile?>().Task,
+                    _ => Task.FromResult<GameAsset?>(null), true);
+                using var panel = new FlowLayoutPanel();
+                panel.Controls.Add(card);
+                LiveGameForm.DetachReusablePlayerCards([("enemy", "队友", 22, "", false)],
+                    true, true, 450, "ARAM", new Dictionary<string, LivePlayerForm> { ["enemy"] = card });
+                Assert.Same(panel, card.Parent);
+            });
 
     [Theory]
     [InlineData("EMERALD", "II", "翡翠二")]
@@ -227,42 +227,42 @@ public sealed class LivePlayerChampionTests
 
     [Fact]
     public void RefreshKeepsCompatibleCardsButRejectsChangedContext() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        var card = CreateCard(22, new TaskCompletionSource<PlayerProfile?>().Task,
-            _ => Task.FromResult<GameAsset?>(null));
-        using var form = Mount(card);
-        List<(string Puuid, string Name, int ChampionId, string Position, bool IsBot)> members =
-            [("enemy", "对手", 122, "", false)];
-        Assert.True(LiveGameForm.CanKeepPlayerCards(form, members, "me", 430, "CLASSIC"));
-        Assert.False(LiveGameForm.CanKeepPlayerCards(form, members, "enemy", 430, "CLASSIC"));
-        Assert.False(LiveGameForm.CanKeepPlayerCards(form, members, "me", 2400, "KIWI"));
-        members[0] = ("new-player", "新玩家", 122, "", false);
-        Assert.False(LiveGameForm.CanKeepPlayerCards(form, members, "me", 430, "CLASSIC"));
-    });
+            {
+                var card = CreateCard(22, new TaskCompletionSource<PlayerProfile?>().Task,
+                    _ => Task.FromResult<GameAsset?>(null));
+                using var form = Mount(card);
+                List<(string Puuid, string Name, int ChampionId, string Position, bool IsBot)> members =
+                    [("enemy", "对手", 122, "", false)];
+                Assert.True(LiveGameForm.CanKeepPlayerCards(form, members, "me", 430, "CLASSIC"));
+                Assert.False(LiveGameForm.CanKeepPlayerCards(form, members, "enemy", 430, "CLASSIC"));
+                Assert.False(LiveGameForm.CanKeepPlayerCards(form, members, "me", 2400, "KIWI"));
+                members[0] = ("new-player", "新玩家", 122, "", false);
+                Assert.False(LiveGameForm.CanKeepPlayerCards(form, members, "me", 430, "CLASSIC"));
+            });
 
     [Fact]
     public void HoverDoesNotRestartAndReversalContinuesFromCurrentBrightness() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        using var card = CreateCard(0, new TaskCompletionSource<PlayerProfile?>().Task,
-            _ => Task.FromResult<GameAsset?>(null));
-        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        var start = typeof(LivePlayerForm).GetMethod("StartGlow", flags)!;
-        var tick = typeof(LivePlayerForm).GetMethod("GlowTick", flags)!;
-        var alpha = typeof(LivePlayerForm).GetField("_glowAlpha", flags)!;
-        var progress = typeof(LivePlayerForm).GetField("_glowT", flags)!;
-        start.Invoke(card, [true]);
-        tick.Invoke(card, null);
-        double before = (double)alpha.GetValue(card)!;
-        object elapsed = progress.GetValue(card)!;
-        start.Invoke(card, [true]);
-        Assert.Equal(elapsed, progress.GetValue(card));
-        start.Invoke(card, [false]);
-        Assert.Equal(before, (double)alpha.GetValue(card)!);
-        tick.Invoke(card, null);
-        Assert.InRange((double)alpha.GetValue(card)!, 0, before);
-        for (int i = 0; i < 10; i++) tick.Invoke(card, null);
-        Assert.Equal(0, (double)alpha.GetValue(card)!);
-    });
+            {
+                using var card = CreateCard(0, new TaskCompletionSource<PlayerProfile?>().Task,
+                    _ => Task.FromResult<GameAsset?>(null));
+                var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                var start = typeof(LivePlayerForm).GetMethod("StartGlow", flags)!;
+                var tick = typeof(LivePlayerForm).GetMethod("GlowTick", flags)!;
+                var alpha = typeof(LivePlayerForm).GetField("_glowAlpha", flags)!;
+                var progress = typeof(LivePlayerForm).GetField("_glowT", flags)!;
+                start.Invoke(card, [true]);
+                tick.Invoke(card, null);
+                double before = (double)alpha.GetValue(card)!;
+                object elapsed = progress.GetValue(card)!;
+                start.Invoke(card, [true]);
+                Assert.Equal(elapsed, progress.GetValue(card));
+                start.Invoke(card, [false]);
+                Assert.Equal(before, (double)alpha.GetValue(card)!);
+                tick.Invoke(card, null);
+                Assert.InRange((double)alpha.GetValue(card)!, 0, before);
+                for (int i = 0; i < 10; i++) tick.Invoke(card, null);
+                Assert.Equal(0, (double)alpha.GetValue(card)!);
+            });
 
     private static Control Child(Control parent, string name) => parent.Controls.Find(name, true).Single();
 
@@ -290,4 +290,3 @@ public sealed class LivePlayerChampionTests
         return proxy;
     }
 }
-

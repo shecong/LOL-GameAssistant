@@ -1,11 +1,11 @@
-using Panel = AntdUI.Panel;
-using ComboBox = AntdUI.Select;
-using TextBox = AntdUI.Input;
-using ProgressBar = AntdUI.Progress;
-using System.Diagnostics;
 using LOL_GameAssistant.Domain.ApplicationInfo;
 using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Infrastructure.ApplicationInfo;
+using System.Diagnostics;
+using ComboBox = AntdUI.Select;
+using Panel = AntdUI.Panel;
+using ProgressBar = AntdUI.Progress;
+using TextBox = AntdUI.Input;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -17,6 +17,7 @@ internal sealed class UpdateAvailableForm : BorderlessAntdWindow
     private bool _downloading;
     private bool _installing;
     internal const string QqGroupNumber = "1067459719";
+
     internal const string QqGroupUrl = "mqqapi://card/show_pslcard?src_type=internal&version=1&uin="
         + QqGroupNumber + "&card_type=group&source=qrcode";
 
@@ -34,7 +35,10 @@ internal sealed class UpdateAvailableForm : BorderlessAntdWindow
 
         var content = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, Padding = new Padding(20), ColumnCount = 1, RowCount = 5
+            Dock = DockStyle.Fill,
+            Padding = new Padding(20),
+            ColumnCount = 1,
+            RowCount = 5
         };
         content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         content.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -44,15 +48,21 @@ internal sealed class UpdateAvailableForm : BorderlessAntdWindow
         content.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         content.Controls.Add(new AntdUI.Label
         {
-            Dock = DockStyle.Fill, AutoSize = true, TextMultiLine = true,
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            TextMultiLine = true,
             Text = UiLanguage.IsEnglish
                 ? $"New version: {release.TagName} (current: {AppVersion.Current.ToString(3)})\nUpdating is optional. Choose a download source or QQ group {QqGroupNumber}."
                 : $"发现新版本 {release.TagName}，当前版本 {AppVersion.Current.ToString(3)}\n可选择下载源，或加入 QQ 群 {QqGroupNumber} 获取。更新可稍后进行。"
         }, 0, 0);
         content.Controls.Add(new TextBox
         {
-            Name = "UpdateReleaseNotes", Dock = DockStyle.Fill, Multiline = true, ReadOnly = true,
-            AutoScroll = true, Margin = new Padding(0, 12, 0, 12),
+            Name = "UpdateReleaseNotes",
+            Dock = DockStyle.Fill,
+            Multiline = true,
+            ReadOnly = true,
+            AutoScroll = true,
+            Margin = new Padding(0, 12, 0, 12),
             Text = string.IsNullOrWhiteSpace(release.ReleaseNotes)
                 ? (UiLanguage.IsEnglish ? "No release notes provided." : "此版本未提供更新说明。")
                 : release.ReleaseNotes.ReplaceLineEndings(Environment.NewLine)
@@ -60,7 +70,9 @@ internal sealed class UpdateAvailableForm : BorderlessAntdWindow
         var transfer = new Panel { Dock = DockStyle.Fill };
         var transferStatus = new AntdUI.Label
         {
-            Name = "UpdateDownloadStatus", Dock = DockStyle.Fill, TextMultiLine = true,
+            Name = "UpdateDownloadStatus",
+            Dock = DockStyle.Fill,
+            TextMultiLine = true,
             Text = UiLanguage.IsEnglish ? "Download first, then choose when to restart and install."
                 : "先下载并校验，完成后可选择重启安装；下载期间可继续使用。"
         };
@@ -71,7 +83,9 @@ internal sealed class UpdateAvailableForm : BorderlessAntdWindow
         var sourceRow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Margin = new Padding(0, 6, 0, 8) };
         sourceRow.Controls.Add(new AntdUI.Label
         {
-            Text = UiLanguage.IsEnglish ? "Download source:" : "下载源：", AutoSize = true, Margin = new Padding(0, 6, 8, 0)
+            Text = UiLanguage.IsEnglish ? "Download source:" : "下载源：",
+            AutoSize = true,
+            Margin = new Padding(0, 6, 8, 0)
         });
         var source = new ComboBox { Name = "UpdateDownloadSource", List = true, DropDownArrow = true, Width = 190, Height = 36 };
         if (release.ServerManifestUrl != null) source.Items.Add(UiLanguage.IsEnglish ? "Server download" : "服务器下载");

@@ -8,16 +8,27 @@ internal sealed class PlayerCandidatePickerForm : BorderlessAntdWindow, IThemeAw
 {
     private readonly AntdUI.Table _players = new()
     {
-        Dock = DockStyle.Fill, MultipleRows = false, LostFocusClearSelection = false,
-        Bordered = true, Radius = 8, EnableFocusNavigation = true
+        Dock = DockStyle.Fill,
+        MultipleRows = false,
+        LostFocusClearSelection = false,
+        Bordered = true,
+        Radius = 8,
+        EnableFocusNavigation = true
     };
+
     private readonly AntdUI.Label _scope = new() { Dock = DockStyle.Fill, TextMultiLine = true };
     internal sealed record CandidateRow(string Name, string Region, string Level, string Source, string Puuid, PlayerSearchCandidate Candidate);
+
     private readonly AntdUI.PageHeader _header = new()
     {
-        Dock = DockStyle.Top, Height = 38, ShowButton = true, MinimizeBox = false,
-        UseSystemStyleColor = false, UseForeColorDrawIcons = true
+        Dock = DockStyle.Top,
+        Height = 38,
+        ShowButton = true,
+        MinimizeBox = false,
+        UseSystemStyleColor = false,
+        UseForeColorDrawIcons = true
     };
+
     private readonly AntdUI.Button _confirm = new() { Text = "查询选中玩家", Width = 140, Height = 40, Enabled = false, Type = AntdUI.TTypeMini.Primary };
     private readonly AntdUI.Button _cancel = new() { Text = "取消", Width = 90, Height = 40 };
     internal PlayerSearchCandidate? SelectedCandidate { get; private set; }

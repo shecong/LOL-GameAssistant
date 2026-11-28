@@ -1,7 +1,7 @@
 using LOL_GameAssistant.Application.LeagueClient;
 using LOL_GameAssistant.Infrastructure.LeagueClient;
-using System.Net;
 using Newtonsoft.Json.Linq;
+using System.Net;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;
@@ -121,6 +121,7 @@ public sealed class RewardCollectionTests
     }
 
     private const string Root = "/lol-event-hub/v1/events/pass/reward-track";
+
     private sealed class Sender : ILcuRequestSender
     {
         public Dictionary<string, string> Data { get; } = new()
@@ -130,20 +131,29 @@ public sealed class RewardCollectionTests
             ["/lol-rso-auth/v1/authorization"] = "{\"currentPlatformId\":\"HN1\"}",
             ["/lol-tencent-cookie-relay/v1/tft-cookies"] = "{\"https://apps.game.qq.com\":{\"uin\":\"o0012345\",\"skey\":\"dummy\"}}"
         };
+
         public List<string> Writes { get; } = [];
         public List<string> Bodies { get; } = [];
+
         public Task<string?> GetStringAsync(string endpoint, CancellationToken cancellationToken = default) => Task.FromResult(Data.GetValueOrDefault(endpoint));
+
         public Task<byte[]?> GetBytesAsync(string endpoint, CancellationToken cancellationToken = default) => Task.FromResult<byte[]?>(null);
+
         public Task<bool> PostAsync(string endpoint, string jsonBody, CancellationToken cancellationToken = default)
         { Writes.Add(endpoint); Bodies.Add(jsonBody); Data[Root + "/unclaimed-rewards"] = "{\"rewardsCount\":0}"; return Task.FromResult(true); }
+
         public Task<bool> PutAsync(string endpoint, string jsonBody, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
         public Task<bool> PatchAsync(string endpoint, string jsonBody, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
         public Task<bool> DeleteAsync(string endpoint, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
+
     private sealed class MallHandler : HttpMessageHandler
     {
         public int Claims, Requests;
         public bool RejectClaim;
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Requests++;
@@ -151,7 +161,7 @@ public sealed class RewardCollectionTests
             {
                 Assert.Equal(HttpMethod.Get, request.Method); Assert.False(request.Headers.Contains("Cookie"));
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-                    { Content = new StringContent("{\"code\":0,\"data\":{\"result\":0,\"next\":\"0\",\"feedsInfo\":[]}}") });
+                { Content = new StringContent("{\"code\":0,\"data\":{\"result\":0,\"next\":\"0\",\"feedsInfo\":[]}}") });
             }
             Assert.Equal("apps.game.qq.com", request.RequestUri!.Host);
             Assert.Contains("skey=dummy", request.Headers.GetValues("Cookie").Single());

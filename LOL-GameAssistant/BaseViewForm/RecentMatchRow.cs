@@ -1,4 +1,3 @@
-using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
 using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.Application.Matches;
 using LOL_GameAssistant.Bootstrap;
@@ -6,6 +5,7 @@ using LOL_GameAssistant.Domain.GameData;
 using LOL_GameAssistant.Domain.Matches;
 using LOL_GameAssistant.Helper;
 using System.Drawing.Drawing2D;
+using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
 
 namespace LOL_GameAssistant.BaseViewForm
 {
@@ -171,7 +171,6 @@ namespace LOL_GameAssistant.BaseViewForm
             lblKda.Width = kdaWidth;
             lblDuration.Location = new Point(durationLeft, labelY);
             lblDuration.Width = durationWidth;
-
         }
 
         /// <summary>窗口或控件尺寸变化时重新计算内容布局。</summary>

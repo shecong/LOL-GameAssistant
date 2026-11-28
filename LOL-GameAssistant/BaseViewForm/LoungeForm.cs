@@ -1,8 +1,8 @@
-using Panel = AntdUI.Panel;
 using LOL.Lounge;
+using LOL_GameAssistant.Domain.LeagueClient;
 using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Infrastructure.Lounge;
-using LOL_GameAssistant.Domain.LeagueClient;
+using Panel = AntdUI.Panel;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -15,14 +15,32 @@ public sealed partial class LoungeForm : UserControl, IThemeAware
     private readonly AntdUI.Checkbox _share = new() { Text = "公开游戏状态与战绩", AutoSize = true, Checked = true };
     private readonly AntdUI.Checkbox _victories = new() { Text = "显示战绩播报", AutoSize = true, Checked = true };
     private readonly AntdUI.Button _connect = new() { Text = "保存并连接", Dock = DockStyle.Fill, Type = AntdUI.TTypeMini.Primary };
+
     // RichEdit preserves inline sticker images, text selection and the reading anchor when prepending history.
     private readonly AntdUI.Chat.ChatList _history = new() { Dock = DockStyle.Fill, IconLess = true, EnabledClickImage = false };
+
     private readonly AntdUI.Table _members = CreateLoungeList();
-    private readonly AntdUI.Select _memberServerFilter = new() { Name = "memberServerFilter", AccessibleName = "成员服务器筛选",
-        Dock = DockStyle.Top, Height = 34, List = true, DropDownArrow = true };
+
+    private readonly AntdUI.Select _memberServerFilter = new()
+    {
+        Name = "memberServerFilter",
+        AccessibleName = "成员服务器筛选",
+        Dock = DockStyle.Top,
+        Height = 34,
+        List = true,
+        DropDownArrow = true
+    };
+
     private readonly AntdUI.Label _memberCount = new() { Dock = DockStyle.Top, Height = 36, Text = "在线成员 · 0", TextAlign = ContentAlignment.MiddleLeft };
-    private readonly AntdUI.Input _input = new() { Dock = DockStyle.Fill, Multiline = true, MaxLength = LoungeRules.MaxTextLength,
-        PlaceholderText = "登录 LOL 后发言，Enter 发送，Shift+Enter 换行（最多 500 字）" };
+
+    private readonly AntdUI.Input _input = new()
+    {
+        Dock = DockStyle.Fill,
+        Multiline = true,
+        MaxLength = LoungeRules.MaxTextLength,
+        PlaceholderText = "登录 LOL 后发言，Enter 发送，Shift+Enter 换行（最多 500 字）"
+    };
+
     private readonly AntdUI.Button _send = new() { Text = "发送", Dock = DockStyle.Fill, Type = AntdUI.TTypeMini.Primary };
     private readonly AntdUI.Label _feedback = new() { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
     private readonly System.Windows.Forms.Timer _refresh = new() { Interval = 500 };
@@ -247,7 +265,7 @@ public sealed partial class LoungeForm : UserControl, IThemeAware
     private static string MemberServerLabel(string region) => UiLanguage.T(LeagueRegionNames.GetServerGroup(region) switch
     { LeagueServerGroup.China => "国服", LeagueServerGroup.Other => "其他服务器", _ => "服务器待确认" });
 
-public void ApplyTheme(ThemePalette palette)
+    public void ApplyTheme(ThemePalette palette)
     {
         AntdContentTheme.Apply(this, palette);
         BackColor = palette.Surface;
@@ -277,8 +295,11 @@ public void ApplyTheme(ThemePalette palette)
     {
         var table = new AntdUI.Table
         {
-            Dock = DockStyle.Fill, VisibleHeader = false,
-            MultipleRows = false, LostFocusClearSelection = false, ClipboardCopy = false
+            Dock = DockStyle.Fill,
+            VisibleHeader = false,
+            MultipleRows = false,
+            LostFocusClearSelection = false,
+            ClipboardCopy = false
         };
         table.Columns.Add(new AntdUI.Column(nameof(LoungeListRow.Text), "") { Width = "100%", LineBreak = true });
         return table;

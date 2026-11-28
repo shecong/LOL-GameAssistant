@@ -293,6 +293,5 @@ namespace LOL_GameAssistant.LoLApi
             Stream? responseStream = await client.GetAsync($"/lol-game-data/assets/v1/champion-icons/{id}.png").ConfigureAwait(false);
             return responseStream ?? Stream.Null;
         }
-
     }
 }

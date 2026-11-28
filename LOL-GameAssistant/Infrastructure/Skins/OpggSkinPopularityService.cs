@@ -1,10 +1,10 @@
-using System.Net;
-using System.Text;
-using System.Text.RegularExpressions;
 using LOL_GameAssistant.Application.Skins;
 using LOL_GameAssistant.Helper;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using System.Net;
+using System.Text;
+using System.Text.RegularExpressions;
 
 namespace LOL_GameAssistant.Infrastructure.Skins;
 
@@ -14,6 +14,7 @@ public sealed class OpggSkinPopularityService(HttpClient? client = null) : ISkin
     private static readonly HttpClient Shared = new(NetworkTrafficService.Handler(NetworkModule.Assets,
         new HttpClientHandler { AutomaticDecompression = DecompressionMethods.All }))
     { Timeout = TimeSpan.FromSeconds(20), MaxResponseContentBufferSize = 4 * 1024 * 1024 };
+
     private readonly HttpClient _http = client ?? Shared;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<string, (DateTime Expires, IReadOnlyList<SkinUsageStatistics> Statistics)> _cache = new(StringComparer.OrdinalIgnoreCase);

@@ -46,15 +46,25 @@ internal sealed class AssetDetailToolTip : IDisposable
         _tip.Hide(control);
         using var dialog = new AntdContentWindow
         {
-            Text = text.Split('\n')[0], Size = new Size(480, 400), MinimumSize = new Size(360, 260),
-            StartPosition = FormStartPosition.CenterParent, ShowInTaskbar = false,
-            MinimizeBox = false, MaximizeBox = false, Icon = control.FindForm()?.Icon
+            Text = text.Split('\n')[0],
+            Size = new Size(480, 400),
+            MinimumSize = new Size(360, 260),
+            StartPosition = FormStartPosition.CenterParent,
+            ShowInTaskbar = false,
+            MinimizeBox = false,
+            MaximizeBox = false,
+            Icon = control.FindForm()?.Icon
         };
         dialog.Controls.Add(new AntdUI.Input
         {
-            Text = text.Replace("\n", Environment.NewLine), Multiline = true, ReadOnly = true,
-            AutoScroll = true, Dock = DockStyle.Fill, BorderWidth = 0,
-            Font = new Font("Microsoft YaHei UI", 10F), BackColor = UiTheme.Palette.SurfaceRaised,
+            Text = text.Replace("\n", Environment.NewLine),
+            Multiline = true,
+            ReadOnly = true,
+            AutoScroll = true,
+            Dock = DockStyle.Fill,
+            BorderWidth = 0,
+            Font = new Font("Microsoft YaHei UI", 10F),
+            BackColor = UiTheme.Palette.SurfaceRaised,
             ForeColor = UiTheme.Palette.TextPrimary
         });
         dialog.Padding = new Padding(16);
@@ -64,5 +74,6 @@ internal sealed class AssetDetailToolTip : IDisposable
     }
 
     /// <summary>释放当前对象持有的资源，结束相关事件订阅或后台任务。</summary>
-    public void Dispose() { _tip.Dispose(); _details.Clear(); }
+    public void Dispose()
+    { _tip.Dispose(); _details.Clear(); }
 }

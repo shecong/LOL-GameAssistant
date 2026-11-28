@@ -9,11 +9,16 @@ internal sealed class PenguPluginStatusForm : BorderlessAntdWindow
     private readonly Action<string> _report;
     private readonly CancellationTokenSource _lifetime = new();
     private int _disposed;
+
     private readonly AntdUI.Input _details = new()
     {
-        Name = "penguCheckDetails", Dock = DockStyle.Fill, Multiline = true, ReadOnly = true,
+        Name = "penguCheckDetails",
+        Dock = DockStyle.Fill,
+        Multiline = true,
+        ReadOnly = true,
         Text = "正在检查插件文件、客户端进程、Loader 模块和插件心跳…"
     };
+
     private readonly AntdUI.Button _refresh = new() { Name = "refreshPenguCheck", Text = "重新检查", AutoSize = true, Height = 34 };
 
     internal PenguPluginStatusForm(IPenguPluginService service, Action<string> report)

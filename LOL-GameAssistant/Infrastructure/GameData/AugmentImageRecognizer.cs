@@ -1,10 +1,10 @@
+using LOL_GameAssistant.Application.GameData;
+using LOL_GameAssistant.Domain.GameData;
+using Sdcb.SimdPaddleOCR;
 using System.Buffers;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
-using LOL_GameAssistant.Application.GameData;
-using LOL_GameAssistant.Domain.GameData;
-using Sdcb.SimdPaddleOCR;
 
 namespace LOL_GameAssistant.Infrastructure.GameData;
 

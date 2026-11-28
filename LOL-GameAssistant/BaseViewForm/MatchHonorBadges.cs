@@ -7,8 +7,10 @@ internal sealed class MatchHonorBadges : Control, IThemeAware
 {
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal MatchHonors Honors { get; set; } = new(null, [], false);
+
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     internal string StatusText { get; set; } = "";
+
     internal MatchHonorBadges()
     {
         Name = "matchHonors";
@@ -16,11 +18,13 @@ internal sealed class MatchHonorBadges : Control, IThemeAware
         DoubleBuffered = true;
         Font = new Font(UiMetrics.FontFamily, 8F, FontStyle.Bold);
     }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         if (Honors.Labels.Count > 0) Draw(e.Graphics, Honors, Font, ClientRectangle);
         else MatchListColumns.Text(e.Graphics, StatusText, Font, UiTheme.Palette.TextSecondary, ClientRectangle);
     }
+
     internal static void Draw(Graphics graphics, MatchHonors honors, Font font, Rectangle bounds)
     {
         int gap = Math.Max(3, bounds.Height / 5), x = bounds.X;
@@ -43,5 +47,7 @@ internal sealed class MatchHonorBadges : Control, IThemeAware
             x += width + gap;
         }
     }
-    public void ApplyTheme(ThemePalette palette) { BackColor = Parent?.BackColor ?? palette.Surface; Invalidate(); }
+
+    public void ApplyTheme(ThemePalette palette)
+    { BackColor = Parent?.BackColor ?? palette.Surface; Invalidate(); }
 }

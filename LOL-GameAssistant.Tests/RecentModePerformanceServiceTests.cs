@@ -21,8 +21,14 @@ public sealed class RecentModePerformanceServiceTests
     public async Task ProvidedBatchIsUsedWithoutFetchingAnyOtherPages()
     {
         var source = new FakeHistory([]);
-        var first = new MatchHistoryResponse { Games = new() { GameCount = 500,
-            Games = Enumerable.Range(1, 20).Select(id => Game(id)).ToList() } };
+        var first = new MatchHistoryResponse
+        {
+            Games = new()
+            {
+                GameCount = 500,
+                Games = Enumerable.Range(1, 20).Select(id => Game(id)).ToList()
+            }
+        };
         var result = await new RecentModePerformanceService(source).EvaluateAsync("self", 450, "ARAM", "大乱斗", first);
         Assert.Equal(20, result.SampleSize);
         Assert.Empty(source.Requests);
@@ -97,8 +103,11 @@ public sealed class RecentModePerformanceServiceTests
 
     private static MatchHistoryGame Game(int id) => new()
     {
-        GameId = id, GameCreation = DateTimeOffset.UtcNow.AddDays(-1).ToUnixTimeMilliseconds(),
-        QueueId = 450, GameMode = "ARAM", GameDuration = 1200,
+        GameId = id,
+        GameCreation = DateTimeOffset.UtcNow.AddDays(-1).ToUnixTimeMilliseconds(),
+        QueueId = 450,
+        GameMode = "ARAM",
+        GameDuration = 1200,
         Participants = [new() { participantId = 1, stats = new() { kills = 10, deaths = 4, assists = 8, Win = true } }]
     };
 
@@ -107,18 +116,26 @@ public sealed class RecentModePerformanceServiceTests
         public List<(int Begin, int End)> Requests { get; } = [];
         public int DetailRequests { get; private set; }
         public bool Unavailable { get; init; }
+
         public Task<MatchHistoryResponse?> GetPageAsync(string puuid, int beginIndex, int endIndex,
             CancellationToken cancellationToken = default)
         {
             Requests.Add((beginIndex, endIndex));
-            return Task.FromResult<MatchHistoryResponse?>(Unavailable ? null : new() { Games = new()
-            { GameCount = games.Count, Games = games.Skip(beginIndex).Take(endIndex - beginIndex + 1).ToList() } });
+            return Task.FromResult<MatchHistoryResponse?>(Unavailable ? null : new()
+            {
+                Games = new()
+                { GameCount = games.Count, Games = games.Skip(beginIndex).Take(endIndex - beginIndex + 1).ToList() }
+            });
         }
+
         public Task<MatchHistoryResponse?> GetAllAsync(string puuid, int maxGames = 5000,
             CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
         public Task<MatchDetail?> GetDetailAsync(long gameId, bool useCache = true,
             CancellationToken cancellationToken = default)
         { DetailRequests++; throw new InvalidOperationException("Scoring must not request details"); }
-        public void ClearDetailCache() { }
+
+        public void ClearDetailCache()
+        { }
     }
 }

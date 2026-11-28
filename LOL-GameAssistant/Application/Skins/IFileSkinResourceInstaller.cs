@@ -16,7 +16,9 @@ public sealed record FileSkinResourceDownloadProgress(long Downloaded, long? Tot
 public interface IFileSkinResourceInstaller
 {
     Task ImportResourcesAsync(string archive, CancellationToken token = default);
+
     Task DownloadResourcesAsync(CancellationToken token = default, bool preferGitHub = false,
         IProgress<FileSkinResourceDownloadProgress>? progress = null);
+
     Task<FileSkinResourceUpdate?> CheckForUpdatesAsync(CancellationToken token = default) => Task.FromResult<FileSkinResourceUpdate?>(null);
 }

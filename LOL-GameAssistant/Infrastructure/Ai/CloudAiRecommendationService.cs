@@ -252,6 +252,7 @@ public sealed class CloudAiRecommendationService
             context.ToPromptText() + "\n事实清单与待决策问题：\n" + frame.ToPromptText() +
             "\n近期建议与玩家反馈（仅用于避免重复和调整可执行性）：\n" + JsonSerializer.Serialize(context.RecentAdvice);
     }
+
     /// <summary>提炼当前游戏上下文，生成建议请求中的背景说明。</summary>
     private static string BuildContextSummary(AiGameContext context)
     {

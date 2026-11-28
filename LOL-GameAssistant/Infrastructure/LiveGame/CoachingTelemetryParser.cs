@@ -24,15 +24,24 @@ internal static class CoachingTelemetryParser
         if (team.Length == 0) return null;
         var observed = players.Select((p, index) => new ObservedPlayer
         {
-            Key = "p" + index, Champion = Text(p["championName"]), Position = Text(p["position"]), IsSelf = ReferenceEquals(p, me), IsAlly = Text(p["team"]) == team,
-            Level = Integer(p["level"]), IsDead = p["isDead"]?.Type == JTokenType.Boolean ? p["isDead"]!.Value<bool>() : null,
-            RespawnSeconds = Integer(p["respawnTimer"]), Kills = Integer(p["scores"]?["kills"]),
-            Deaths = Integer(p["scores"]?["deaths"]), Assists = Integer(p["scores"]?["assists"]),
-            CreepScore = Integer(p["scores"]?["creepScore"]), VisionScore = Number(p["scores"]?["wardScore"]),
+            Key = "p" + index,
+            Champion = Text(p["championName"]),
+            Position = Text(p["position"]),
+            IsSelf = ReferenceEquals(p, me),
+            IsAlly = Text(p["team"]) == team,
+            Level = Integer(p["level"]),
+            IsDead = p["isDead"]?.Type == JTokenType.Boolean ? p["isDead"]!.Value<bool>() : null,
+            RespawnSeconds = Integer(p["respawnTimer"]),
+            Kills = Integer(p["scores"]?["kills"]),
+            Deaths = Integer(p["scores"]?["deaths"]),
+            Assists = Integer(p["scores"]?["assists"]),
+            CreepScore = Integer(p["scores"]?["creepScore"]),
+            VisionScore = Number(p["scores"]?["wardScore"]),
             HasItems = p["items"] is JArray,
             Items = (p["items"] as JArray)?.OfType<JObject>().Take(8).Select(i =>
                 new ObservedItem(Integer(i["itemID"]) ?? 0, Text(i["displayName"]), Integer(i["count"]) ?? 1)).ToArray() ?? [],
-            SummonerSpells = Names(p["summonerSpells"] as JObject), Runes = Names(p["runes"] as JObject)
+            SummonerSpells = Names(p["summonerSpells"] as JObject),
+            Runes = Names(p["runes"] as JObject)
         }).ToArray();
         // 将事件中的玩家名映射为席位；野怪或无法确认的来源统一置空。
         string Seat(JToken? value)
@@ -51,24 +60,34 @@ internal static class CoachingTelemetryParser
         JObject? stats = active["championStats"] as JObject;
         var telemetry = new CoachingTelemetry
         {
-            Gold = Integer(active["currentGold"]), Level = Integer(active["level"]),
-            Health = Number(stats?["currentHealth"]), MaxHealth = Number(stats?["maxHealth"]),
-            ResourceType = Text(stats?["resourceType"]), Resource = Number(stats?["resourceValue"]), MaxResource = Number(stats?["resourceMax"]),
+            Gold = Integer(active["currentGold"]),
+            Level = Integer(active["level"]),
+            Health = Number(stats?["currentHealth"]),
+            MaxHealth = Number(stats?["maxHealth"]),
+            ResourceType = Text(stats?["resourceType"]),
+            Resource = Number(stats?["resourceValue"]),
+            MaxResource = Number(stats?["resourceMax"]),
             Abilities = (active["abilities"] as JObject)?.Properties().Where(p => p.Value is JObject && p.Name is "Q" or "W" or "E" or "R")
                 .Where(p => Integer(p.Value["abilityLevel"]) != null)
                 .Select(p => new ObservedAbility(p.Name, Text(p.Value["displayName"]), Integer(p.Value["abilityLevel"])!.Value)).ToArray() ?? [],
-            Players = observed, Events = events, HasEvents = root["events"]?["Events"] is JArray,
+            Players = observed,
+            Events = events,
+            HasEvents = root["events"]?["Events"] is JArray,
             HasCompleteRoster = players.Length == roster.Count && players.All(p => Text(p["team"]).Length > 0 && Text(p["championName"]).Length > 0)
         };
         return new LocalLiveClientSnapshot(telemetry.Gold ?? 0,
             telemetry.Self!.Items.Select(i => i.Name.Length > 0 ? i.Name : "#" + i.Id).ToArray(),
-            (int)Math.Clamp(time, 0, int.MaxValue), Text(game["gameMode"])) { Telemetry = telemetry };
+            (int)Math.Clamp(time, 0, int.MaxValue), Text(game["gameMode"]))
+        { Telemetry = telemetry };
     }
 
     private static IReadOnlyList<string> Names(JObject? obj) => obj?.Properties().Where(p => p.Value is JObject)
         .Select(p => Text(p.Value["displayName"])).Where(n => n.Length > 0).Take(6).ToArray() ?? [];
+
     private static string Text(JToken? t) => t?.Type == JTokenType.String ? (t.Value<string>() ?? "")[..Math.Min(t.Value<string>()?.Length ?? 0, 100)] : "";
+
     private static double? Number(JToken? t) => t?.Type is JTokenType.Float or JTokenType.Integer &&
         double.TryParse(t.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double n) && double.IsFinite(n) && n >= 0 ? n : null;
+
     private static int? Integer(JToken? t) => Number(t) is { } n && n <= int.MaxValue ? (int)n : null;
 }

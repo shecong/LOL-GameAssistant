@@ -1,5 +1,5 @@
-using System.Globalization;
 using LOL_GameAssistant.Domain.MatchAnalysis;
+using System.Globalization;
 using Xunit;
 
 namespace LOL_GameAssistant.Tests;

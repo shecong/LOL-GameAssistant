@@ -1,6 +1,8 @@
 namespace LOL_GameAssistant.Domain.Settings;
 
-public enum AssistantPreset { Ranked, Aram, Quiet }
+public enum AssistantPreset
+{ Ranked, Aram, Quiet }
+
 public static class AssistantPresetPolicy
 {
     public static void Apply(AssistantSettings settings, AssistantPreset preset)

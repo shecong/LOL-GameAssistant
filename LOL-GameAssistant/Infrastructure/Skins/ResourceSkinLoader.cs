@@ -1,5 +1,5 @@
-using System.Security.Cryptography;
 using LOL_GameAssistant.Application.Skins;
+using System.Security.Cryptography;
 
 namespace LOL_GameAssistant.Infrastructure.Skins;
 
@@ -9,6 +9,7 @@ public sealed class ResourceSkinLoader(string source, Func<bool> gameRunning) : 
     public const string Sha256 = GameSkinLoaderIsolation.ResourceLoaderSha256;
     public const string SystemCompanionName = "sc_resource_hid_system.dll";
     private readonly SemaphoreSlim _gate = new(1, 1);
+
     public async Task DisableAsync(string gameDirectory, CancellationToken token = default)
     {
         await _gate.WaitAsync(token).ConfigureAwait(false);
@@ -20,6 +21,7 @@ public sealed class ResourceSkinLoader(string source, Func<bool> gameRunning) : 
         }
         finally { _gate.Release(); }
     }
+
     public async Task EnsureInstalledAsync(string gameDirectory, CancellationToken token = default)
     {
         await _gate.WaitAsync(token).ConfigureAwait(false);
@@ -81,11 +83,13 @@ public sealed class ResourceSkinLoader(string source, Func<bool> gameRunning) : 
             finally { _gate.Release(); }
         }
     }
+
     private void ArchiveLegacy(string path, CancellationToken token)
     {
         CheckIdle(); token.ThrowIfCancellationRequested();
         File.Move(path, path + ".legacy-" + Guid.NewGuid().ToString("N") + ".bak", false);
     }
+
     private async Task EnsureSystemCompanionAsync(string game, CancellationToken token)
     {
         var systemHid = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "hid.dll");
@@ -109,7 +113,10 @@ public sealed class ResourceSkinLoader(string source, Func<bool> gameRunning) : 
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
-    private void CheckIdle() { if (gameRunning()) throw new InvalidOperationException("请先退出对局，再安装加载组件"); }
+
+    private void CheckIdle()
+    { if (gameRunning()) throw new InvalidOperationException("请先退出对局，再安装加载组件"); }
+
     private static async Task<string> HashAsync(string path, CancellationToken token)
     {
         await using var stream = File.OpenRead(path);

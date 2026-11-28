@@ -59,6 +59,7 @@ public static class UiTheme
 
     /// <summary>根据当前主题模式返回语义配色。</summary>
     public static ThemePalette Palette => IsDark() ? DarkPalette : LightPalette;
+
     /// <summary>返回当前保存的主题模式。</summary>
     public static string Mode => _mode;
 

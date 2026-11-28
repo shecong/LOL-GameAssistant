@@ -9,14 +9,17 @@ namespace LOL_GameAssistant.Entity
     {
         public bool TrafficMonitoringEnabled { get; set; }
         public bool RuntimeDiagnosticsEnabled { get; set; }
+
         [JsonProperty("themeMode")]
         public string ThemeMode { get; set; } = "System";
+
         public LOL_GameAssistant.Domain.Settings.LiveGameLayout LiveGameLayout { get; set; } = LOL_GameAssistant.Domain.Settings.LiveGameLayout.Classic;
         public LOL_GameAssistant.Domain.Matches.LiveHistoryFilter LiveHistoryFilter { get; set; }
 
         /// <summary>是否在启动助手时直接启动已配置的国服 LOL 客户端。</summary>
         [JsonProperty("autoLaunchGameClient")]
         public bool AutoLaunchGameClient { get; set; } = false;
+
         public bool TclsAutoLoginEnabled { get; set; }
         public string TclsSelectedAccountId { get; set; } = "";
         public bool SkinCoreEnabled { get; set; } = false;
@@ -29,8 +32,10 @@ namespace LOL_GameAssistant.Entity
         public string CslolGamePath { get; set; } = "";
         public bool UnlimitedZoomEnabled { get; set; }
         public float? RememberedCameraDistance { get; set; }
+
         [JsonProperty("rememberedHeroSkins")]
         public Dictionary<string, LOL_GameAssistant.Domain.Skins.SkinEntry> RememberedHeroSkins { get; set; } = new();
+
         public bool SkinHotkeysEnabled { get; set; }
         public string SkinPickerHotkey { get; set; } = "Home";
         public string SkinPreviousHotkey { get; set; } = "Ctrl+Alt+Left";
@@ -62,6 +67,8 @@ namespace LOL_GameAssistant.Entity
         [JsonProperty("quickMessageSendIntervalSeconds")]
         public int QuickMessageSendIntervalSeconds { get; set; } = 3;
 
+        public int QuickShoutTypingDelayMilliseconds { get; set; }
+
         [JsonProperty("quickMessageCustomPhrases")]
         public string QuickMessageCustomPhrases { get; set; } = "";
 
@@ -84,8 +91,10 @@ namespace LOL_GameAssistant.Entity
 
         [JsonProperty("gameKdaAnnouncementEnabled")]
         public bool GameKdaAnnouncementEnabled { get; set; } = false;
+
         [JsonProperty("gameKdaPremadeAnnouncementEnabled")]
         public bool GameKdaPremadeAnnouncementEnabled { get; set; } = true;
+
         public int RecentPerformanceMinimumGames { get; set; } = 10;
 
         [JsonProperty("gameKdaHotkeyEnabled")]
@@ -192,6 +201,7 @@ namespace LOL_GameAssistant.Entity
 
         [JsonProperty("autoHonor")]
         public bool AutoHonor { get; set; } = false;
+
         public string HonorStrategy { get; set; } = "random";
 
         [JsonProperty("quickLobbyQueueId")]
@@ -215,6 +225,7 @@ namespace LOL_GameAssistant.Entity
 
         [JsonProperty("enemyJungleRouteEnabled")]
         public bool EnemyJungleRouteEnabled { get; set; }
+
         [JsonProperty("enemyJungleRouteHotkey")]
         public string EnemyJungleRouteHotkey { get; set; } = "F10";
 
@@ -232,10 +243,14 @@ namespace LOL_GameAssistant.Entity
             if (!Enum.IsDefined(SkinEngineMode)) SkinEngineMode = LOL_GameAssistant.Domain.Skins.SkinEngineMode.Memory;
             CslolGamePath ??= "";
             if (SkinEngineMode != LOL_GameAssistant.Domain.Skins.SkinEngineMode.Memory) { SkinCoreEnabled = false; UnlimitedZoomEnabled = false; RankBorderAutoApplyEnabled = false; }
+            // The Regalia profile id is build-bound: keep an existing tier choice
+            // across game updates by moving it onto the current profile.
+            if (LOL_GameAssistant.Domain.Skins.RankBorderPresets.IsValid(PreferredRankBorderId))
+                PreferredRankBorderProfile = LOL_GameAssistant.Domain.Skins.RankBorderPresets.Profile;
             Ai ??= new AiSettings();
             ThemeMode = ThemeMode is "Light" or "Dark" or "System" ? ThemeMode : "System";
             if (!Enum.IsDefined(LiveGameLayout)) LiveGameLayout = LOL_GameAssistant.Domain.Settings.LiveGameLayout.Classic;
-        if (!Enum.IsDefined(LiveHistoryFilter)) LiveHistoryFilter = LOL_GameAssistant.Domain.Matches.LiveHistoryFilter.Latest;
+            if (!Enum.IsDefined(LiveHistoryFilter)) LiveHistoryFilter = LOL_GameAssistant.Domain.Matches.LiveHistoryFilter.Latest;
             LanguageMode = LanguageMode is "en-US" or "zh-TW" ? LanguageMode : "zh-CN";
             WindowOpacityPercent = Math.Clamp(WindowOpacityPercent, 40, 100);
             HoldToTopHotkey = string.IsNullOrWhiteSpace(HoldToTopHotkey) ? "Oem3" : HoldToTopHotkey;

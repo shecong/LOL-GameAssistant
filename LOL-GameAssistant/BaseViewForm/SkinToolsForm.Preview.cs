@@ -1,26 +1,84 @@
-using Label = AntdUI.Label;
-using Panel = AntdUI.Panel;
-using PictureBox = AntdUI.Avatar;
 using LOL_GameAssistant.Application.Skins;
 using LOL_GameAssistant.Domain.Skins;
 using LOL_GameAssistant.Helper;
+using Label = AntdUI.Label;
+using Panel = AntdUI.Panel;
+using PictureBox = AntdUI.Avatar;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
 public sealed partial class SkinToolsForm
 {
-    private readonly FlowLayoutPanel _skinNavigation = new() { Name = "SkinNavigation", Dock = DockStyle.Top, Height = 64,
-        Padding = new Padding(12, 8, 0, 8), WrapContents = false };
-    private readonly AntdUI.Button _heroSkinTab = new() { Name = "HeroSkinTab", Text = "游戏换肤", Width = 156, Height = 48,
-        Font = new Font(UiMetrics.FontFamily, 11F, FontStyle.Bold), Margin = new Padding(0, 0, 18, 0), Type = AntdUI.TTypeMini.Primary, BorderWidth = 1, Radius = 8 };
-    private readonly AntdUI.Button _objectSkinTab = new() { Name = "ObjectSkinTab", Text = "小兵与眼位换肤", Width = 180, Height = 48,
-        Font = new Font(UiMetrics.FontFamily, 11F, FontStyle.Bold), Margin = new Padding(0, 0, 18, 0), BorderWidth = 1, Radius = 8 };
-    private readonly AntdUI.Button _resourceSkinTab = new() { Name = "ResourceSkinTab", Text = "资源包换肤", Width = 156, Height = 48,
-        Font = new Font(UiMetrics.FontFamily, 11F, FontStyle.Bold), Margin = new Padding(0, 0, 18, 0), BorderWidth = 1, Radius = 8 };
-    private readonly AntdUI.Button _fileSkinTab = new() { Name = "FileSkinTab", Text = "游戏外换肤", Width = 156, Height = 48,
-        Font = new Font(UiMetrics.FontFamily, 11F, FontStyle.Bold), Margin = new Padding(0, 0, 18, 0), BorderWidth = 1, Radius = 8 };
-    private readonly AntdUI.Button _otherSettingsTab = new() { Name = "OtherSkinSettingsTab", Text = "其他设置", Width = 140, Height = 48,
-        Font = new Font(UiMetrics.FontFamily, 11F, FontStyle.Bold), Margin = Padding.Empty, BorderWidth = 1, Radius = 8 };
+    private readonly FlowLayoutPanel _skinNavigation = new()
+    {
+        Name = "SkinNavigation",
+        Dock = DockStyle.Top,
+        Height = 64,
+        Padding = new Padding(12, 8, 0, 8),
+        WrapContents = false
+    };
+
+    private readonly AntdUI.Button _heroSkinTab = new()
+    {
+        Name = "HeroSkinTab",
+        Text = "游戏换肤",
+        Width = 156,
+        Height = 48,
+        Font = new Font(UiMetrics.FontFamily, 11F, FontStyle.Bold),
+        Margin = new Padding(0, 0, 18, 0),
+        Type = AntdUI.TTypeMini.Primary,
+        BorderWidth = 1,
+        Radius = 8
+    };
+
+    private readonly AntdUI.Button _objectSkinTab = new()
+    {
+        Name = "ObjectSkinTab",
+        Text = "小兵与眼位换肤",
+        Width = 180,
+        Height = 48,
+        Font = new Font(UiMetrics.FontFamily, 11F, FontStyle.Bold),
+        Margin = new Padding(0, 0, 18, 0),
+        BorderWidth = 1,
+        Radius = 8
+    };
+
+    private readonly AntdUI.Button _resourceSkinTab = new()
+    {
+        Name = "ResourceSkinTab",
+        Text = "资源包换肤",
+        Width = 156,
+        Height = 48,
+        Font = new Font(UiMetrics.FontFamily, 11F, FontStyle.Bold),
+        Margin = new Padding(0, 0, 18, 0),
+        BorderWidth = 1,
+        Radius = 8
+    };
+
+    private readonly AntdUI.Button _fileSkinTab = new()
+    {
+        Name = "FileSkinTab",
+        Text = "游戏外换肤",
+        Width = 156,
+        Height = 48,
+        Font = new Font(UiMetrics.FontFamily, 11F, FontStyle.Bold),
+        Margin = new Padding(0, 0, 18, 0),
+        BorderWidth = 1,
+        Radius = 8
+    };
+
+    private readonly AntdUI.Button _otherSettingsTab = new()
+    {
+        Name = "OtherSkinSettingsTab",
+        Text = "其他设置",
+        Width = 140,
+        Height = 48,
+        Font = new Font(UiMetrics.FontFamily, 11F, FontStyle.Bold),
+        Margin = Padding.Empty,
+        BorderWidth = 1,
+        Radius = 8
+    };
+
     private readonly IChampionSkinResourceService _skinResources;
     private readonly Dictionary<int, ChampionSkinResource> _clientSkins = [];
     private readonly PictureBox _poster = new() { Name = "SkinPoster", Dock = DockStyle.Fill, ImageFit = AntdUI.TFit.Contain };
@@ -56,12 +114,14 @@ public sealed partial class SkinToolsForm
         layout.Controls.Add(preview, 1, 0);
         Controls.Add(layout);
         var resources = new DeferredPageHost(() => new ResourceSkinForm(
-            LOL_GameAssistant.Bootstrap.AppCompositionRoot.ResourceSkins, _skinEngines, _settings)) { Dock = DockStyle.Fill, Visible = false };
+            LOL_GameAssistant.Bootstrap.AppCompositionRoot.ResourceSkins, _skinEngines, _settings))
+        { Dock = DockStyle.Fill, Visible = false };
         Controls.Add(resources);
         var files = new DeferredPageHost(() => new FileSkinBrowserForm(
             LOL_GameAssistant.Bootstrap.AppCompositionRoot.CslolSkins, _skinEngines, _settings,
             LOL_GameAssistant.Bootstrap.AppCompositionRoot.FileSkinPreferences,
-            LOL_GameAssistant.Bootstrap.AppCompositionRoot.FileSkinArtwork)) { Dock = DockStyle.Fill, Visible = false };
+            LOL_GameAssistant.Bootstrap.AppCompositionRoot.FileSkinArtwork))
+        { Dock = DockStyle.Fill, Visible = false };
         Controls.Add(files);
         Controls.Add(navigation);
         void SelectPage(int index)

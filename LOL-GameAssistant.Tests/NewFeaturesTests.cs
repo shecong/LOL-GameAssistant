@@ -14,9 +14,15 @@ public sealed class NewFeaturesTests
     {
         PersonalRunePreset Make(int champion, string mode, string role, int priority) => new()
         {
-            ChampionId = champion, Mode = mode, Position = role, Priority = priority, AutoApply = true,
-            PrimaryStyleId = 8000, SubStyleId = 8100,
-            RunePerkIds = [8005, 9111, 9104, 8014, 8139, 8105], SummonerSpellIds = [4, 14]
+            ChampionId = champion,
+            Mode = mode,
+            Position = role,
+            Priority = priority,
+            AutoApply = true,
+            PrimaryStyleId = 8000,
+            SubStyleId = 8100,
+            RunePerkIds = [8005, 9111, 9104, 8014, 8139, 8105],
+            SummonerSpellIds = [4, 14]
         };
         var wrongChampion = Make(22, "ranked", "mid", 99);
         var wrongRole = Make(1, "ranked", "top", 90);
@@ -41,7 +47,10 @@ public sealed class NewFeaturesTests
     {
         var names = new Dictionary<int, string>
         {
-            [1] = "珠光护手", [2] = "巨人杀手", [3] = "神圣祝福", [4] = "不灭之握"
+            [1] = "珠光护手",
+            [2] = "巨人杀手",
+            [3] = "神圣祝福",
+            [4] = "不灭之握"
         };
         var ids = AugmentNameMatcher.Match("珠光护手\n巨人杀手\n神圣祝福\n不灭之握", names);
         Assert.Equal([1, 2, 3], ids);

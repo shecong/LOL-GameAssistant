@@ -1,8 +1,8 @@
 using LOL.Lounge;
+using LOL_GameAssistant.Domain.LeagueClient;
+using LOL_GameAssistant.Domain.MatchAnalysis;
 using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Infrastructure.Lounge;
-using LOL_GameAssistant.Domain.MatchAnalysis;
-using LOL_GameAssistant.Domain.LeagueClient;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -39,8 +39,14 @@ public sealed partial class LoungeForm
         var rank = Dropdown("Rank", LoungeContent.Ranks);
         var position = Dropdown("Position", LoungeContent.Positions);
         var needed = new AntdUI.InputNumber { Name = "Needed", Dock = DockStyle.Fill, Minimum = 1, Maximum = 4, Value = 1 };
-        var note = new AntdUI.Input { Name = "Note", Dock = DockStyle.Fill, MaxLength = 120, Multiline = true,
-            PlaceholderText = "偏好标签与说明合计最多120字，例如：友好交流" };
+        var note = new AntdUI.Input
+        {
+            Name = "Note",
+            Dock = DockStyle.Fill,
+            MaxLength = 120,
+            Multiline = true,
+            PlaceholderText = "偏好标签与说明合计最多120字，例如：友好交流"
+        };
         var hint = new AntdUI.Label { Dock = DockStyle.Fill, Text = $"{_socialExperience.PlayStyle} · {(_socialExperience.Voice ? "愿意语音" : "无需语音")}；可在休息室更多菜单修改偏好。30分钟后到期。", TextMultiLine = true, TextAlign = ContentAlignment.MiddleLeft };
         var error = new AntdUI.Label { Name = "Feedback", Dock = DockStyle.Fill, TextMultiLine = true, AutoEllipsis = true };
         var publish = new AntdUI.Button { Name = "Publish", Text = "发布到公频", Dock = DockStyle.Fill };
@@ -98,9 +104,14 @@ public sealed partial class LoungeForm
 
     private AntdContentWindow RecruitmentDialog(string title, Size size) => new()
     {
-        Text = title, ClientSize = size, Font = Font, StartPosition = FormStartPosition.CenterParent,
-        MaximizeBox = false, MinimizeBox = false,
-        BackColor = UiTheme.Palette.Surface, ForeColor = UiTheme.Palette.TextPrimary
+        Text = title,
+        ClientSize = size,
+        Font = Font,
+        StartPosition = FormStartPosition.CenterParent,
+        MaximizeBox = false,
+        MinimizeBox = false,
+        BackColor = UiTheme.Palette.Surface,
+        ForeColor = UiTheme.Palette.TextPrimary
     };
 
     internal static string RecruitmentSummary(LoungeRecruitmentState state)
@@ -129,6 +140,7 @@ public sealed partial class LoungeForm
         using var dialog = CreateRecruitmentListDialog();
         dialog.ShowDialog(FindForm());
     }
+
     internal Form CreateRecruitmentListDialog()
     {
         var dialog = RecruitmentDialog("开黑招募列表 · 选择后查看详情", new Size(760, 480));
@@ -193,8 +205,15 @@ public sealed partial class LoungeForm
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 72));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 80));
-        var description = new AntdUI.Input { Name = "Description", Dock = DockStyle.Fill, ReadOnly = true,
-            Multiline = true, BorderWidth = 0, TabStop = false };
+        var description = new AntdUI.Input
+        {
+            Name = "Description",
+            Dock = DockStyle.Fill,
+            ReadOnly = true,
+            Multiline = true,
+            BorderWidth = 0,
+            TabStop = false
+        };
         var participants = CreateLoungeList();
         participants.Name = "Participants";
         var feedback = new AntdUI.Label { Name = "Feedback", Dock = DockStyle.Fill, TextMultiLine = true, Text = "报名占用一个名额。复制游戏 ID 后，在 LOL 客户端添加好友组队；段位和位置请双方确认。" };
@@ -262,7 +281,8 @@ public sealed partial class LoungeForm
                 if (!dialog.IsDisposed) feedback.Text = action switch
                 {
                     "join" => "报名成功！请复制发起人游戏 ID，在 LOL 客户端添加好友组队。",
-                    "leave" => "已退出报名，名额已释放。", _ => "招募已结束。"
+                    "leave" => "已退出报名，名额已释放。",
+                    _ => "招募已结束。"
                 };
             }
             catch (Exception ex) { if (!dialog.IsDisposed) feedback.Text = LoungeClient.SendError(ex); }

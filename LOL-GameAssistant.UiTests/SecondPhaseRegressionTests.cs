@@ -1,6 +1,4 @@
-using System.Net;
-using System.Reflection;
-using System.Text;
+using LOL_GameAssistant.Application.ClientFeatures;
 using LOL_GameAssistant.Application.Friends;
 using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.Application.LeagueClient;
@@ -9,19 +7,21 @@ using LOL_GameAssistant.Application.Players;
 using LOL_GameAssistant.Application.Profiles;
 using LOL_GameAssistant.Application.Ranked;
 using LOL_GameAssistant.Application.Settings;
-using LOL_GameAssistant.Application.ClientFeatures;
 using LOL_GameAssistant.BaseViewForm;
 using LOL_GameAssistant.Domain.Friends;
+using LOL_GameAssistant.Domain.GameData;
+using LOL_GameAssistant.Domain.LeagueClient;
 using LOL_GameAssistant.Domain.Matches;
 using LOL_GameAssistant.Domain.Players;
 using LOL_GameAssistant.Domain.Ranked;
-using LOL_GameAssistant.Domain.GameData;
-using LOL_GameAssistant.Domain.LeagueClient;
 using LOL_GameAssistant.Domain.Settings;
 using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Infrastructure.Files;
 using LOL_GameAssistant.Infrastructure.GameData;
 using LOL_GameAssistant.Infrastructure.LeagueClient;
+using System.Net;
+using System.Reflection;
+using System.Text;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;
@@ -164,60 +164,60 @@ public sealed class SecondPhaseRegressionTests
 
     [Fact]
     public void HomeIgnoresOldProfileEvenWhenProviderIgnoresCancellation() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        var old = new TaskCompletionSource<PlayerProfile?>();
-        var current = new TaskCompletionSource<PlayerProfile?>();
-        CancellationToken oldToken = default;
-        int calls = 0;
-        var profiles = Service<IPlayerProfileService>((m, args) =>
-        {
-            if (++calls == 1) { oldToken = (CancellationToken)args[^1]!; return old.Task; }
-            return current.Task;
-        });
-        using var home = CreateHome(profiles);
-        home.CreateControl();
-        var a = home.LoadPlayerAsync("old");
-        PumpUntil(() => calls == 1);
-        var b = home.LoadPlayerAsync("new");
-        PumpUntil(() => calls == 2);
-        Assert.True(oldToken.IsCancellationRequested);
-        current.SetResult(Player("new"));
-        Pump(b);
-        old.SetResult(Player("old"));
-        Pump(a);
-        Assert.Equal("new", Field<AntdUI.Label>(home, "play_name").Text);
-    });
+            {
+                var old = new TaskCompletionSource<PlayerProfile?>();
+                var current = new TaskCompletionSource<PlayerProfile?>();
+                CancellationToken oldToken = default;
+                int calls = 0;
+                var profiles = Service<IPlayerProfileService>((m, args) =>
+                {
+                    if (++calls == 1) { oldToken = (CancellationToken)args[^1]!; return old.Task; }
+                    return current.Task;
+                });
+                using var home = CreateHome(profiles);
+                home.CreateControl();
+                var a = home.LoadPlayerAsync("old");
+                PumpUntil(() => calls == 1);
+                var b = home.LoadPlayerAsync("new");
+                PumpUntil(() => calls == 2);
+                Assert.True(oldToken.IsCancellationRequested);
+                current.SetResult(Player("new"));
+                Pump(b);
+                old.SetResult(Player("old"));
+                Pump(a);
+                Assert.Equal("new", Field<AntdUI.Label>(home, "play_name").Text);
+            });
 
     [Fact]
     public void HomeCloseCancelsPendingProfileAndDoesNotContinueAssetRequests() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        var pending = new TaskCompletionSource<PlayerProfile?>();
-        CancellationToken token = default;
-        int assets = 0;
-        using var home = CreateHome(Service<IPlayerProfileService>((_, args) => { token = (CancellationToken)args[^1]!; return pending.Task; }),
-            Service<IProfileIconService>((_, _) => { assets++; return Task.FromResult<byte[]?>(null); }));
-        var load = home.LoadPlayerAsync("pending");
-        PumpUntil(() => token.CanBeCanceled);
-        home.Dispose();
-        Assert.True(token.IsCancellationRequested);
-        pending.SetResult(Player("pending"));
-        Pump(load);
-        Assert.Equal(0, assets);
-    });
+            {
+                var pending = new TaskCompletionSource<PlayerProfile?>();
+                CancellationToken token = default;
+                int assets = 0;
+                using var home = CreateHome(Service<IPlayerProfileService>((_, args) => { token = (CancellationToken)args[^1]!; return pending.Task; }),
+                    Service<IProfileIconService>((_, _) => { assets++; return Task.FromResult<byte[]?>(null); }));
+                var load = home.LoadPlayerAsync("pending");
+                PumpUntil(() => token.CanBeCanceled);
+                home.Dispose();
+                Assert.True(token.IsCancellationRequested);
+                pending.SetResult(Player("pending"));
+                Pump(load);
+                Assert.Equal(0, assets);
+            });
 
     [Fact]
     public void FriendsCloseCancelsPendingDirectoryRequest() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        var pending = new TaskCompletionSource<IReadOnlyList<FriendProfile>>();
-        CancellationToken token = default;
-        using var friends = new FriendsForm(Service<IFriendDirectoryService>((_, args) => { token = (CancellationToken)args[0]!; return pending.Task; }),
-            Service<IFriendSpectateService>((_, _) => throw new InvalidOperationException()), Service<IProfileIconService>((_, _) => Task.FromResult<byte[]?>(null)));
-        var refresh = friends.RefreshAsync();
-        friends.Dispose();
-        Assert.True(token.IsCancellationRequested);
-        pending.SetResult([]);
-        Pump(refresh);
-    });
+            {
+                var pending = new TaskCompletionSource<IReadOnlyList<FriendProfile>>();
+                CancellationToken token = default;
+                using var friends = new FriendsForm(Service<IFriendDirectoryService>((_, args) => { token = (CancellationToken)args[0]!; return pending.Task; }),
+                    Service<IFriendSpectateService>((_, _) => throw new InvalidOperationException()), Service<IProfileIconService>((_, _) => Task.FromResult<byte[]?>(null)));
+                var refresh = friends.RefreshAsync();
+                friends.Dispose();
+                Assert.True(token.IsCancellationRequested);
+                pending.SetResult([]);
+                Pump(refresh);
+            });
 
     [Fact]
     public async Task CancelledExportPreservesExistingFileAndSuccessfulExportUsesBom()
@@ -242,62 +242,62 @@ public sealed class SecondPhaseRegressionTests
 
     [Fact]
     public void HomePagingDisposesReplacedCardsAndOnlyAttachesLatestPage() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        var first = new TaskCompletionSource<MatchDetail?>();
-        var second = new TaskCompletionSource<MatchDetail?>();
-        var cards = new List<RecordForm>();
-        var matches = Service<IMatchHistoryService>((_, args) => (long)args[0]! == 2 ? first.Task : second.Task);
-        var assets = Service<IGameAssetService>((_, _) => Task.FromResult<GameAsset?>(null));
-        using var home = CreateHome(matches: matches, recordFactory: () => { var card = new RecordForm(matches, assets); cards.Add(card); return card; });
-        typeof(HomeForm).GetField("matchlists", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(home,
-            new MatchHistoryResponse { Games = new() { Games = [new() { GameId = 2, GameCreation = 2 }, new() { GameId = 1, GameCreation = 1 }] } });
-        Field<AntdUI.InputNumber>(home, "game_count").Text = "1";
-        Task Page(int page) => (Task)typeof(HomeForm).GetMethod("GetGameInfo", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(home, [Player("player"), page])!;
-        var old = Page(1);
-        var current = Page(2);
-        second.SetResult(new MatchDetail());
-        Pump(current);
-        first.SetResult(new MatchDetail());
-        Pump(old);
-        Assert.True(cards[0].IsDisposed);
-        Assert.Same(cards[1], Assert.Single(Field<Control>(home, "stackPanel1").Controls.Cast<Control>()));
-    });
+            {
+                var first = new TaskCompletionSource<MatchDetail?>();
+                var second = new TaskCompletionSource<MatchDetail?>();
+                var cards = new List<RecordForm>();
+                var matches = Service<IMatchHistoryService>((_, args) => (long)args[0]! == 2 ? first.Task : second.Task);
+                var assets = Service<IGameAssetService>((_, _) => Task.FromResult<GameAsset?>(null));
+                using var home = CreateHome(matches: matches, recordFactory: () => { var card = new RecordForm(matches, assets); cards.Add(card); return card; });
+                typeof(HomeForm).GetField("matchlists", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(home,
+                    new MatchHistoryResponse { Games = new() { Games = [new() { GameId = 2, GameCreation = 2 }, new() { GameId = 1, GameCreation = 1 }] } });
+                Field<AntdUI.InputNumber>(home, "game_count").Text = "1";
+                Task Page(int page) => (Task)typeof(HomeForm).GetMethod("GetGameInfo", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(home, [Player("player"), page])!;
+                var old = Page(1);
+                var current = Page(2);
+                second.SetResult(new MatchDetail());
+                Pump(current);
+                first.SetResult(new MatchDetail());
+                Pump(old);
+                Assert.True(cards[0].IsDisposed);
+                Assert.Same(cards[1], Assert.Single(Field<Control>(home, "stackPanel1").Controls.Cast<Control>()));
+            });
 
     [Fact]
     public void SettingsCloseCancelsLauncherAndIgnoresLateCompletion() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        var pending = new TaskCompletionSource<GameClientLaunchResult>();
-        CancellationToken token = default;
-        using var settings = new SettingForm(Service<IGameClientLauncher>((m, args) =>
-            { if (m.Name != "StartAndVerifyAsync") return ""; token = (CancellationToken)args[^1]!; return pending.Task; }),
-            Service<IApplicationSettingsStore>((m, _) => m.Name == "GetStoragePath" ? "test-settings.json" : new AssistantSettings()), Service<ISettingsSecretProtector>((_, _) => ""),
-            Service<IClientFeatureService>((_, _) => null));
-        var start = (Task)typeof(SettingForm).GetMethod("StartLeagueClientFromSettingsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(settings, null)!;
-        settings.Dispose();
-        Assert.True(token.IsCancellationRequested);
-        pending.SetResult(new(false, "late completion"));
-        Pump(start);
-    });
+            {
+                var pending = new TaskCompletionSource<GameClientLaunchResult>();
+                CancellationToken token = default;
+                using var settings = new SettingForm(Service<IGameClientLauncher>((m, args) =>
+                    { if (m.Name != "StartAndVerifyAsync") return ""; token = (CancellationToken)args[^1]!; return pending.Task; }),
+                    Service<IApplicationSettingsStore>((m, _) => m.Name == "GetStoragePath" ? "test-settings.json" : new AssistantSettings()), Service<ISettingsSecretProtector>((_, _) => ""),
+                    Service<IClientFeatureService>((_, _) => null));
+                var start = (Task)typeof(SettingForm).GetMethod("StartLeagueClientFromSettingsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(settings, null)!;
+                settings.Dispose();
+                Assert.True(token.IsCancellationRequested);
+                pending.SetResult(new(false, "late completion"));
+                Pump(start);
+            });
 
     [Fact]
     public void DetailCloseCancelsPendingAssetRequest() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        var pending = new TaskCompletionSource<GameAsset?>();
-        CancellationToken token = default;
-        var assets = Service<IGameAssetService>((m, args) =>
-        {
-            if (m.Name == "GetItemIconAsync") { token = (CancellationToken)args[^1]!; return pending.Task; }
-            return Task.FromResult<string?>(null);
-        });
-        using var form = new MatchDetailForm(new(), "player", assets);
-        using var box = new AntdUI.Avatar();
-        form.Controls.Add(box);
-        var load = (Task)typeof(MatchDetailForm).GetMethod("LoadItemIconAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, [box, 1])!;
-        form.Dispose();
-        Assert.True(token.IsCancellationRequested);
-        pending.SetResult(null);
-        Pump(load);
-    });
+            {
+                var pending = new TaskCompletionSource<GameAsset?>();
+                CancellationToken token = default;
+                var assets = Service<IGameAssetService>((m, args) =>
+                {
+                    if (m.Name == "GetItemIconAsync") { token = (CancellationToken)args[^1]!; return pending.Task; }
+                    return Task.FromResult<string?>(null);
+                });
+                using var form = new MatchDetailForm(new(), "player", assets);
+                using var box = new AntdUI.Avatar();
+                form.Controls.Add(box);
+                var load = (Task)typeof(MatchDetailForm).GetMethod("LoadItemIconAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, [box, 1])!;
+                form.Dispose();
+                Assert.True(token.IsCancellationRequested);
+                pending.SetResult(null);
+                Pump(load);
+            });
 
     internal static HomeForm CreateHome(IPlayerProfileService? profiles = null, IProfileIconService? icons = null,
         IMatchHistoryService? matches = null, Func<RecordForm>? recordFactory = null) => new(
@@ -308,19 +308,28 @@ public sealed class SecondPhaseRegressionTests
         matches ?? Service<IMatchHistoryService>((_, _) => Task.FromResult<MatchHistoryResponse?>(null)),
         Service<IRankedStatsService>((_, _) => Task.FromResult<RankedOverview?>(null)),
         _ => Task.CompletedTask, recordFactory);
+
     internal static PlayerProfile Player(string name) => new(name, name, "test", 0, 30, 10, 100);
+
     internal static T Service<T>(Func<MethodInfo, object?[], object?> handler) where T : class
     {
         T proxy = DispatchProxy.Create<T, ChampSelectCompanionTests.ServiceProxy>();
         ((ChampSelectCompanionTests.ServiceProxy)(object)proxy).Handler = handler;
         return proxy;
     }
+
     internal static T Field<T>(object owner, string name) => (T)owner.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(owner)!;
-    internal static void Pump(Task task) { PumpUntil(() => task.IsCompleted); task.GetAwaiter().GetResult(); }
+
+    internal static void Pump(Task task)
+    { PumpUntil(() => task.IsCompleted); task.GetAwaiter().GetResult(); }
+
     internal static void PumpUntil(Func<bool> condition) => Assert.True(SpinWait.SpinUntil(() => { System.Windows.Forms.Application.DoEvents(); return condition(); }, TimeSpan.FromSeconds(10)), "UI operation timed out");
+
     private sealed class TrackedStream : MemoryStream
     {
         internal bool WasDisposed { get; private set; }
-        protected override void Dispose(bool disposing) { WasDisposed = true; base.Dispose(disposing); }
+
+        protected override void Dispose(bool disposing)
+        { WasDisposed = true; base.Dispose(disposing); }
     }
 }

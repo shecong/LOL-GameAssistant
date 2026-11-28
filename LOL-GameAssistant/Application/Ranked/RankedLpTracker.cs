@@ -94,6 +94,7 @@ internal sealed class RankedLpTracker(ILobbyService lobby, IPlayerProfileService
     }
 
     private static bool ActivePhase(string? phase) => phase?.ToLowerInvariant() is "gamestart" or "inprogress";
+
     private static void Report(string message) => LOL_GameAssistant.Helper.RuntimeDiagnostics.Report("排位胜点", "记录", message);
 
     internal static bool TryCalculate(RankedQueue before, RankedQueue after, MatchHistoryGame game, string puuid, out int delta)
@@ -136,8 +137,11 @@ internal sealed class RankedLpStore
     private readonly string _path;
     private readonly object _sync = new();
     private Dictionary<string, int>? _records;
+
     internal event Action? Changed;
+
     internal RankedLpStore(string path) => _path = path;
+
     internal RankedLpBaseline? LoadPending()
     {
         lock (_sync)
@@ -152,26 +156,32 @@ internal sealed class RankedLpStore
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return null; }
         }
     }
+
     internal void SavePending(RankedLpBaseline pending)
     {
         lock (_sync) WriteAtomic(_path + ".pending", JsonSerializer.Serialize(pending));
     }
+
     internal void ClearPending(long gameId)
     {
         lock (_sync) if (LoadPending()?.GameId == gameId) WriteAtomic(_path + ".pending", "null");
     }
+
     private static void WriteAtomic(string path, string json)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         File.WriteAllText(path + ".tmp", json); File.Move(path + ".tmp", path, true);
     }
+
     private static string Key(string platform, string puuid, long id) => $"{platform.ToUpperInvariant()}|{puuid}|{id}";
+
     private Dictionary<string, int> Records()
     {
         if (_records != null) return _records;
         _records = File.Exists(_path) ? JsonSerializer.Deserialize<Dictionary<string, int>>(File.ReadAllText(_path)) ?? [] : [];
         return _records;
     }
+
     internal int? Get(string platform, string puuid, long id)
     {
         if (string.IsNullOrWhiteSpace(platform) || string.IsNullOrWhiteSpace(puuid) || id <= 0) return null;
@@ -181,6 +191,7 @@ internal sealed class RankedLpStore
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return null; }
         }
     }
+
     internal void Save(string platform, string puuid, long id, int value)
     {
         if (string.IsNullOrWhiteSpace(platform) || string.IsNullOrWhiteSpace(puuid) || id <= 0 || value is < -400 or > 400) return;

@@ -6,6 +6,7 @@ namespace LOL_GameAssistant.Application.Players;
 public interface IPlayerProfileService
 {
     void ResetClientContext() { }
+
     /// <summary>读取当前登录召唤师的资料。</summary>
     Task<PlayerProfile?> GetCurrentAsync(CancellationToken cancellationToken = default);
 

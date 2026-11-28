@@ -1,10 +1,10 @@
+using LOL_GameAssistant.Application.Skins;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using LOL_GameAssistant.Application.Skins;
 
 namespace LOL_GameAssistant.Infrastructure.Skins;
 
@@ -15,11 +15,13 @@ public sealed class GiteeResourceSkinRepository : IResourceSkinRepository, IDisp
     private readonly HttpClient _http;
     private readonly string _cache;
     private readonly SemaphoreSlim _downloads = new(1, 1);
+
     public GiteeResourceSkinRepository(string cache, HttpMessageHandler? handler = null)
     {
         _cache = System.IO.Path.GetFullPath(cache);
         _http = new HttpClient(handler ?? new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromMinutes(10) };
     }
+
     public async Task<IReadOnlyList<ResourceRepositoryEntry>> ListAsync(ResourceRepositoryOptions options, string path, CancellationToken token = default)
     {
         Validate(options); ValidatePath(path, true);
@@ -43,6 +45,7 @@ public sealed class GiteeResourceSkinRepository : IResourceSkinRepository, IDisp
         }
         return entries.OrderByDescending(e => e.IsDirectory).ThenBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
     }
+
     public async Task<string> DownloadAsync(ResourceRepositoryOptions options, ResourceRepositoryEntry entry,
         IProgress<ResourceDownloadProgress>? progress = null, CancellationToken token = default)
     {
@@ -88,6 +91,7 @@ public sealed class GiteeResourceSkinRepository : IResourceSkinRepository, IDisp
             finally { _downloads.Release(); }
         }
     }
+
     private async Task<HttpResponseMessage> SendAsync(Uri uri, ResourceRepositoryOptions options, bool redirects, CancellationToken token)
     {
         for (int count = 0; count < 5; count++)
@@ -110,7 +114,8 @@ public sealed class GiteeResourceSkinRepository : IResourceSkinRepository, IDisp
             }
             if (response.IsSuccessStatusCode) return response;
             int status = (int)response.StatusCode; response.Dispose();
-            throw new IOException(status switch {
+            throw new IOException(status switch
+            {
                 401 => "Gitee 授权失败，请填写你获授权的访问令牌",
                 403 => "Gitee 拒绝访问或触发限流；原软件的大资源下载需要获授权的令牌",
                 404 => "仓库或资源不存在，或当前身份没有访问权限；请检查仓库地址及你获授权的令牌",
@@ -120,23 +125,29 @@ public sealed class GiteeResourceSkinRepository : IResourceSkinRepository, IDisp
         }
         throw new IOException("资源下载重定向次数过多");
     }
+
     private static Uri Url(ResourceRepositoryOptions options, string operation, string path)
     {
         string uri = $"https://gitee.com/api/v5/repos/{Uri.EscapeDataString(options.Owner)}/{Uri.EscapeDataString(options.Repository)}/{operation}/" + string.Join('/', path.Split('/').Select(Uri.EscapeDataString));
         if (options.Branch.Length > 0) uri += "?ref=" + Uri.EscapeDataString(options.Branch);
         return new Uri(uri);
     }
+
     private static void Validate(ResourceRepositoryOptions options)
     {
         if (!Regex.IsMatch(options.Owner, "\\A[A-Za-z0-9_][A-Za-z0-9_-]*\\z") || !Regex.IsMatch(options.Repository, "\\A[A-Za-z0-9_][A-Za-z0-9_.-]*\\z")) throw new ArgumentException("仓库格式应为 owner/repository");
         if (options.AccessToken.Any(char.IsWhiteSpace) || options.AccessToken.Any(char.IsControl) || options.AccessToken.Length > 512) throw new ArgumentException("访问令牌格式不正确");
     }
+
     private static void ValidatePath(string path, bool rootAllowed)
     {
         if ((path.Length == 0 && !rootAllowed) || path.Contains('\\') || path.StartsWith('/') || path.Contains('\0') || path.Split('/').Any(p => p is "." or "..") || path.Contains("//")) throw new InvalidDataException("资源路径不正确");
     }
+
     private static string Text(JsonElement item, string key) => item.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString()! : "";
+
     private static bool IsWad(string name) => name.EndsWith(".wad.client", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".riftmod.client", StringComparison.OrdinalIgnoreCase);
+
     private static async Task CopyLimitedAsync(Stream input, Stream output, long maximum, Action<long>? progress, CancellationToken token)
     {
         var buffer = new byte[81920]; long total = 0; int count;
@@ -146,5 +157,6 @@ public sealed class GiteeResourceSkinRepository : IResourceSkinRepository, IDisp
             await output.WriteAsync(buffer.AsMemory(0, count), token).ConfigureAwait(false); progress?.Invoke(total);
         }
     }
+
     public void Dispose() => _http.Dispose();
 }

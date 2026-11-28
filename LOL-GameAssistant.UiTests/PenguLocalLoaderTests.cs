@@ -7,6 +7,7 @@ public sealed class PenguLocalLoaderTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "sc-local-pengu", Guid.NewGuid().ToString("N"));
     private string Settings => Path.Combine(_root, "settings.json");
+
     private string CreateClone(string name = "clone")
     {
         string clone = Path.Combine(_root, name);
@@ -88,5 +89,6 @@ public sealed class PenguLocalLoaderTests : IDisposable
         Assert.Contains("按需", PenguLoaderActivation.Read(bin).Message);
     }
 
-    public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
+    public void Dispose()
+    { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
 }

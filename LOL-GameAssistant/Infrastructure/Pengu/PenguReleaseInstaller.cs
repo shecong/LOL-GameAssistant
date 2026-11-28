@@ -1,6 +1,6 @@
+using LOL_GameAssistant.Helper;
 using System.IO.Compression;
 using System.Security.Cryptography;
-using LOL_GameAssistant.Helper;
 
 namespace LOL_GameAssistant.Infrastructure.Pengu;
 
@@ -19,7 +19,9 @@ public sealed class PenguReleaseInstaller
     private readonly string _expectedHash;
     private readonly string _expectedCoreHash;
 
-    public PenguReleaseInstaller() : this(DefaultRoot, Http, ArchiveSha256) { }
+    public PenguReleaseInstaller() : this(DefaultRoot, Http, ArchiveSha256)
+    {
+    }
 
     internal PenguReleaseInstaller(string root, HttpClient http, string expectedHash,
         string expectedCoreHash = "c59d37ac8a3fbad2fa75b5541bd8f1d1f7036a67f0c0cdb716d2bd4e17efd66a")

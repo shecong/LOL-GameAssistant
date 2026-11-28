@@ -26,8 +26,11 @@ public sealed partial class LcuClientFeatureService
             "LOLSignInReward", token).ConfigureAwait(false);
         if (gifts["date"]?.ToString() != month) throw new InvalidOperationException("魄罗礼包月份未确认");
         // 与官方礼包页面打开时一致：同步当日签到后查询可领阶段，不消耗任何货币。
-        var signIn = await PoroAmsAsync(session, config, "901066", new() { ["iArea"] = session.Area.ToString(CultureInfo.InvariantCulture),
-            ["action"] = "SignIn" }, token).ConfigureAwait(false);
+        var signIn = await PoroAmsAsync(session, config, "901066", new()
+        {
+            ["iArea"] = session.Area.ToString(CultureInfo.InvariantCulture),
+            ["action"] = "SignIn"
+        }, token).ConfigureAwait(false);
         string? dates = signIn.SelectToken("SignIn.msg")?.Value<string>();
         if (dates == null) throw new InvalidOperationException("未取得魄罗签到日期");
         string[] days = dates.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -100,8 +103,11 @@ public sealed partial class LcuClientFeatureService
             var fields = new Dictionary<string, string>
             {
                 ["sArea"] = scan.Session.Area.ToString(CultureInfo.InvariantCulture),
-                ["nonce"] = signature.Nonce, ["time"] = signature.Time.ToString(CultureInfo.InvariantCulture), ["token"] = signature.Token,
-                ["ams_appname"] = "LOL", ["ams_targetappid"] = "wx35a4657522d31151"
+                ["nonce"] = signature.Nonce,
+                ["time"] = signature.Time.ToString(CultureInfo.InvariantCulture),
+                ["token"] = signature.Token,
+                ["ams_appname"] = "LOL",
+                ["ams_targetappid"] = "wx35a4657522d31151"
             };
             if (gift.Stage != "0") fields["iStage"] = gift.Stage;
             await PoroAmsAsync(scan.Session, config, flow, fields, token).ConfigureAwait(false);
@@ -122,8 +128,11 @@ public sealed partial class LcuClientFeatureService
 
     private async Task<JObject> ReadPoroClaimStatusAsync(MallSession session, PoroActivity config, CancellationToken token)
     {
-        var result = await PoroAmsAsync(session, config, "901066", new() { ["iArea"] = session.Area.ToString(CultureInfo.InvariantCulture),
-            ["action"] = "GetClaimStatus" }, token).ConfigureAwait(false);
+        var result = await PoroAmsAsync(session, config, "901066", new()
+        {
+            ["iArea"] = session.Area.ToString(CultureInfo.InvariantCulture),
+            ["action"] = "GetClaimStatus"
+        }, token).ConfigureAwait(false);
         return result.SelectToken("GetClaimStatus.msg") as JObject ?? throw new InvalidOperationException("魄罗领取状态暂不可用");
     }
 

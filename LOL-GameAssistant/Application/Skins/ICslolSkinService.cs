@@ -13,6 +13,7 @@ public interface ICslolSkinService
 
     /// <summary>已加载的皮肤目录（来自 manifest，不读加密包）。</summary>
     IReadOnlyList<CslolSkinEntry> Catalog { get; }
+
     string CatalogPatch => "";
 
     /// <summary>进度文案（"正在导入皮肤资源..."）。</summary>

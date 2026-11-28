@@ -79,8 +79,10 @@ internal static class MatchListScrolling
 internal class MatchScrollPanel : Panel
 {
     private int _wheelRemainder;
+
     /// <summary>初始化 MatchScrollPanel 的实例状态。</summary>
     public MatchScrollPanel() => DoubleBuffered = true;
+
     /// <summary>将滚轮输入交给战绩区域的滚动规则处理。</summary>
     protected override void OnMouseWheel(MouseEventArgs e)
     {
@@ -96,8 +98,10 @@ internal class MatchScrollPanel : Panel
 internal class MatchFlowPanel : FlowLayoutPanel
 {
     private int _wheelRemainder;
+
     /// <summary>初始化 MatchFlowPanel 的实例状态。</summary>
     public MatchFlowPanel() => DoubleBuffered = true;
+
     /// <summary>将滚轮输入交给战绩区域的滚动规则处理。</summary>
     protected override void OnMouseWheel(MouseEventArgs e) =>
         MatchListScrolling.ScrollWheel(this, e, ref _wheelRemainder);

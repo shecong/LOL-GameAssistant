@@ -1,6 +1,6 @@
-using Panel = AntdUI.Panel;
 using LOL_GameAssistant.Domain.Coaching;
 using LOL_GameAssistant.Helper;
+using Panel = AntdUI.Panel;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -118,8 +118,16 @@ public sealed partial class CoachForm
 
     private Control CreateAdviceCard(CoachRecommendation card, int index, RecommendationState state)
     {
-        var panel = new TableLayoutPanel { Name = index == 0 ? "coachPrimaryCard" : "coachSecondaryCard", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 1, Padding = new Padding(16), Margin = new Padding(0, 0, 0, 12), BorderStyle = BorderStyle.FixedSingle };
+        var panel = new TableLayoutPanel
+        {
+            Name = index == 0 ? "coachPrimaryCard" : "coachSecondaryCard",
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            Padding = new Padding(16),
+            Margin = new Padding(0, 0, 0, 12),
+            BorderStyle = BorderStyle.FixedSingle
+        };
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         var eyebrow = AdviceLabel((index == 0 ? "当前重点" : "接下来关注") +
             (card.Source == RecommendationSource.LocalObservation ? " · 本机状态提醒" : " · AI 战术计划"), true);
@@ -155,12 +163,18 @@ public sealed partial class CoachForm
         panel.Controls.Add(actions);
         return panel;
     }
+
     private static AntdUI.Label AdviceLabel(string text, bool bold = false) => new()
     {
-        Text = text, AutoSizeMode = AntdUI.TAutoSize.Height, TextMultiLine = true,
-        TextAlign = ContentAlignment.TopLeft, Dock = DockStyle.Top, Margin = new Padding(0, 0, 0, 10),
+        Text = text,
+        AutoSizeMode = AntdUI.TAutoSize.Height,
+        TextMultiLine = true,
+        TextAlign = ContentAlignment.TopLeft,
+        Dock = DockStyle.Top,
+        Margin = new Padding(0, 0, 0, 10),
         Font = new Font(UiMetrics.FontFamily, bold ? 11 : 10, bold ? FontStyle.Bold : FontStyle.Regular)
     };
+
     private void SizeAdviceCards()
     {
         int width = Math.Max(180, _cardsPanel.ClientSize.Width - _cardsPanel.Padding.Horizontal - SystemInformation.VerticalScrollBarWidth - 2);
@@ -175,6 +189,7 @@ public sealed partial class CoachForm
             }
         }
     }
+
     private void ApplyAdviceTheme(ThemePalette palette)
     {
         AntdContentTheme.Apply(this, palette);
@@ -189,13 +204,19 @@ public sealed partial class CoachForm
             if (card.Controls.Count > 0) card.Controls[0].ForeColor = palette.Accent;
         }
     }
+
     private void ShowAdviceHistory()
     {
         var history = _recommendationCoordinator.Current.History;
         using var dialog = new AntdContentWindow { Text = "本局建议记录（仅保留本局最近60条）", Width = 760, Height = 560, StartPosition = FormStartPosition.CenterParent, Font = Font };
-        var text = new AntdUI.Input { Dock = DockStyle.Fill, ReadOnly = true, Multiline = true,
+        var text = new AntdUI.Input
+        {
+            Dock = DockStyle.Fill,
+            ReadOnly = true,
+            Multiline = true,
             Text = history.Count == 0 ? "本局暂无建议记录。" : string.Join("\n\n", history.Reverse().Select(h =>
-                $"{h.At.ToLocalTime():HH:mm:ss} · 游戏 {h.GameTime} · {h.Recommendation.Title}\n{h.Recommendation.Body}\n适用：{h.Recommendation.Conditions}\n预期：{h.Recommendation.ExpectedOutcome}\n备选：{h.Recommendation.Fallback}\n判断：{h.Recommendation.Why}\n依据：{h.Recommendation.Evidence}\n反馈：{(h.Feedback.Length == 0 ? "未评价" : h.Feedback)}")) };
+                $"{h.At.ToLocalTime():HH:mm:ss} · 游戏 {h.GameTime} · {h.Recommendation.Title}\n{h.Recommendation.Body}\n适用：{h.Recommendation.Conditions}\n预期：{h.Recommendation.ExpectedOutcome}\n备选：{h.Recommendation.Fallback}\n判断：{h.Recommendation.Why}\n依据：{h.Recommendation.Evidence}\n反馈：{(h.Feedback.Length == 0 ? "未评价" : h.Feedback)}"))
+        };
         dialog.Controls.Add(text); AntdWindowChrome.AddHeader(dialog); UiTheme.Apply(dialog); dialog.ShowDialog(FindForm());
     }
 }

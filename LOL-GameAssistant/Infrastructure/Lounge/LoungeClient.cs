@@ -39,15 +39,22 @@ public sealed partial class LoungeClient(LoungeLcuReader local) : IDisposable
     private int _protocolVersion = 1;
     private LoungeOnlineNotice? _onlineNotice;
     private DateTimeOffset _onlineNoticeUntil;
+
     public LoungeOnlineNotice? OnlineNotice
     {
         get { lock (_gate) return DateTimeOffset.UtcNow < _onlineNoticeUntil ? _onlineNotice : null; }
     }
-    public LoungeMessage[] OnlineMessages { get { lock (_gate) return _onlineMessages.OrderBy(m => m.SentAt).ToArray(); } }
+
+    public LoungeMessage[] OnlineMessages
+    { get { lock (_gate) return _onlineMessages.OrderBy(m => m.SentAt).ToArray(); } }
+
     public bool SupportsRichMessages => _protocolVersion >= 2;
     public bool SupportsRecruitment => _protocolVersion >= 3;
     public bool SupportsHistory => _protocolVersion >= 4;
-    public bool IsDeleted(long id) { lock (_gate) return _deleted.Contains(id); }
+
+    public bool IsDeleted(long id)
+    { lock (_gate) return _deleted.Contains(id); }
+
     public async Task<LoungeHistoryPage> LoadOlderAsync(long before, CancellationToken token = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(before);
@@ -67,22 +74,33 @@ public sealed partial class LoungeClient(LoungeLcuReader local) : IDisposable
             return new(cached.TakeLast(LoungeRules.HistoryPageSize).ToArray(), cached.Length > LoungeRules.HistoryPageSize || !SupportsHistory);
         }
     }
-    public LoungeRecruitmentState[] Recruitments { get { lock (_gate) return _recruitments.Values.OrderByDescending(r => r.MessageId).ToArray(); } }
+
+    public LoungeRecruitmentState[] Recruitments
+    { get { lock (_gate) return _recruitments.Values.OrderByDescending(r => r.MessageId).ToArray(); } }
 
     public event Action? Changed;
+
     public event Action<string, string>? Notification;
-    public int UnreadCount { get { lock (_gate) return _inbox.Count; } }
-    public int MentionCount { get { lock (_gate) return _inbox.Mentions; } }
+
+    public int UnreadCount
+    { get { lock (_gate) return _inbox.Count; } }
+
+    public int MentionCount
+    { get { lock (_gate) return _inbox.Mentions; } }
+
     public bool NotificationsMuted => _settings.DoNotDisturb || (_settings.QuietInGame && _inGame);
     public string CurrentRegion => _presence?.Region ?? "";
     public string CurrentPlayerId => _presence is { } p ? LoungeRules.PlayerId(p) : "";
+
     public bool IsFollowed(string id) => (_settings.FollowedMembers ?? []).Contains(id);
+
     public void SetReading(bool reading)
     {
         bool changed;
         lock (_gate) { changed = reading && _inbox.Count > 0; _inbox.Reading = reading; if (reading) _inbox.Clear(); }
         if (changed) Notify();
     }
+
     public void ToggleFollow(string id)
     {
         var followed = (_settings.FollowedMembers ?? []).ToHashSet();
@@ -90,14 +108,25 @@ public sealed partial class LoungeClient(LoungeLcuReader local) : IDisposable
         var updated = _settings with { FollowedMembers = followed.Take(200).ToArray() };
         updated.Save(); _settings = updated; Notify();
     }
+
     public void SetPreferences(bool dnd, bool quiet, bool pentakills, bool legendary, bool promotions)
     {
-        var updated = _settings with { DoNotDisturb = dnd, QuietInGame = quiet,
-            AnnouncePentakills = pentakills, AnnounceLegendary = legendary, AnnouncePromotions = promotions };
+        var updated = _settings with
+        {
+            DoNotDisturb = dnd,
+            QuietInGame = quiet,
+            AnnouncePentakills = pentakills,
+            AnnounceLegendary = legendary,
+            AnnouncePromotions = promotions
+        };
         updated.Save(); _settings = updated; Notify();
     }
+
     public LoungeSettings Settings => _settings;
-    public string Status { get { lock (_gate) return _status; } }
+
+    public string Status
+    { get { lock (_gate) return _status; } }
+
     public bool CanSend
     {
         get
@@ -108,9 +137,16 @@ public sealed partial class LoungeClient(LoungeLcuReader local) : IDisposable
                 !string.IsNullOrEmpty(current.Puuid) && published.Puuid == current.Puuid && published.Platform == current.Platform;
         }
     }
-    public LoungeMessage[] Messages { get { lock (_gate) return _messages.Values.ToArray(); } }
-    public LoungeMember[] Members { get { lock (_gate) return _members.ToArray(); } }
-    public int? OnlineMemberCount { get { lock (_gate) return _memberBaseline ? _members.Length : null; } }
+
+    public LoungeMessage[] Messages
+    { get { lock (_gate) return _messages.Values.ToArray(); } }
+
+    public LoungeMember[] Members
+    { get { lock (_gate) return _members.ToArray(); } }
+
+    public int? OnlineMemberCount
+    { get { lock (_gate) return _memberBaseline ? _members.Length : null; } }
+
     private int _refreshingMembers;
 
     /// <summary>只校准在线成员，不订阅聊天或拉取历史；允许切换页面后继续刷新。</summary>
@@ -530,15 +566,21 @@ public sealed partial class LoungeClient(LoungeLcuReader local) : IDisposable
     private async Task ObserveGameAsync(LoungeLocalState state, CancellationToken token)
     {
         if (!state.Presence.ShareActivity || string.IsNullOrWhiteSpace(state.Presence.Puuid))
-        { _activeGame = null; _finishedAt = null; _promotionGame = null;
-            lock (_gate) { _pendingVictories.Clear(); _pendingHighlights.Clear(); } return; }
+        {
+            _activeGame = null; _finishedAt = null; _promotionGame = null;
+            lock (_gate) { _pendingVictories.Clear(); _pendingHighlights.Clear(); }
+            return;
+        }
         if (_activeGame != null && _activeGame.Presence.Puuid != state.Presence.Puuid)
         { _activeGame = null; _finishedAt = null; }
         if (state.Phase is "InProgress" or "Reconnect" && state.GameId > 0 && !state.Custom)
         {
-            _activeGame = state with { PartyPuuids = _activeGame?.GameId == state.GameId &&
+            _activeGame = state with
+            {
+                PartyPuuids = _activeGame?.GameId == state.GameId &&
                 (_activeGame.PartyPuuids?.Length ?? 0) > 0 ? _activeGame.PartyPuuids : state.PartyPuuids,
-                RankScores = _activeGame?.GameId == state.GameId ? _activeGame.RankScores : state.RankScores };
+                RankScores = _activeGame?.GameId == state.GameId ? _activeGame.RankScores : state.RankScores
+            };
             _finishedAt = null;
             return;
         }
@@ -634,8 +676,11 @@ public sealed partial class LoungeClient(LoungeLcuReader local) : IDisposable
         }
     }
 
-    private void SetStatus(string value) { lock (_gate) _status = value; Notify(); }
-    private void Notify() { try { Changed?.Invoke(); } catch (ObjectDisposedException) { } }
+    private void SetStatus(string value)
+    { lock (_gate) _status = value; Notify(); }
+
+    private void Notify()
+    { try { Changed?.Invoke(); } catch (ObjectDisposedException) { } }
 
     public void Dispose()
     {

@@ -9,18 +9,21 @@ internal static class CacheFiles
         Walk(root, token, file => { bytes += new FileInfo(file).Length; count++; }, () => errors++);
         return (bytes, count, errors);
     }
+
     internal static (int Deleted, int Errors) Clear(string root, CancellationToken token)
     {
         int count = 0; int errors = 0;
         Walk(root, token, file => { File.Delete(file); count++; }, () => errors++);
         return (count, errors);
     }
+
     internal static void ValidateRoot(string root)
     {
         for (DirectoryInfo? directory = new(Path.GetFullPath(root)); directory != null; directory = directory.Parent)
             if (directory.Exists && (directory.Attributes & FileAttributes.ReparsePoint) != 0)
                 throw new IOException("缓存目录包含目录联接或符号链接，已跳过清理。");
     }
+
     private static void Walk(string root, CancellationToken token, Action<string> fileAction, Action error)
     {
         ValidateRoot(root);

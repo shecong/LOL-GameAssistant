@@ -87,6 +87,7 @@ public sealed class BuildConfigurationRegressionTests
         public JObject Page = JObject.Parse("""{"id":1,"name":"manual","primaryStyleId":8000,"subStyleId":8200,"selectedPerkIds":[1,2,3,4,5,6]}""");
         public JObject Items = JObject.Parse("""{"itemSets":[{"uid":"manual","title":"自己的出装"}]}""");
         public List<string> ItemWrites = [];
+
         public Task<string?> GetStringAsync(string endpoint, CancellationToken cancellationToken = default) =>
             Task.FromResult(endpoint switch
             {
@@ -97,20 +98,28 @@ public sealed class BuildConfigurationRegressionTests
                 "/lol-item-sets/v1/item-sets/42/sets" => ItemsReadable ? Items.ToString() : null,
                 _ => "{}"
             });
+
         public Task<byte[]?> GetBytesAsync(string endpoint, CancellationToken cancellationToken = default) => Task.FromResult<byte[]?>(null);
+
         public Task<bool> PutAsync(string endpoint, string jsonBody, CancellationToken cancellationToken = default)
         {
             if (endpoint == "/lol-perks/v1/pages/1") Page = JObject.Parse(jsonBody);
             if (endpoint.Contains("item-sets")) ItemWrites.Add(jsonBody);
             return Task.FromResult(true);
         }
+
         public Task<bool> PostAsync(string endpoint, string jsonBody, CancellationToken cancellationToken = default) => Task.FromResult(true);
+
         public Task<bool> PatchAsync(string endpoint, string jsonBody, CancellationToken cancellationToken = default) => Task.FromResult(true);
+
         public Task<bool> DeleteAsync(string endpoint, CancellationToken cancellationToken = default) => Task.FromResult(true);
     }
+
     private sealed class TestFolder : IDisposable
     {
         public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "lol-build-regression-" + Guid.NewGuid().ToString("N"));
-        public void Dispose() { if (Directory.Exists(Path)) Directory.Delete(Path, true); }
+
+        public void Dispose()
+        { if (Directory.Exists(Path)) Directory.Delete(Path, true); }
     }
 }

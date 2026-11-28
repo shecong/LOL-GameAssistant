@@ -1,7 +1,7 @@
+using LOL_GameAssistant.Application.Skins;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
-using LOL_GameAssistant.Application.Skins;
 
 namespace LOL_GameAssistant.Infrastructure.Skins;
 
@@ -38,9 +38,13 @@ public sealed class CslolSkinService : ICslolSkinService, IDisposable
     public bool IsAvailable => File.Exists(Path.Combine(_toolsDir, "mod-tools.exe"))
         && File.Exists(Path.Combine(_toolsDir, "cslol-dll.dll")) && File.Exists(Path.Combine(_toolsDir, "hashes.game.txt"))
         && File.Exists(_manifestPath) && (_library is not null ? Directory.Exists(_library) : File.Exists(_packagePath));
-    public bool IsRunning { get { lock (_sync) return _overlay?.IsRunning == true; } }
+
+    public bool IsRunning
+    { get { lock (_sync) return _overlay?.IsRunning == true; } }
+
     public IReadOnlyList<CslolSkinEntry> Catalog => _catalog;
     public string CatalogPatch { get; private set; } = "";
+
     public event Action<string>? StatusChanged;
 
     public async Task<IReadOnlyList<CslolSkinEntry>> LoadCatalogAsync(CancellationToken cancellationToken = default)
@@ -48,8 +52,11 @@ public sealed class CslolSkinService : ICslolSkinService, IDisposable
         using var doc = JsonDocument.Parse(await File.ReadAllTextAsync(_manifestPath, cancellationToken).ConfigureAwait(false));
         CatalogPatch = doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("patch", out var patch) ? patch.GetString() ?? "" : "";
         var files = doc.RootElement.ValueKind == JsonValueKind.Array ? doc.RootElement : doc.RootElement.GetProperty("files");
-        var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true,
-            NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString };
+        var options = new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true,
+            NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString
+        };
         var entries = files.Deserialize<CslolSkinEntry[]>(options) ?? [];
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in entries)
@@ -212,9 +219,15 @@ public sealed class CslolSkinService : ICslolSkinService, IDisposable
         await using var input = File.OpenRead(path);
         return Convert.ToHexString(await SHA256.HashDataAsync(input, token).ConfigureAwait(false)).Equals(entry.Sha256, StringComparison.OrdinalIgnoreCase);
     }
-    private void StopOverlay() { lock (_sync) { _overlay?.Dispose(); _overlay = null; } }
-    private void Status(string text) { try { StatusChanged?.Invoke(text); } catch { /* UI disposal must not break process cleanup. */ } }
+
+    private void StopOverlay()
+    { lock (_sync) { _overlay?.Dispose(); _overlay = null; } }
+
+    private void Status(string text)
+    { try { StatusChanged?.Invoke(text); } catch { /* UI disposal must not break process cleanup. */ } }
+
     private static CslolApplyResult Fail(string stage, string message) => new() { Stage = stage, Message = message };
+
     private sealed class PreparationException(string stage, string message) : IOException(message)
     { public string Stage { get; } = stage; }
 
@@ -228,8 +241,11 @@ public sealed class CslolSkinService : ICslolSkinService, IDisposable
         return result.Message.Contains("from_game_folder", StringComparison.OrdinalIgnoreCase)
             && new[] { "map", "open", "read", "access", "I/O" }.Any(word => result.Message.Contains(word, StringComparison.OrdinalIgnoreCase));
     }
+
     private static string Safe(string value) => string.Concat(value.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)).Trim();
+
     private static bool IsChild(string root, string path) => Path.GetFullPath(path).StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
     public static string? ResolveGameDirectory(string path)
     {
         if (string.IsNullOrWhiteSpace(path)) return null;
@@ -239,24 +255,32 @@ public sealed class CslolSkinService : ICslolSkinService, IDisposable
                 if (File.Exists(Path.Combine(candidate, "League of Legends.exe")) && Directory.Exists(Path.Combine(candidate, "DATA"))) return Path.GetFullPath(candidate);
         return null;
     }
+
     public static bool IsGameRunning()
     {
         var processes = Process.GetProcessesByName("League of Legends");
         try { return processes.Length != 0; } finally { foreach (var p in processes) p.Dispose(); }
     }
+
     public static bool HasGameWindow()
     {
         var processes = Process.GetProcessesByName("League of Legends");
         try { return processes.Any(p => { try { return p.MainWindowHandle != IntPtr.Zero; } catch (InvalidOperationException) { return false; } }); }
         finally { foreach (var process in processes) process.Dispose(); }
     }
-    public void Dispose() { lock (_sync) { _disposed = true; _revision++; _operation?.Cancel(); } StopOverlay(); }
+
+    public void Dispose()
+    { lock (_sync) { _disposed = true; _revision++; _operation?.Cancel(); } StopOverlay(); }
 }
 
 public sealed record CslolToolResult(bool Ok, string Message);
-public interface ICslolOverlaySession : IDisposable { bool IsRunning { get; } int Pid { get; } }
+
+public interface ICslolOverlaySession : IDisposable
+{ bool IsRunning { get; } int Pid { get; } }
+
 public interface ICslolToolRunner
 {
     Task<CslolToolResult> RunAsync(IReadOnlyList<string> arguments, Action<string> status, CancellationToken token);
+
     Task<ICslolOverlaySession> StartOverlayAsync(IReadOnlyList<string> arguments, Action<string> status, CancellationToken token);
 }

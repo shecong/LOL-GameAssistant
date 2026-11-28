@@ -1,11 +1,11 @@
+using LOL_GameAssistant.Application.GameData;
+using LOL_GameAssistant.Helper;
 using System.Diagnostics;
 using System.Drawing.Imaging;
 using System.IO.MemoryMappedFiles;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
-using LOL_GameAssistant.Application.GameData;
-using LOL_GameAssistant.Helper;
 
 namespace LOL_GameAssistant.Infrastructure.GameData;
 
@@ -33,8 +33,13 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
     private readonly HashSet<GameOverlayPanelKind> _dirtyPanels = [];
     private int _battleVersion;
     private int _jungleVersion;
-    public NativeGameOverlayBridge() : this(true) { }
+
+    public NativeGameOverlayBridge() : this(true)
+    {
+    }
+
     internal Func<ProcessStartInfo, Process?> StartProcess { private get; init; } = Process.Start;
+
     internal NativeGameOverlayBridge(bool connectToGame) => _heartbeat = new(_ => Heartbeat(), null,
         connectToGame ? 250 : Timeout.Infinite, connectToGame ? 250 : Timeout.Infinite);
 
@@ -73,8 +78,8 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
         lock (_gate)
         {
             if (_disposed) return;
-            if (pixels==null && _panels.TryGetValue(panel.Kind,out var existing) &&
-                existing.Panel with { Items=null, ItemStyles=null } == panel with { Items=null, ItemStyles=null } &&
+            if (pixels == null && _panels.TryGetValue(panel.Kind, out var existing) &&
+                existing.Panel with { Items = null, ItemStyles = null } == panel with { Items = null, ItemStyles = null } &&
                 (existing.Panel.Items ?? []).SequenceEqual(panel.Items ?? []) &&
                 (existing.Panel.ItemStyles ?? []).SequenceEqual(panel.ItemStyles ?? [])) return;
             _panels[panel.Kind] = new(panel, pixels, width, height); _panelsDirty = true; _dirtyPanels.Add(panel.Kind);
@@ -104,7 +109,7 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
 
     public void HidePanel(GameOverlayPanelKind kind)
     {
-        lock (_gate) { if (_disposed) return; if (_panels.Remove(kind)) { _panelsDirty=true; _dirtyPanels.Remove(kind); } Flush(); }
+        lock (_gate) { if (_disposed) return; if (_panels.Remove(kind)) { _panelsDirty = true; _dirtyPanels.Remove(kind); } Flush(); }
     }
 
     public GameOverlayPanelCommand? ReadPanelCommand(GameOverlayPanelKind kind)
@@ -159,12 +164,12 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
         if (_session is not { Failed: false } session || !TryAcquire(session.Mutex)) return;
         try
         {
-            bool changed=_frameDirty || _panelsDirty;
-            if(_frameDirty) { WriteFrame(session.View, _lastFrame ?? new("", "", "", "", 0, false, false), _enabled || _panels.Count > 0); _frameDirty=false; }
-            else { session.View.Write(8, _enabled || _panels.Count>0 ? 1 : 0); session.View.Write(24, GameOverlayClock.Now); }
+            bool changed = _frameDirty || _panelsDirty;
+            if (_frameDirty) { WriteFrame(session.View, _lastFrame ?? new("", "", "", "", 0, false, false), _enabled || _panels.Count > 0); _frameDirty = false; }
+            else { session.View.Write(8, _enabled || _panels.Count > 0 ? 1 : 0); session.View.Write(24, GameOverlayClock.Now); }
             session.View.Write(80, _enabled ? 1 : 0);
             if (_panelsDirty) { WritePanels(session.View); _panelsDirty = false; _dirtyPanels.Clear(); }
-            if(changed) session.View.Write(96,unchecked(session.View.ReadInt32(96)+1));
+            if (changed) session.View.Write(96, unchecked(session.View.ReadInt32(96) + 1));
         }
         finally { session.Mutex.ReleaseMutex(); }
     }
@@ -176,7 +181,7 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
         foreach (var (kind, payload) in _panels)
         {
             flags |= (int)kind;
-            if(!_dirtyPanels.Contains(kind)) continue;
+            if (!_dirtyPanels.Contains(kind)) continue;
             var p = payload.Panel;
             switch (kind)
             {
@@ -184,15 +189,18 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
                     view.Write(AuxOffset + 4, _battleVersion); view.Write(AuxOffset + 8, payload.Width); view.Write(AuxOffset + 12, payload.Height);
                     if (payload.Pixels is { } pixels) view.WriteArray(BattlePixelOffset, pixels, 0, pixels.Length);
                     break;
+
                 case GameOverlayPanelKind.JungleRoute:
                     view.Write(AuxOffset + 104, _jungleVersion); view.Write(AuxOffset + 108, payload.Width); view.Write(AuxOffset + 112, payload.Height);
                     if (payload.Pixels is { } junglePixels) view.WriteArray(JunglePixelOffset, junglePixels, 0, junglePixels.Length);
                     break;
+
                 case GameOverlayPanelKind.Coaching:
                     view.Write(AuxOffset + 16, GameOverlayClock.Deadline(p.Deadline, managedNow, nativeNow)); view.Write(AuxOffset + 32, p.Position);
                     view.Write(AuxOffset + 36, p.OffsetX); view.Write(AuxOffset + 40, p.OffsetY);
                     WriteText(view, AuxOffset + 128, 256, p.Title); WriteText(view, AuxOffset + 384, 2048, p.Body); WriteText(view, AuxOffset + 2432, 1024, p.Detail);
                     break;
+
                 case GameOverlayPanelKind.SkinNotice:
                     view.Write(AuxOffset + 24, GameOverlayClock.Deadline(p.Deadline, managedNow, nativeNow)); WriteText(view, AuxOffset + 3456, 1024, p.Body); break;
                 case GameOverlayPanelKind.SkinPicker:
@@ -240,9 +248,9 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
         lock (_gate)
         {
             if (_disposed) return 0;
-            if(!_enabled) _frameDirty=true;
+            if (!_enabled) _frameDirty = true;
             _enabled = true;
-            if(_lastFrame != frame) _frameDirty=true;
+            if (_lastFrame != frame) _frameDirty = true;
             _lastFrame = frame;
             if (_session is not { } session) return 0;
             if (session.Failed) return 0;
@@ -297,8 +305,11 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
             }
             var start = new ProcessStartInfo(host)
             {
-                UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = directory,
-                RedirectStandardOutput = true, RedirectStandardError = true
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WorkingDirectory = directory,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
             };
             start.ArgumentList.Add(pid.ToString(System.Globalization.CultureInfo.InvariantCulture));
             start.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -404,7 +415,7 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
     {
         lock (_gate)
         {
-            if(_enabled) _frameDirty=true;
+            if (_enabled) _frameDirty = true;
             _enabled = false;
             if (!_disposed) Flush();
         }
@@ -494,6 +505,7 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
         public MemoryMappedViewAccessor View { get; }
         public Mutex Mutex { get; }
         public bool Failed { get; set; }
+
         public Session(string name, int pid)
         {
             Mutex = new Mutex(false, name + ".Lock");
@@ -509,6 +521,8 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
             }
             catch { view?.Dispose(); mapping?.Dispose(); Mutex.Dispose(); throw; }
         }
-        public void Dispose() { View.Write(8, 0); View.Dispose(); _mapping.Dispose(); Mutex.Dispose(); }
+
+        public void Dispose()
+        { View.Write(8, 0); View.Dispose(); _mapping.Dispose(); Mutex.Dispose(); }
     }
 }

@@ -1,5 +1,5 @@
-using System.Net;
 using LOL_GameAssistant.Infrastructure.ApplicationInfo;
+using System.Net;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;

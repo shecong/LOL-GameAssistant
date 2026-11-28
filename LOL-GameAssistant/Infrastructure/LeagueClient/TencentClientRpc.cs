@@ -11,9 +11,11 @@ internal sealed record TencentRewardSignature(string Nonce, long Time, string To
 {
     public override string ToString() => "TencentRewardSignature [redacted]";
 }
+
 internal interface ITencentClientRpc
 {
     Task<TencentClientIdentity> GetIdentityAsync(CancellationToken token);
+
     Task<TencentRewardSignature> SignRewardAsync(string stage, TencentClientIdentity expected, CancellationToken token);
 }
 

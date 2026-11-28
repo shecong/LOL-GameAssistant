@@ -32,9 +32,12 @@ public static class ChampionSelectionSnapshotMapper
             .Select(round => (IReadOnlyList<ChampionSelectionAction>)(round ?? [])
                 .Where(action => action != null).Select(action => new ChampionSelectionAction
                 {
-                    ActorCellId = action.ActorCellId, ChampionId = action.ChampionId,
-                    IsAllyAction = action.IsAllyAction, IsInProgress = action.IsInProgress,
-                    Completed = action.Completed, Type = action.Type ?? ""
+                    ActorCellId = action.ActorCellId,
+                    ChampionId = action.ChampionId,
+                    IsAllyAction = action.IsAllyAction,
+                    IsInProgress = action.IsInProgress,
+                    Completed = action.Completed,
+                    Type = action.Type ?? ""
                 }).ToArray()).ToArray(),
         MyTeam = MapMembers(session.MyTeam),
         TheirTeam = MapMembers(session.TheirTeam)
@@ -44,8 +47,11 @@ public static class ChampionSelectionSnapshotMapper
     private static IReadOnlyList<ChampionSelectionMember> MapMembers(IEnumerable<ChampSelectTeamMember>? members) =>
         (members ?? []).Where(member => member != null).Select(member => new ChampionSelectionMember
         {
-            CellId = member.CellId, ChampionId = member.ChampionId,
-            AssignedPosition = member.AssignedPosition ?? "", IsAutofilled = member.IsAutofilled,
-            ChampionPickIntent = member.ChampionPickIntent, Puuid = member.Puuid ?? ""
+            CellId = member.CellId,
+            ChampionId = member.ChampionId,
+            AssignedPosition = member.AssignedPosition ?? "",
+            IsAutofilled = member.IsAutofilled,
+            ChampionPickIntent = member.ChampionPickIntent,
+            Puuid = member.Puuid ?? ""
         }).ToArray();
 }

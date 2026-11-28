@@ -1,8 +1,8 @@
+using LOL_GameAssistant.Infrastructure.Pengu;
 using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
-using LOL_GameAssistant.Infrastructure.Pengu;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;
@@ -10,7 +10,9 @@ namespace LOL_GameAssistant.UiTests;
 public sealed class PenguReleaseInstallerTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "sc-gitee-tests", Guid.NewGuid().ToString("N"));
+
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
+
     private static byte[] Package(bool traversal = false)
     {
         using var output = new MemoryStream();
@@ -25,6 +27,7 @@ public sealed class PenguReleaseInstallerTests : IDisposable
         }
         return output.ToArray();
     }
+
     [Fact]
     public async Task DownloadsPinnedGiteePackageAndReusesItWithoutLosingSettings()
     {
@@ -43,6 +46,7 @@ public sealed class PenguReleaseInstallerTests : IDisposable
         File.WriteAllText(Path.Combine(directory, "bin", "core.dll"), "damaged");
         await Assert.ThrowsAsync<IOException>(() => installer.InstallAsync());
     }
+
     [Fact]
     public async Task RejectsChangedDownloadBeforeExtractingAnything()
     {
@@ -51,6 +55,7 @@ public sealed class PenguReleaseInstallerTests : IDisposable
         await Assert.ThrowsAsync<InvalidDataException>(() => installer.InstallAsync());
         Assert.Empty(Directory.GetFileSystemEntries(_root));
     }
+
     [Fact]
     public async Task RejectsTraversalAndCleansStagingDirectory()
     {
@@ -60,6 +65,7 @@ public sealed class PenguReleaseInstallerTests : IDisposable
         Assert.False(File.Exists(Path.Combine(_root, "escaped.txt")));
         Assert.Empty(Directory.GetFileSystemEntries(_root));
     }
+
     [Theory]
     [InlineData("[app]\nlow_spec_mode = 1\n[client]\nplugins_dir = unrelated")]
     [InlineData("[app]\nplugins_dir = old\nlow_spec_mode = 1\n[client]\nplugins_dir = unrelated")]
@@ -75,14 +81,17 @@ public sealed class PenguReleaseInstallerTests : IDisposable
         Assert.Contains("[client]" + Environment.NewLine + "plugins_dir = unrelated", actual);
         Assert.DoesNotContain("plugins_dir = old", actual);
     }
+
     public void Dispose()
     {
         if (Directory.Exists(_root)) Directory.Delete(_root, true);
     }
+
     private sealed class Handler(byte[] bytes) : HttpMessageHandler
     {
         public int Calls { get; private set; }
         public string? Url { get; private set; }
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             Calls++; Url = request.RequestUri!.ToString();

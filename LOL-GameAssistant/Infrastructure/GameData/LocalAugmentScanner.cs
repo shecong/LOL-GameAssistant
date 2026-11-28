@@ -1,9 +1,9 @@
-using System.Diagnostics;
-using System.Runtime.InteropServices;
-using System.Text;
 using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.Helper;
 using Sdcb.SimdPaddleOCR;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
 
 namespace LOL_GameAssistant.Infrastructure.GameData;
 
@@ -11,7 +11,9 @@ namespace LOL_GameAssistant.Infrastructure.GameData;
 public sealed class LocalAugmentScanner : IAugmentScanner
 {
     private readonly IGameOverlayBridge? _overlay;
+
     public LocalAugmentScanner(IGameOverlayBridge? overlay = null) => _overlay = overlay;
+
     private static readonly SemaphoreSlim ScanGate = new(1, 1);
     private static PaddleOcrAll? _engine;
 
@@ -124,7 +126,8 @@ public sealed class LocalAugmentScanner : IAugmentScanner
 
     /// <summary>与 Windows 原生矩形布局对应的坐标结构。</summary>
     [StructLayout(LayoutKind.Sequential)]
-    private struct Rect { public int Left, Top, Right, Bottom; }
+    private struct Rect
+    { public int Left, Top, Right, Bottom; }
 
     /// <summary>读取窗口客户区的原生矩形。</summary>
     [DllImport("user32.dll")]

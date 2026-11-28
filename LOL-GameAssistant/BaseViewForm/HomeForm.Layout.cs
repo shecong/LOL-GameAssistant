@@ -1,6 +1,6 @@
-using Panel = AntdUI.Panel;
 using LOL_GameAssistant.Domain.Matches;
 using LOL_GameAssistant.Helper;
+using Panel = AntdUI.Panel;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -9,14 +9,45 @@ public partial class HomeForm
     private readonly AntdUI.Select _recentMode = new() { Name = "recentModeFilter", List = true, DropDownArrow = true, Width = 160, Height = 36 };
     private bool _updatingModes;
     private bool _updatingPagination;
-    private readonly GradientPanel _modeCard = new() { Name = "homeModeCounts", Dock = DockStyle.Top, DrawBorder = true,
-        CornerRadius = 12, Padding = new Padding(14, 64, 14, 10), Height = 110 };
-    private readonly AntdUI.Label _modeTitle = new() { Text = "各地图模式场次", Location = new Point(14, 8),
-        AutoSize = true, BackColor = Color.Transparent, Font = new Font(UiMetrics.FontFamily, 10F, FontStyle.Bold) };
-    private readonly AntdUI.Label _modeScope = new() { Name = "homeModeCountScope", Text = "等待战绩数据", AutoEllipsis = true,
-        BackColor = Color.Transparent, Location = new Point(14, 32), Height = 28 };
-    private readonly TableLayoutPanel _modeCounts = new() { Name = "homeModeCountRows", Dock = DockStyle.Top,
-        ColumnCount = 2, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = Padding.Empty };
+
+    private readonly GradientPanel _modeCard = new()
+    {
+        Name = "homeModeCounts",
+        Dock = DockStyle.Top,
+        DrawBorder = true,
+        CornerRadius = 12,
+        Padding = new Padding(14, 64, 14, 10),
+        Height = 110
+    };
+
+    private readonly AntdUI.Label _modeTitle = new()
+    {
+        Text = "各地图模式场次",
+        Location = new Point(14, 8),
+        AutoSize = true,
+        BackColor = Color.Transparent,
+        Font = new Font(UiMetrics.FontFamily, 10F, FontStyle.Bold)
+    };
+
+    private readonly AntdUI.Label _modeScope = new()
+    {
+        Name = "homeModeCountScope",
+        Text = "等待战绩数据",
+        AutoEllipsis = true,
+        BackColor = Color.Transparent,
+        Location = new Point(14, 32),
+        Height = 28
+    };
+
+    private readonly TableLayoutPanel _modeCounts = new()
+    {
+        Name = "homeModeCountRows",
+        Dock = DockStyle.Top,
+        ColumnCount = 2,
+        AutoSize = true,
+        AutoSizeMode = AutoSizeMode.GrowAndShrink,
+        Margin = Padding.Empty
+    };
 
     private void InitializeDashboardLayout()
     {
@@ -96,10 +127,22 @@ public partial class HomeForm
             {
                 int row = _modeCounts.RowCount++;
                 _modeCounts.RowStyles.Add(new RowStyle(SizeType.Absolute, 26 * DeviceDpi / 96));
-                _modeCounts.Controls.Add(new AntdUI.Label { Text = group.Key, Dock = DockStyle.Fill, AutoEllipsis = true,
-                    Margin = Padding.Empty, BackColor = Color.Transparent }, 0, row);
-                _modeCounts.Controls.Add(new AntdUI.Label { Text = $"{group.Count()} 场", Dock = DockStyle.Fill,
-                    TextAlign = ContentAlignment.MiddleRight, Margin = Padding.Empty, BackColor = Color.Transparent }, 1, row);
+                _modeCounts.Controls.Add(new AntdUI.Label
+                {
+                    Text = group.Key,
+                    Dock = DockStyle.Fill,
+                    AutoEllipsis = true,
+                    Margin = Padding.Empty,
+                    BackColor = Color.Transparent
+                }, 0, row);
+                _modeCounts.Controls.Add(new AntdUI.Label
+                {
+                    Text = $"{group.Count()} 场",
+                    Dock = DockStyle.Fill,
+                    TextAlign = ContentAlignment.MiddleRight,
+                    Margin = Padding.Empty,
+                    BackColor = Color.Transparent
+                }, 1, row);
             }
         }
         finally { _modeCounts.ResumeLayout(true); }

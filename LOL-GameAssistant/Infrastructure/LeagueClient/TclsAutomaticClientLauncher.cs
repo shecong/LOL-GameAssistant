@@ -1,10 +1,10 @@
-using System.Diagnostics;
-using System.Runtime.InteropServices;
 using FlaUI.UIA3;
 using LOL_GameAssistant.Application.LeagueClient;
 using LOL_GameAssistant.Domain.LeagueClient;
 using LOL_GameAssistant.Domain.Settings;
 using LOL_GameAssistant.Helper;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 
 namespace LOL_GameAssistant.Infrastructure.LeagueClient;
 
@@ -14,9 +14,13 @@ public sealed class TclsAutomaticClientLauncher(LocalGameClientLauncher inner, F
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly object _sync = new();
     private CancellationTokenSource? _active;
+
     public string NormalizeConfiguredDirectory(string? path) => inner.NormalizeConfiguredDirectory(path);
+
     public GameClientLaunchResult Start(string? path) => inner.Start(path);
-    public void Cancel() { lock (_sync) _active?.Cancel(); }
+
+    public void Cancel()
+    { lock (_sync) _active?.Cancel(); }
 
     public async Task<GameClientLaunchResult> StartAndVerifyAsync(string? path, CancellationToken cancellationToken = default)
     {
@@ -36,7 +40,7 @@ public sealed class TclsAutomaticClientLauncher(LocalGameClientLauncher inner, F
         }
         catch (OperationCanceledException)
         {
-            RuntimeDiagnostics.Report("TCLS 自动登录", "已取消", "已停止后续自动操作。");throw;
+            RuntimeDiagnostics.Report("TCLS 自动登录", "已取消", "已停止后续自动操作。"); throw;
         }
         catch (Exception error)
         {
@@ -44,7 +48,7 @@ public sealed class TclsAutomaticClientLauncher(LocalGameClientLauncher inner, F
             RuntimeDiagnostics.Report("TCLS 自动登录", "已暂停", $"自动化未完成，错误类型：{error.GetType().Name}。请检查账号设置或在登录器中手动完成。");
             return new(false, "TCLS 自动登录未完成，请检查账号是否保存完整、密码能否解密，或在登录器中手动完成。详情已记录日志。");
         }
-        finally { lock (_sync) _active = null;_gate.Release(); }
+        finally { lock (_sync) _active = null; _gate.Release(); }
     }
 
     private GameClientLaunchResult Run(string? path, string accountId, CancellationToken token)
@@ -66,7 +70,7 @@ public sealed class TclsAutomaticClientLauncher(LocalGameClientLauncher inner, F
         var session = new TclsLoginSession();
         using var renderedLogin = new TclsRenderedLoginAutomation();
         using var automation = new UIA3Automation { ConnectionTimeout = TimeSpan.FromSeconds(2), TransactionTimeout = TimeSpan.FromSeconds(2) };
-        var clock = Stopwatch.StartNew();string previous = "";
+        var clock = Stopwatch.StartNew(); string previous = "";
         while (clock.Elapsed < TimeSpan.FromSeconds(90))
         {
             token.ThrowIfCancellationRequested();

@@ -10,6 +10,8 @@ public sealed record ChampionSkinResource(int SkinNumber, string Name, IReadOnly
 public interface IChampionSkinResourceService
 {
     Task<string?> GetModelAsync(int championId, CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
+
     Task<IReadOnlyList<ChampionSkinResource>> GetCatalogAsync(string model, CancellationToken cancellationToken = default);
+
     Task<GameAsset?> GetPosterAsync(ChampionSkinResource skin, CancellationToken cancellationToken = default);
 }

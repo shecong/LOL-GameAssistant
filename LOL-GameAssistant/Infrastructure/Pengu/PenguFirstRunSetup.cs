@@ -33,8 +33,11 @@ public sealed class PenguFirstRunSetup
     }
 
     internal static readonly PenguVisualSettings VisualDefaults = new() { WallpaperEnabled = false };
+
     internal static readonly PenguClientOptions ClientDefaults = new()
     {
-        OptimizedClient = false, RiotClientApi = true, InsecureMode = true
+        OptimizedClient = false,
+        RiotClientApi = true,
+        InsecureMode = true
     };
 }

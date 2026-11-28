@@ -29,17 +29,31 @@ public static class LoungeRules
 {
     public const int ProtocolVersion = 6;
     public const string MessageReadersGroup = "lounge-message-readers";
+
     public static DateTimeOffset StartOfDay(DateTimeOffset now) => new(now.Date, now.Offset);
+
     // Sync(0) requests the latest page; Sync(-1) replays an initially empty channel.
     public const long BeforeFirstMessage = -1;
+
     public const int HistoryPageSize = 40;
     public const int MaxTextLength = 500;
+
     public static readonly IReadOnlyDictionary<int, string> Modes = new Dictionary<int, string>
     {
-        [400] = "匹配", [420] = "单双排", [430] = "匹配", [440] = "灵活组排",
-        [450] = "极地大乱斗", [480] = "快速模式", [490] = "快速模式",
-        [900] = "无限火力", [1020] = "克隆大作战", [1300] = "极限闪击",
-        [1400] = "终极魔典", [1900] = "无限乱斗", [2400] = "海克斯大乱斗", [3270] = "海克斯大乱斗"
+        [400] = "匹配",
+        [420] = "单双排",
+        [430] = "匹配",
+        [440] = "灵活组排",
+        [450] = "极地大乱斗",
+        [480] = "快速模式",
+        [490] = "快速模式",
+        [900] = "无限火力",
+        [1020] = "克隆大作战",
+        [1300] = "极限闪击",
+        [1400] = "终极魔典",
+        [1900] = "无限乱斗",
+        [2400] = "海克斯大乱斗",
+        [3270] = "海克斯大乱斗"
     };
 
     public static string Clean(string? value, int maximum) =>

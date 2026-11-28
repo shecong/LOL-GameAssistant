@@ -37,8 +37,14 @@ public sealed partial class SkinToolsForm
             if (_disposing || IsDisposed || token.IsCancellationRequested || !_champSelect || revision != Interlocked.Read(ref _revision)) return;
             if (resources.Count == 0) { _selectionChampion = 0; return; }
             foreach (var skin in resources) _clientSkins[skin.SkinNumber] = skin;
-            var entries = resources.Select((skin, index) => new SkinEntry {
-                EntryId = $"{index}:-1", Index = index, Gear = -1, Model = model, SkinNum = skin.SkinNumber, Name = skin.Name
+            var entries = resources.Select((skin, index) => new SkinEntry
+            {
+                EntryId = $"{index}:-1",
+                Index = index,
+                Gear = -1,
+                Model = model,
+                SkinNum = skin.SkinNumber,
+                Name = skin.Name
             }).ToArray();
             // Client entries only support preselection. Native entry IDs are resolved again in-game.
             _catalog = new SkinCoreReply { Model = model, Session = $"selection:{champion}:{revision}", Entries = entries };

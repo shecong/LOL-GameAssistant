@@ -1,8 +1,8 @@
+using LOL_GameAssistant.Infrastructure.GameData;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
-using LOL_GameAssistant.Infrastructure.GameData;
 using Xunit;
 
 namespace LOL_GameAssistant.Tests;
@@ -12,21 +12,26 @@ public sealed class MayhemCatalogUpdaterTests : IDisposable
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "mayhem-update-tests-" + Guid.NewGuid().ToString("N"));
     private string CacheFile => Path.Combine(_directory, "catalog.json");
     private DateTimeOffset _now = DateTimeOffset.Parse("2026-10-31T00:00:00Z");
+
     private static string Payload(string name = "新增幅") => JsonSerializer.Serialize(
         Enumerable.Range(3000, 200).ToDictionary(id => id.ToString(), id => new
         { id, displayName = name + id, rarity = id % 3, description = "作用说明" + id }));
+
     private static HttpResponseMessage Ok(string payload, string? etag = "\"v1\"")
     {
         var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(payload, Encoding.UTF8, "application/json") };
         if (etag != null) response.Headers.ETag = EntityTagHeaderValue.Parse(etag);
         return response;
     }
+
     private sealed class Handler(Func<HttpRequestMessage, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {
         internal int Calls;
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         { Interlocked.Increment(ref Calls); return send(request); }
     }
+
     private MayhemCatalogUpdater Create(HttpClient client) => new(CacheFile, client, () => _now);
 
     [Fact]

@@ -1,5 +1,5 @@
-using System.Text.Json;
 using LOL_GameAssistant.Application.Skins;
+using System.Text.Json;
 
 namespace LOL_GameAssistant.Infrastructure.Skins;
 
@@ -11,11 +11,15 @@ public sealed class FileSkinPreferencesStore(string path) : IFileSkinPreferences
         try
         {
             var value = JsonSerializer.Deserialize<FileSkinPreferences>(File.ReadAllText(path)) ?? new();
-            return new() { Favorites = new(value.Favorites ?? [], StringComparer.OrdinalIgnoreCase),
-                Presets = (value.Presets ?? []).Where(p => p.Value is not null).ToDictionary(p => p.Key, p => p.Value, StringComparer.OrdinalIgnoreCase) };
+            return new()
+            {
+                Favorites = new(value.Favorites ?? [], StringComparer.OrdinalIgnoreCase),
+                Presets = (value.Presets ?? []).Where(p => p.Value is not null).ToDictionary(p => p.Key, p => p.Value, StringComparer.OrdinalIgnoreCase)
+            };
         }
         catch (JsonException) { return new(); }
     }
+
     public void Save(FileSkinPreferences preferences)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);

@@ -1,13 +1,12 @@
-using System.Reflection;
-using LOL_GameAssistant;
+using LOL.Lounge;
+using LOL_GameAssistant.Application.LeagueClient;
 using LOL_GameAssistant.BaseViewForm;
 using LOL_GameAssistant.Helper;
-using LOL_GameAssistant.Infrastructure.Lounge;
 using LOL_GameAssistant.Infrastructure.LeagueClient;
-using LOL_GameAssistant.Application.LeagueClient;
+using LOL_GameAssistant.Infrastructure.Lounge;
 using Newtonsoft.Json.Linq;
+using System.Reflection;
 using Xunit;
-using LOL.Lounge;
 
 namespace LOL_GameAssistant.UiTests;
 
@@ -16,85 +15,85 @@ public sealed class LoungeTests
 {
     [Fact]
     public void OnlineCounterStartsOnFirstOpenAndKeepsUpdatingAfterLeaving() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        using var main = new GameMain();
-        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        var tabs = (AntdUI.Tabs)typeof(GameMain).GetField("tabs1", flags)!.GetValue(main)!;
-        var tab = (AntdUI.TabPage)typeof(GameMain).GetField("_loungeTab", flags)!.GetValue(main)!;
-        var timer = (System.Windows.Forms.Timer)typeof(GameMain).GetField("_loungeOnlineTimer", flags)!.GetValue(main)!;
-        var client = (LoungeClient)typeof(GameMain).GetField("_lounge", flags)!.GetValue(main)!;
-        void Activity() => typeof(GameMain).GetMethod("UpdateLoungeMessageActivity", flags)!.Invoke(main, null);
-        void Caption() => typeof(GameMain).GetMethod("UpdateLoungeTabCaption", flags)!.Invoke(main, null);
-        void Members(params LoungeMember[] members) => typeof(LoungeClient).GetMethod("UpdateMembers", flags)!.Invoke(client, [members]);
-        Assert.False(timer.Enabled); Assert.Equal("lol休息室", tab.Text);
-        Assert.Equal(112, tabs.ItemSize);
-        main.ShowLoungePage(); Activity();
-        Assert.True(timer.Enabled); Assert.Equal(10000, timer.Interval);
-        Assert.Equal("lol休息室", tab.Text); Assert.Equal("…", tab.Badge);
-        Assert.Equal(112, tabs.ItemSize);
-        Members(new("a", "玩家一", "艾欧尼亚", "忙碌"), new("b", "未登录玩家", "", "未登录 LOL")); Caption();
-        Assert.Equal("lol休息室", tab.Text); Assert.Equal("2", tab.Badge);
-        Assert.Equal("休息室当前在线 2 人", tab.AccessibleDescription);
-        tabs.SelectedIndex = 0; Activity();
-        Members(new LoungeMember("a", "玩家一", "艾欧尼亚", "忙碌")); Caption();
-        Assert.True(timer.Enabled); Assert.Equal("1", tab.Badge);
-        Assert.Equal(112, tabs.ItemSize);
-        Members(); Caption(); Assert.Equal("0", tab.Badge);
-        string? preview = Environment.GetEnvironmentVariable("LOL_LOUNGE_COUNTER_PREVIEW_PATH");
-        if (!string.IsNullOrWhiteSpace(preview))
-        {
-            main.ShowLoungePage(); Activity();
-            Members(new LoungeMember("a", "玩家一", "艾欧尼亚", "忙碌")); Caption();
-            using var host = new Form { ClientSize = new Size(1400, 750), ShowInTaskbar = false };
-            host.Controls.Add(tabs); tabs.Dock = DockStyle.Fill; host.Show();
-            using var bitmap = new Bitmap(tabs.Width, 60);
-            tabs.DrawToBitmap(bitmap, new Rectangle(Point.Empty, tabs.Size));
-            bitmap.Save(preview, System.Drawing.Imaging.ImageFormat.Png);
-            host.Controls.Remove(tabs);
-        }
-        typeof(LoungeClient).GetField("_memberBaseline", flags)!.SetValue(client, false); Caption();
-        Assert.Equal("…", tab.Badge); Assert.Equal(112, tabs.ItemSize);
-        main.Dispose(); Assert.False(timer.Enabled);
-    });
+            {
+                using var main = new GameMain();
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                var tabs = (AntdUI.Tabs)typeof(GameMain).GetField("tabs1", flags)!.GetValue(main)!;
+                var tab = (AntdUI.TabPage)typeof(GameMain).GetField("_loungeTab", flags)!.GetValue(main)!;
+                var timer = (System.Windows.Forms.Timer)typeof(GameMain).GetField("_loungeOnlineTimer", flags)!.GetValue(main)!;
+                var client = (LoungeClient)typeof(GameMain).GetField("_lounge", flags)!.GetValue(main)!;
+                void Activity() => typeof(GameMain).GetMethod("UpdateLoungeMessageActivity", flags)!.Invoke(main, null);
+                void Caption() => typeof(GameMain).GetMethod("UpdateLoungeTabCaption", flags)!.Invoke(main, null);
+                void Members(params LoungeMember[] members) => typeof(LoungeClient).GetMethod("UpdateMembers", flags)!.Invoke(client, [members]);
+                Assert.False(timer.Enabled); Assert.Equal("lol休息室", tab.Text);
+                Assert.Equal(112, tabs.ItemSize);
+                main.ShowLoungePage(); Activity();
+                Assert.True(timer.Enabled); Assert.Equal(10000, timer.Interval);
+                Assert.Equal("lol休息室", tab.Text); Assert.Equal("…", tab.Badge);
+                Assert.Equal(112, tabs.ItemSize);
+                Members(new("a", "玩家一", "艾欧尼亚", "忙碌"), new("b", "未登录玩家", "", "未登录 LOL")); Caption();
+                Assert.Equal("lol休息室", tab.Text); Assert.Equal("2", tab.Badge);
+                Assert.Equal("休息室当前在线 2 人", tab.AccessibleDescription);
+                tabs.SelectedIndex = 0; Activity();
+                Members(new LoungeMember("a", "玩家一", "艾欧尼亚", "忙碌")); Caption();
+                Assert.True(timer.Enabled); Assert.Equal("1", tab.Badge);
+                Assert.Equal(112, tabs.ItemSize);
+                Members(); Caption(); Assert.Equal("0", tab.Badge);
+                string? preview = Environment.GetEnvironmentVariable("LOL_LOUNGE_COUNTER_PREVIEW_PATH");
+                if (!string.IsNullOrWhiteSpace(preview))
+                {
+                    main.ShowLoungePage(); Activity();
+                    Members(new LoungeMember("a", "玩家一", "艾欧尼亚", "忙碌")); Caption();
+                    using var host = new Form { ClientSize = new Size(1400, 750), ShowInTaskbar = false };
+                    host.Controls.Add(tabs); tabs.Dock = DockStyle.Fill; host.Show();
+                    using var bitmap = new Bitmap(tabs.Width, 60);
+                    tabs.DrawToBitmap(bitmap, new Rectangle(Point.Empty, tabs.Size));
+                    bitmap.Save(preview, System.Drawing.Imaging.ImageFormat.Png);
+                    host.Controls.Remove(tabs);
+                }
+                typeof(LoungeClient).GetField("_memberBaseline", flags)!.SetValue(client, false); Caption();
+                Assert.Equal("…", tab.Badge); Assert.Equal(112, tabs.ItemSize);
+                main.Dispose(); Assert.False(timer.Enabled);
+            });
 
     [Fact]
     public void MemberRowsDisplayReportedVersionAndHandleOlderClients() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        using var client = new LoungeClient(new LoungeLcuReader(new LcuHttpRequestSender()));
-        using var page = new LoungeForm(client);
-        var method = typeof(LoungeForm).GetMethod("MemberVersionLabel", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        Assert.Equal("程序 v1.2.3", method.Invoke(page, [new LoungeMember("other", "玩家", "艾欧尼亚", "忙碌", AppVersion: "1.2.3")]));
-        Assert.Equal("版本未上报", method.Invoke(page, [new LoungeMember("other", "旧客户端", "艾欧尼亚", "忙碌")]));
-    });
+            {
+                using var client = new LoungeClient(new LoungeLcuReader(new LcuHttpRequestSender()));
+                using var page = new LoungeForm(client);
+                var method = typeof(LoungeForm).GetMethod("MemberVersionLabel", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                Assert.Equal("程序 v1.2.3", method.Invoke(page, [new LoungeMember("other", "玩家", "艾欧尼亚", "忙碌", AppVersion: "1.2.3")]));
+                Assert.Equal("版本未上报", method.Invoke(page, [new LoungeMember("other", "旧客户端", "艾欧尼亚", "忙碌")]));
+            });
 
     [Fact]
     public void LoungeMenuImmediatelyPrecedesAboutAndPageSupportsBothThemes() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        using var main = new GameMain();
-        var tabs = (AntdUI.Tabs)typeof(GameMain).GetField("tabs1", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(main)!;
-        var labels = tabs.Pages.Select(p => p.Text).ToArray();
-        Assert.Equal("lol休息室", labels[Array.IndexOf(labels, "关于") - 1]);
-        using var client = new LoungeClient(new LoungeLcuReader(new LcuHttpRequestSender()));
-        using var page = new LoungeForm(client);
-        using var host = new Form { ClientSize = new Size(1100, 700), ShowInTaskbar = false };
-        host.Controls.Add(page);
-        host.Show();
-        foreach (string mode in new[] { "Dark", "Light" })
-        {
-            UiTheme.SetMode(mode);
-            UiTheme.Apply(page); // Also proves IThemeAware does not recursively re-enter Apply.
-            Assert.Equal(UiTheme.Palette.Surface, page.BackColor);
-        }
-        Assert.True(page.Width > 1000);
-        string? preview = Environment.GetEnvironmentVariable("LOL_LOUNGE_PREVIEW_PATH");
-        if (!string.IsNullOrWhiteSpace(preview))
-        {
-            using var bitmap = new Bitmap(host.ClientSize.Width, host.ClientSize.Height);
-            page.DrawToBitmap(bitmap, new Rectangle(Point.Empty, host.ClientSize));
-            bitmap.Save(preview, System.Drawing.Imaging.ImageFormat.Png);
-        }
-        UiTheme.SetMode("System");
-    });
+            {
+                using var main = new GameMain();
+                var tabs = (AntdUI.Tabs)typeof(GameMain).GetField("tabs1", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(main)!;
+                var labels = tabs.Pages.Select(p => p.Text).ToArray();
+                Assert.Equal("lol休息室", labels[Array.IndexOf(labels, "关于") - 1]);
+                using var client = new LoungeClient(new LoungeLcuReader(new LcuHttpRequestSender()));
+                using var page = new LoungeForm(client);
+                using var host = new Form { ClientSize = new Size(1100, 700), ShowInTaskbar = false };
+                host.Controls.Add(page);
+                host.Show();
+                foreach (string mode in new[] { "Dark", "Light" })
+                {
+                    UiTheme.SetMode(mode);
+                    UiTheme.Apply(page); // Also proves IThemeAware does not recursively re-enter Apply.
+                    Assert.Equal(UiTheme.Palette.Surface, page.BackColor);
+                }
+                Assert.True(page.Width > 1000);
+                string? preview = Environment.GetEnvironmentVariable("LOL_LOUNGE_PREVIEW_PATH");
+                if (!string.IsNullOrWhiteSpace(preview))
+                {
+                    using var bitmap = new Bitmap(host.ClientSize.Width, host.ClientSize.Height);
+                    page.DrawToBitmap(bitmap, new Rectangle(Point.Empty, host.ClientSize));
+                    bitmap.Save(preview, System.Drawing.Imaging.ImageFormat.Png);
+                }
+                UiTheme.SetMode("System");
+            });
 
     [Theory]
     [InlineData("ftp://example.com")]
@@ -245,35 +244,35 @@ public sealed class LoungeTests
 
     [Fact]
     public void PresetStickerIsRenderedAsAnImageAndFeatureLayoutFits() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        using var client = new LoungeClient(new LoungeLcuReader(new LocalRequests()));
-        var receive = typeof(LoungeClient).GetMethod("Receive", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var recruit = new LoungeRecruitment("艾欧尼亚", 420, "翡翠", "辅助", 1, "轻松上分，友好交流，今晚一起赢！");
-        var sample = new[]
-        {
+            {
+                using var client = new LoungeClient(new LoungeLcuReader(new LocalRequests()));
+                var receive = typeof(LoungeClient).GetMethod("Receive", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                var recruit = new LoungeRecruitment("艾欧尼亚", 420, "翡翠", "辅助", 1, "轻松上分，友好交流，今晚一起赢！");
+                var sample = new[]
+                {
             new LoungeMessage(1, "", "a", "小明#123", "艾欧尼亚", "recruit", LoungeContent.Serialize(recruit), DateTimeOffset.Now),
             new LoungeMessage(2, "", "b", "小红#456", "艾欧尼亚", "chat", "我来辅助，一起加油！", DateTimeOffset.Now),
             new LoungeMessage(3, "", "a", "小明#123", "艾欧尼亚", "sticker", "nice", DateTimeOffset.Now)
-        };
-        foreach (var m in sample) receive.Invoke(client, [m, false]);
-        using var page = new LoungeForm(client);
-        using var host = new Form { ClientSize = new Size(1100, 780), ShowInTaskbar = false };
-        host.Controls.Add(page); host.Show();
-        UiTheme.SetMode("Dark"); UiTheme.Apply(page);
-        System.Windows.Forms.Application.DoEvents();
-        var history = (AntdUI.Chat.ChatList)typeof(LoungeForm).GetField("_history", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page)!;
-        Assert.NotEmpty(history.Items.OfType<AntdUI.Chat.ImageChatItem>());
-        Assert.True(history.Height > 300);
-        Assert.InRange(history.ScrollBar.ValueY, 0, 150); // Short history remains visible.
-        string? preview = Environment.GetEnvironmentVariable("LOL_LOUNGE_FEATURE_PREVIEW_PATH");
-        if (!string.IsNullOrWhiteSpace(preview))
-        {
-            using var bitmap = new Bitmap(host.ClientSize.Width, host.ClientSize.Height);
-            page.DrawToBitmap(bitmap, new Rectangle(Point.Empty, host.ClientSize));
-            bitmap.Save(preview, System.Drawing.Imaging.ImageFormat.Png);
-        }
-        UiTheme.SetMode("System");
-    });
+                };
+                foreach (var m in sample) receive.Invoke(client, [m, false]);
+                using var page = new LoungeForm(client);
+                using var host = new Form { ClientSize = new Size(1100, 780), ShowInTaskbar = false };
+                host.Controls.Add(page); host.Show();
+                UiTheme.SetMode("Dark"); UiTheme.Apply(page);
+                System.Windows.Forms.Application.DoEvents();
+                var history = (AntdUI.Chat.ChatList)typeof(LoungeForm).GetField("_history", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page)!;
+                Assert.NotEmpty(history.Items.OfType<AntdUI.Chat.ImageChatItem>());
+                Assert.True(history.Height > 300);
+                Assert.InRange(history.ScrollBar.ValueY, 0, 150); // Short history remains visible.
+                string? preview = Environment.GetEnvironmentVariable("LOL_LOUNGE_FEATURE_PREVIEW_PATH");
+                if (!string.IsNullOrWhiteSpace(preview))
+                {
+                    using var bitmap = new Bitmap(host.ClientSize.Width, host.ClientSize.Height);
+                    page.DrawToBitmap(bitmap, new Rectangle(Point.Empty, host.ClientSize));
+                    bitmap.Save(preview, System.Drawing.Imaging.ImageFormat.Png);
+                }
+                UiTheme.SetMode("System");
+            });
 
     [Fact]
     public void FollowNotificationsUseNewArrivalsAndRespectManualAndInGameSilence()
@@ -302,31 +301,31 @@ public sealed class LoungeTests
 
     [Fact]
     public void StickerAfterLongHistoryRemainsVisibleAtTheBottom() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        using var client = new LoungeClient(new LoungeLcuReader(new LocalRequests()));
-        var receive = typeof(LoungeClient).GetMethod("Receive", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        for (int i = 1; i <= 120; i++)
-            receive.Invoke(client, [new LoungeMessage(i, "", "a", "Alice", "艾欧尼亚", "chat", $"历史消息 {i}", DateTimeOffset.Now), false]);
-        using var page = new LoungeForm(client);
-        using var host = new Form { ClientSize = new Size(1100, 700), ShowInTaskbar = false };
-        host.Controls.Add(page); host.Show();
-        System.Windows.Forms.Application.DoEvents();
-        receive.Invoke(client, [new LoungeMessage(121, "", "a", "Alice", "艾欧尼亚", "sticker", "nice", DateTimeOffset.Now), true]);
-        typeof(LoungeForm).GetMethod("RefreshView", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(page, null);
-        System.Windows.Forms.Application.DoEvents();
-        var history = (AntdUI.Chat.ChatList)typeof(LoungeForm).GetField("_history", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page)!;
-        Assert.NotEmpty(history.Items.OfType<AntdUI.Chat.ImageChatItem>());
-        using var bitmap = new Bitmap(history.Width, history.Height);
-        history.DrawToBitmap(bitmap, new Rectangle(Point.Empty, history.ClientSize));
-        int blue = 0;
-        for (int y = 0; y < bitmap.Height; y++)
-            for (int x = 0; x < Math.Min(180, bitmap.Width); x++)
             {
-                var pixel = bitmap.GetPixel(x, y);
-                if (pixel.B > 180 && pixel.R is > 30 and < 100 && pixel.G is > 70 and < 180) blue++;
-            }
-        Assert.True(blue > 5000, $"表情应可见，实际蓝色像素数 {blue}");
-    });
+                using var client = new LoungeClient(new LoungeLcuReader(new LocalRequests()));
+                var receive = typeof(LoungeClient).GetMethod("Receive", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                for (int i = 1; i <= 120; i++)
+                    receive.Invoke(client, [new LoungeMessage(i, "", "a", "Alice", "艾欧尼亚", "chat", $"历史消息 {i}", DateTimeOffset.Now), false]);
+                using var page = new LoungeForm(client);
+                using var host = new Form { ClientSize = new Size(1100, 700), ShowInTaskbar = false };
+                host.Controls.Add(page); host.Show();
+                System.Windows.Forms.Application.DoEvents();
+                receive.Invoke(client, [new LoungeMessage(121, "", "a", "Alice", "艾欧尼亚", "sticker", "nice", DateTimeOffset.Now), true]);
+                typeof(LoungeForm).GetMethod("RefreshView", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(page, null);
+                System.Windows.Forms.Application.DoEvents();
+                var history = (AntdUI.Chat.ChatList)typeof(LoungeForm).GetField("_history", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page)!;
+                Assert.NotEmpty(history.Items.OfType<AntdUI.Chat.ImageChatItem>());
+                using var bitmap = new Bitmap(history.Width, history.Height);
+                history.DrawToBitmap(bitmap, new Rectangle(Point.Empty, history.ClientSize));
+                int blue = 0;
+                for (int y = 0; y < bitmap.Height; y++)
+                    for (int x = 0; x < Math.Min(180, bitmap.Width); x++)
+                    {
+                        var pixel = bitmap.GetPixel(x, y);
+                        if (pixel.B > 180 && pixel.R is > 30 and < 100 && pixel.G is > 70 and < 180) blue++;
+                    }
+                Assert.True(blue > 5000, $"表情应可见，实际蓝色像素数 {blue}");
+            });
 
     [Fact]
     public void LegacyServerDoesNotAdvertiseStickerSupport()
@@ -368,59 +367,65 @@ public sealed class LoungeTests
 
     [Fact]
     public void RecruitmentDialogRetainsInputOnFailureAndDetailsShowLiveCapacity() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        using var client = new LoungeClient(new LoungeLcuReader(new LocalRequests()));
-        using var page = new LoungeForm(client);
-        using var dialog = page.CreateRecruitmentDialog();
-        T Find<T>(Control root, string name) where T : Control => (T)root.Controls.Find(name, true).Single();
-        dialog.Show();
-        System.Windows.Forms.Application.DoEvents();
-        var note = Find<AntdUI.Input>(dialog, "Note");
-        var publish = Find<AntdUI.Button>(dialog, "Publish");
-        note.Text = "1111";
-        publish.PerformClick(); // A disconnected publish must give feedback and retain the draft.
-        System.Windows.Forms.Application.DoEvents();
-        Assert.Contains("尚未连接", Find<AntdUI.Label>(dialog, "Feedback").Text);
-        Assert.Equal("1111", note.Text);
-        Assert.True(note.Enabled && publish.Enabled);
-        Assert.True(note.Height >= 50);
-        Assert.True(publish.Bottom <= publish.Parent!.ClientSize.Height);
-        var receive = typeof(LoungeClient).GetMethod("ReceiveRecruitment", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var state = new LoungeRecruitmentState(42, "alice", "Alice#123",
-            new("艾欧尼亚", 420, "翡翠", "辅助", 1, "友好交流"),
-            [new("bob", "Bob#456", "艾欧尼亚", "在线")], false, DateTimeOffset.UtcNow.AddMinutes(30));
-        receive.Invoke(client, [state]);
-        using var detail = page.CreateRecruitmentDetails(42);
-        detail.Show(); System.Windows.Forms.Application.DoEvents();
-        Assert.Contains("已满员", Find<AntdUI.Input>(detail, "Description").Text);
-        Assert.Contains("1/1", Find<AntdUI.Input>(detail, "Description").Text);
-        Assert.True(Find<AntdUI.Input>(detail, "Description").Lines.Length >= 5);
-        Assert.Contains("Bob#456", Assert.Single(((Array)Find<AntdUI.Table>(detail, "Participants").DataSource!).Cast<object>().Select(row => row.ToString())));
-        Assert.False(Find<AntdUI.Button>(detail, "Join").Enabled);
-        foreach (string theme in new[] { "Dark", "Light" })
-        {
-            UiTheme.SetMode(theme); UiTheme.Apply(dialog); UiTheme.Apply(detail);
-            Assert.True(theme == "Dark" ? dialog.BackColor.GetBrightness() < .2f : dialog.BackColor.GetBrightness() > .8f);
-        }
-        string? preview = Environment.GetEnvironmentVariable("LOL_RECRUITMENT_PREVIEW_PATH");
-        if (!string.IsNullOrWhiteSpace(preview))
-        {
-            UiTheme.SetMode("Dark"); UiTheme.Apply(detail);
-            using var bitmap = new Bitmap(detail.Width, detail.Height);
-            detail.DrawToBitmap(bitmap, new Rectangle(Point.Empty, detail.Size));
-            bitmap.Save(preview, System.Drawing.Imaging.ImageFormat.Png);
-        }
-        UiTheme.SetMode("System");
-    });
+            {
+                using var client = new LoungeClient(new LoungeLcuReader(new LocalRequests()));
+                using var page = new LoungeForm(client);
+                using var dialog = page.CreateRecruitmentDialog();
+                T Find<T>(Control root, string name) where T : Control => (T)root.Controls.Find(name, true).Single();
+                dialog.Show();
+                System.Windows.Forms.Application.DoEvents();
+                var note = Find<AntdUI.Input>(dialog, "Note");
+                var publish = Find<AntdUI.Button>(dialog, "Publish");
+                note.Text = "1111";
+                publish.PerformClick(); // A disconnected publish must give feedback and retain the draft.
+                System.Windows.Forms.Application.DoEvents();
+                Assert.Contains("尚未连接", Find<AntdUI.Label>(dialog, "Feedback").Text);
+                Assert.Equal("1111", note.Text);
+                Assert.True(note.Enabled && publish.Enabled);
+                Assert.True(note.Height >= 50);
+                Assert.True(publish.Bottom <= publish.Parent!.ClientSize.Height);
+                var receive = typeof(LoungeClient).GetMethod("ReceiveRecruitment", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                var state = new LoungeRecruitmentState(42, "alice", "Alice#123",
+                    new("艾欧尼亚", 420, "翡翠", "辅助", 1, "友好交流"),
+                    [new("bob", "Bob#456", "艾欧尼亚", "在线")], false, DateTimeOffset.UtcNow.AddMinutes(30));
+                receive.Invoke(client, [state]);
+                using var detail = page.CreateRecruitmentDetails(42);
+                detail.Show(); System.Windows.Forms.Application.DoEvents();
+                Assert.Contains("已满员", Find<AntdUI.Input>(detail, "Description").Text);
+                Assert.Contains("1/1", Find<AntdUI.Input>(detail, "Description").Text);
+                Assert.True(Find<AntdUI.Input>(detail, "Description").Lines.Length >= 5);
+                Assert.Contains("Bob#456", Assert.Single(((Array)Find<AntdUI.Table>(detail, "Participants").DataSource!).Cast<object>().Select(row => row.ToString())));
+                Assert.False(Find<AntdUI.Button>(detail, "Join").Enabled);
+                foreach (string theme in new[] { "Dark", "Light" })
+                {
+                    UiTheme.SetMode(theme); UiTheme.Apply(dialog); UiTheme.Apply(detail);
+                    Assert.True(theme == "Dark" ? dialog.BackColor.GetBrightness() < .2f : dialog.BackColor.GetBrightness() > .8f);
+                }
+                string? preview = Environment.GetEnvironmentVariable("LOL_RECRUITMENT_PREVIEW_PATH");
+                if (!string.IsNullOrWhiteSpace(preview))
+                {
+                    UiTheme.SetMode("Dark"); UiTheme.Apply(detail);
+                    using var bitmap = new Bitmap(detail.Width, detail.Height);
+                    detail.DrawToBitmap(bitmap, new Rectangle(Point.Empty, detail.Size));
+                    bitmap.Save(preview, System.Drawing.Imaging.ImageFormat.Png);
+                }
+                UiTheme.SetMode("System");
+            });
 
     private sealed class LocalRequests : ILcuRequestSender
     {
         public Dictionary<string, string> Responses { get; } = [];
+
         public Task<string?> GetStringAsync(string endpoint, CancellationToken cancellationToken = default) => Task.FromResult(Responses.GetValueOrDefault(endpoint));
+
         public Task<byte[]?> GetBytesAsync(string endpoint, CancellationToken cancellationToken = default) => Task.FromResult<byte[]?>(null);
+
         public Task<bool> PostAsync(string endpoint, string jsonBody, CancellationToken cancellationToken = default) => Task.FromResult(false);
+
         public Task<bool> PutAsync(string endpoint, string jsonBody, CancellationToken cancellationToken = default) => Task.FromResult(false);
+
         public Task<bool> PatchAsync(string endpoint, string jsonBody, CancellationToken cancellationToken = default) => Task.FromResult(false);
+
         public Task<bool> DeleteAsync(string endpoint, CancellationToken cancellationToken = default) => Task.FromResult(false);
     }
 }

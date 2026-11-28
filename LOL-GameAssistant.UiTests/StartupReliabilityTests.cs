@@ -1,8 +1,3 @@
-using System.Diagnostics;
-using System.Net;
-using System.Net.Sockets;
-using System.Text;
-using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.Application.LeagueClient;
 using LOL_GameAssistant.Application.Matches;
 using LOL_GameAssistant.Application.Players;
@@ -13,6 +8,10 @@ using LOL_GameAssistant.Domain.Matches;
 using LOL_GameAssistant.Domain.Ranked;
 using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Infrastructure.LeagueClient;
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
 using Xunit;
 using static LOL_GameAssistant.UiTests.SecondPhaseRegressionTests;
 
@@ -69,26 +68,26 @@ public sealed class StartupReliabilityTests
 
     [Fact]
     public void PendingExternalResourceVersionDoesNotBlockHomeProfileAndHistory() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        var version = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        int historyRequests = 0;
-        using var home = new HomeForm(Service<InfoMsgForm.IInfoMsgForm>((_, _) => null),
-            Service<IPlayerProfileService>((_, _) => Task.FromResult(Player("startup-self"))),
-            Service<IProfileIconService>((_, _) => Task.FromResult<byte[]?>(null)),
-            Service<ILeagueClientConnection>((_, _) => true),
-            Service<IMatchHistoryService>((_, _) => { historyRequests++; return Task.FromResult<MatchHistoryResponse?>(null); }),
-            Service<IRankedStatsService>((_, _) => Task.FromResult<RankedOverview?>(null)),
-            _ => version.Task);
-        try
-        {
-            var loading = home.LoadPlayerAsync(null);
-            Pump(loading);
-            Assert.False(version.Task.IsCompleted);
-            Assert.Equal("startup-self", home.userinfo!.Puuid);
-            Assert.Equal(1, historyRequests);
-        }
-        finally { version.TrySetResult(); }
-    });
+            {
+                var version = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                int historyRequests = 0;
+                using var home = new HomeForm(Service<InfoMsgForm.IInfoMsgForm>((_, _) => null),
+                    Service<IPlayerProfileService>((_, _) => Task.FromResult(Player("startup-self"))),
+                    Service<IProfileIconService>((_, _) => Task.FromResult<byte[]?>(null)),
+                    Service<ILeagueClientConnection>((_, _) => true),
+                    Service<IMatchHistoryService>((_, _) => { historyRequests++; return Task.FromResult<MatchHistoryResponse?>(null); }),
+                    Service<IRankedStatsService>((_, _) => Task.FromResult<RankedOverview?>(null)),
+                    _ => version.Task);
+                try
+                {
+                    var loading = home.LoadPlayerAsync(null);
+                    Pump(loading);
+                    Assert.False(version.Task.IsCompleted);
+                    Assert.Equal("startup-self", home.userinfo!.Puuid);
+                    Assert.Equal(1, historyRequests);
+                }
+                finally { version.TrySetResult(); }
+            });
 
     [Fact]
     public async Task PublicResourceRequestDoesNotRequireLcuCredentials()
@@ -121,11 +120,11 @@ public sealed class StartupReliabilityTests
         RuntimeDiagnostics.SetEnabled(true);
         try
         {
-        using (new StartupDiagnostics("启动诊断测试"))
-            Assert.Equal("开始", Assert.Single(RuntimeDiagnostics.Snapshot(), e => e.Component == "启动 · 启动诊断测试").Status);
-        var complete = Assert.Single(RuntimeDiagnostics.Snapshot(), e => e.Component == "启动 · 启动诊断测试");
-        Assert.Equal("结束", complete.Status);
-        Assert.Contains("ms", complete.Detail);
+            using (new StartupDiagnostics("启动诊断测试"))
+                Assert.Equal("开始", Assert.Single(RuntimeDiagnostics.Snapshot(), e => e.Component == "启动 · 启动诊断测试").Status);
+            var complete = Assert.Single(RuntimeDiagnostics.Snapshot(), e => e.Component == "启动 · 启动诊断测试");
+            Assert.Equal("结束", complete.Status);
+            Assert.Contains("ms", complete.Detail);
         }
         finally { RuntimeDiagnostics.SetEnabled(previous); }
     }

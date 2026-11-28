@@ -1,8 +1,8 @@
+using LOL_GameAssistant.Application.LeagueClient;
+using LOL_GameAssistant.Domain.LeagueClient;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using LOL_GameAssistant.Application.LeagueClient;
-using LOL_GameAssistant.Domain.LeagueClient;
 
 namespace LOL_GameAssistant.Infrastructure.LeagueClient;
 
@@ -10,6 +10,7 @@ namespace LOL_GameAssistant.Infrastructure.LeagueClient;
 public sealed class LocalTclsAccountStore(string? storagePath = null) : ITclsAccountStore
 {
     private static readonly object Sync = new();
+
     private readonly string _path = storagePath ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "LOL-GameAssistant", "tcls-accounts.json");
 
@@ -42,8 +43,14 @@ public sealed class LocalTclsAccountStore(string? storagePath = null) : ITclsAcc
                 finally { CryptographicOperations.ZeroMemory(plain); }
             }
             if (encrypted.Length == 0) throw new InvalidOperationException("首次保存账号需要填写密码。");
-            var saved = new TclsAccount { Id = accountId, Name = string.IsNullOrWhiteSpace(name) ? username.Trim() : name.Trim(),
-                Username = username.Trim(), Region = region.Trim(), ProtectedPassword = encrypted };
+            var saved = new TclsAccount
+            {
+                Id = accountId,
+                Name = string.IsNullOrWhiteSpace(name) ? username.Trim() : name.Trim(),
+                Username = username.Trim(),
+                Region = region.Trim(),
+                ProtectedPassword = encrypted
+            };
             accounts.RemoveAll(account => account.Id == accountId);
             accounts.Add(saved);
             Write(accounts);
@@ -77,5 +84,6 @@ public sealed class LocalTclsAccountStore(string? storagePath = null) : ITclsAcc
         try { File.WriteAllText(temporary, JsonSerializer.Serialize(accounts)); File.Move(temporary, _path, true); }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
     }
+
     private static byte[] Entropy(string id) => Encoding.UTF8.GetBytes("LOL-GameAssistant.TCLS.v1:" + id);
 }

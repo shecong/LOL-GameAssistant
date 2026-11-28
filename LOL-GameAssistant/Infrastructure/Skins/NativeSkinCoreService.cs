@@ -1,8 +1,8 @@
+using LOL_GameAssistant.Application.Skins;
+using LOL_GameAssistant.Domain.Skins;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using LOL_GameAssistant.Application.Skins;
-using LOL_GameAssistant.Domain.Skins;
 
 namespace LOL_GameAssistant.Infrastructure.Skins;
 
@@ -11,6 +11,7 @@ public sealed partial class NativeSkinCoreService(ISkinCoreTransport transport, 
     Func<bool>? loggingEnabled = null, Func<bool>? memoryAllowed = null) : ISkinCoreService, ISkinCoreModeSelector
 {
     public SkinCoreMode Mode => (transport as ISkinCoreModeSelector)?.Mode ?? SkinCoreMode.Classic;
+
     public void SetMode(SkinCoreMode mode)
     {
         if (Enabled || !_gate.Wait(0)) throw new SkinCoreException("core_mode_busy");
@@ -22,6 +23,7 @@ public sealed partial class NativeSkinCoreService(ISkinCoreTransport transport, 
         }
         finally { _gate.Release(); }
     }
+
     private readonly SemaphoreSlim _gate = new(1, 1);
     private int _enabled;
     private int _stopping;
@@ -34,20 +36,26 @@ public sealed partial class NativeSkinCoreService(ISkinCoreTransport transport, 
     private readonly object _objectMaintenanceLock = new();
     private CancellationTokenSource? _objectMaintenance;
     internal Task ObjectMaintenanceTask { get; private set; } = Task.CompletedTask;
+
     internal Func<CancellationToken, Task> ObjectRefreshDelay { get; set; } =
         token => Task.Delay(TimeSpan.FromSeconds(2), token);
+
     public bool Enabled => Volatile.Read(ref _enabled) == 1;
-    public void SetEnabled(bool enabled) {
+
+    public void SetEnabled(bool enabled)
+    {
         if (enabled && memoryAllowed?.Invoke() == false) throw new SkinCoreException("skin_engine_file_selected");
         if (enabled && Volatile.Read(ref _stopping) != 0) throw new SkinCoreException("core_stopping");
         Interlocked.Exchange(ref _enabled, enabled ? 1 : 0); InvalidateSession();
     }
+
     public async Task SuspendAsync(CancellationToken cancellationToken = default)
     {
         SetEnabled(false);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         _gate.Release();
     }
+
     public void InvalidateSession()
     {
         lock (_objectMaintenanceLock)
@@ -121,8 +129,10 @@ public sealed partial class NativeSkinCoreService(ISkinCoreTransport transport, 
 
     public Task<SkinCoreReply> GetCatalogAsync(CancellationToken token = default) =>
         RunAsync(async (revision, ct) => await CatalogAsync(revision, ct).ConfigureAwait(false), token);
+
     public Task<SkinCoreReply> ApplyAsync(string session, string entryId, CancellationToken token = default) =>
         RunAsync((revision, ct) => ApplyInternalAsync(revision, session, entryId, false, ct), token);
+
     public Task<SkinCoreReply> RestoreAsync(string session, CancellationToken token = default) =>
         RunAsync((revision, ct) => ApplyInternalAsync(revision, session, "", true, ct), token);
 
@@ -130,12 +140,13 @@ public sealed partial class NativeSkinCoreService(ISkinCoreTransport transport, 
     {
         if (Interlocked.CompareExchange(ref _stopping, 1, 0) != 0) throw new SkinCoreException("core_stopping");
         InvalidateSession(); long revision = Interlocked.Read(ref _revision); bool acquired = false;
-        try {
+        try
+        {
             await _gate.WaitAsync(token).ConfigureAwait(false); acquired = true; Check(revision);
             bool borderRestored = true;
             if (_borderRecoveryNeeded)
             {
-                try { var border = await BorderCatalogAsync(revision, token).ConfigureAwait(false);borderRestored = border.RankBorderBaselineAvailable; }
+                try { var border = await BorderCatalogAsync(revision, token).ConfigureAwait(false); borderRestored = border.RankBorderBaselineAvailable; }
                 catch (SkinCoreException) { borderRestored = false; }
             }
             if (_borderSession != null && _borderChanged)
@@ -172,11 +183,18 @@ public sealed partial class NativeSkinCoreService(ISkinCoreTransport transport, 
                 }
                 catch (SkinCoreException error) { Log(new { stage = "stop_module_check_failed", error.Code }); }
             }
-            return restored with { HeroRestoreVerified = restored.StateVerified, ObjectRestoreVerified = objectsRestored, CameraRestoreVerified = cameraRestored,
-                RankBorderRestoreVerified = borderRestored, StateVerified = restored.StateVerified && objectsRestored && cameraRestored && borderRestored };
+            return restored with
+            {
+                HeroRestoreVerified = restored.StateVerified,
+                ObjectRestoreVerified = objectsRestored,
+                CameraRestoreVerified = cameraRestored,
+                RankBorderRestoreVerified = borderRestored,
+                StateVerified = restored.StateVerified && objectsRestored && cameraRestored && borderRestored
+            };
         }
         catch (SkinCoreException error) { Log(new { stage = "stop_failed", error.Code, error.OutcomeUnknown }); throw; }
-        finally {
+        finally
+        {
             // Even an uncertain restore must not resume polling or queued skin changes.
             SetEnabled(false); Volatile.Write(ref _stopping, 0);
             if (acquired) _gate.Release();
@@ -184,8 +202,10 @@ public sealed partial class NativeSkinCoreService(ISkinCoreTransport transport, 
     }
 
     public Task<SkinCoreReply> GetObjectCatalogAsync(CancellationToken token = default) => RunAsync(ObjectCatalogAsync, token);
+
     public Task<SkinCoreReply> ApplyObjectsAsync(string session, int minionIndex, int wardSkin, CancellationToken token = default) =>
-        RunAsync(async (revision, ct) => {
+        RunAsync(async (revision, ct) =>
+        {
             var catalog = await ObjectCatalogAsync(revision, ct).ConfigureAwait(false);
             if (catalog.Session != session) throw new SkinCoreException("stale_session");
             if (minionIndex is < -1 or > 10 || wardSkin < -1 || (minionIndex < 0 && wardSkin < 0) ||
@@ -200,8 +220,10 @@ public sealed partial class NativeSkinCoreService(ISkinCoreTransport transport, 
             if (result.StateVerified) StartObjectMaintenance(revision, catalog, minionIndex, wardSkin);
             return result;
         }, token);
+
     public Task<SkinCoreReply> RestoreObjectsAsync(string session, CancellationToken token = default) =>
         RunAsync((revision, ct) => RestoreObjectsInternalAsync(revision, session, ct), token);
+
     private async Task<SkinCoreReply> ObjectCatalogAsync(long revision, CancellationToken token)
     {
         var catalog = await transport.InvokeAsync(["object-catalog"], token).ConfigureAwait(false); Check(revision);
@@ -215,6 +237,7 @@ public sealed partial class NativeSkinCoreService(ISkinCoreTransport transport, 
         if (_baselineWard < 0 && !_wardChanged) _baselineWard = catalog.BaselineWardSkin;
         return catalog;
     }
+
     private async Task<SkinCoreReply> RestoreObjectsInternalAsync(long revision, string session, CancellationToken token)
     {
         StopObjectMaintenance();
@@ -227,6 +250,7 @@ public sealed partial class NativeSkinCoreService(ISkinCoreTransport transport, 
         if (result.StateVerified || result.ObjectTargetCount == 0) { _minionChanged = _wardChanged = false; }
         return result;
     }
+
     private SkinCoreReply ValidateObjectResult(SkinCoreReply result, SkinCoreReply catalog)
     {
         if (!result.Ok || !result.Independent || result.OriginalRequired || result.TransportHookReleased != true ||
@@ -238,6 +262,7 @@ public sealed partial class NativeSkinCoreService(ISkinCoreTransport transport, 
         Log(new { stage = "objects_result", result.RequestId, result.Session, result.ObjectTargetCount, result.ObjectChangedCount, verified });
         return result with { StateVerified = verified };
     }
+
     private void CheckObjectWriteRevision(long revision)
     {
         if (!Enabled || revision != Interlocked.Read(ref _revision)) throw new SkinCoreException("request_outcome_unknown", true);
@@ -249,6 +274,7 @@ public sealed partial class NativeSkinCoreService(ISkinCoreTransport transport, 
         if (!Enabled) throw new SkinCoreException("core_disabled");
         if (revision != Interlocked.Read(ref _revision)) throw new SkinCoreException("stale_session");
     }
+
     private async Task<SkinCoreReply> RunAsync(Func<long, CancellationToken, Task<SkinCoreReply>> operation, CancellationToken token)
     {
         if (Volatile.Read(ref _stopping) != 0) throw new SkinCoreException("core_stopping");
@@ -258,6 +284,7 @@ public sealed partial class NativeSkinCoreService(ISkinCoreTransport transport, 
         catch (SkinCoreException error) { Log(new { stage = "failed", error.Code, error.OutcomeUnknown, error.Details }); throw; }
         finally { _gate.Release(); }
     }
+
     private async Task<SkinCoreReply> CatalogAsync(long revision, CancellationToken token)
     {
         var result = await transport.InvokeAsync(["catalog"], token).ConfigureAwait(false); Check(revision);
@@ -271,6 +298,7 @@ public sealed partial class NativeSkinCoreService(ISkinCoreTransport transport, 
         }
         return result;
     }
+
     internal static void ValidateCatalog(SkinCoreReply reply)
     {
         if (!reply.Ok || !reply.Independent || reply.OriginalRequired || string.IsNullOrEmpty(reply.Session) || !Regex.IsMatch(reply.Session, "\\A[0-9a-f]{16}\\z") ||
@@ -282,6 +310,7 @@ public sealed partial class NativeSkinCoreService(ISkinCoreTransport transport, 
                 entry.EntryId != $"{entry.Index}:{entry.Gear}" || string.IsNullOrWhiteSpace(entry.Model) ||
                 string.IsNullOrWhiteSpace(entry.Name) || !ids.Add(entry.EntryId)) throw new SkinCoreException("invalid_catalog");
     }
+
     private async Task<SkinCoreReply> ApplyInternalAsync(long revision, string session, string id, bool restore, CancellationToken token,
         SkinCoreReply? validatedCatalog = null)
     {
@@ -303,11 +332,16 @@ public sealed partial class NativeSkinCoreService(ISkinCoreTransport transport, 
         Log(new { stage = "result", result.RequestId, result.Session, result.Invoked, result.StateVerified, result.Skin, result.ActiveSkin, result.ActiveModel, result.Gear, result.TransportHookReleased, result.ModulePinned });
         return result;
     }
+
     private void Log(object value)
     {
         if (logPath == null || loggingEnabled?.Invoke() == false) return;
-        try { Directory.CreateDirectory(Path.GetDirectoryName(logPath)!); File.AppendAllText(logPath,
-            JsonSerializer.Serialize(new { time = DateTimeOffset.UtcNow, value }) + Environment.NewLine); }
-        catch (IOException) { } catch (UnauthorizedAccessException) { }
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(logPath)!); File.AppendAllText(logPath,
+            JsonSerializer.Serialize(new { time = DateTimeOffset.UtcNow, value }) + Environment.NewLine);
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 }

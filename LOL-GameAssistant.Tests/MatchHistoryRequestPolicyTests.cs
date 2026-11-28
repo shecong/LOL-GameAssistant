@@ -1,6 +1,6 @@
-using System.Net;
 using LOL_GameAssistant.Application.LeagueClient;
 using LOL_GameAssistant.Application.Matches;
+using System.Net;
 using Xunit;
 
 namespace LOL_GameAssistant.Tests;
@@ -75,7 +75,8 @@ public sealed class MatchHistoryRequestPolicyTests
     {
         int calls = 0;
         var policy = new MatchHistoryRequestPolicy(backoff: _ => throw new Exception("Must not retry"));
-        await Assert.ThrowsAsync<LcuRequestException>(() => policy.ExecuteAsync<int>(_ => {
+        await Assert.ThrowsAsync<LcuRequestException>(() => policy.ExecuteAsync<int>(_ =>
+        {
             calls++; throw new LcuRequestException(failure, (HttpStatusCode?)status);
         }, default));
         Assert.Equal(1, calls);
@@ -87,7 +88,8 @@ public sealed class MatchHistoryRequestPolicyTests
         int calls = 0;
         var policy = new MatchHistoryRequestPolicy(concurrency: 1, requestTimeout: TimeSpan.FromMilliseconds(20),
             backoff: _ => Task.CompletedTask);
-        var error = await Assert.ThrowsAsync<LcuRequestException>(() => policy.ExecuteAsync(async token => {
+        var error = await Assert.ThrowsAsync<LcuRequestException>(() => policy.ExecuteAsync(async token =>
+        {
             calls++; await Task.Delay(Timeout.InfiniteTimeSpan, token); return 1;
         }, default));
         Assert.Equal(LcuFailure.Timeout, error.Failure); Assert.Equal(2, calls);
@@ -116,11 +118,13 @@ public sealed class MatchHistoryRequestPolicyTests
     {
         var delaying = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var cancellation = new CancellationTokenSource();
-        var policy = new MatchHistoryRequestPolicy(concurrency: 1, backoff: async token => {
+        var policy = new MatchHistoryRequestPolicy(concurrency: 1, backoff: async token =>
+        {
             delaying.SetResult(); await Task.Delay(Timeout.InfiniteTimeSpan, token);
         });
         int calls = 0;
-        var first = policy.ExecuteAsync<int>(_ => {
+        var first = policy.ExecuteAsync<int>(_ =>
+        {
             calls++; throw new LcuRequestException(LcuFailure.Timeout, null);
         }, cancellation.Token);
         await delaying.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -136,7 +140,8 @@ public sealed class MatchHistoryRequestPolicyTests
         int calls = 0;
         using var cancellation = new CancellationTokenSource();
         var policy = new MatchHistoryRequestPolicy(backoff: _ => throw new Exception("Must not retry"));
-        var request = policy.ExecuteAsync(async token => {
+        var request = policy.ExecuteAsync(async token =>
+        {
             calls++; await Task.Delay(Timeout.InfiniteTimeSpan, token); return 1;
         }, cancellation.Token);
         cancellation.Cancel();

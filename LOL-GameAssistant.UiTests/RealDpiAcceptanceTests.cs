@@ -1,6 +1,3 @@
-using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
-using System.Text.Json;
 using LOL_GameAssistant.Application.ClientFeatures;
 using LOL_GameAssistant.Application.Files;
 using LOL_GameAssistant.Application.Friends;
@@ -21,6 +18,9 @@ using LOL_GameAssistant.Domain.Ranked;
 using LOL_GameAssistant.Domain.Settings;
 using LOL_GameAssistant.Domain.Teams;
 using LOL_GameAssistant.Helper;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using System.Text.Json;
 using Xunit;
 using static LOL_GameAssistant.UiTests.SecondPhaseRegressionTests;
 
@@ -31,6 +31,7 @@ namespace LOL_GameAssistant.UiTests;
 public sealed class RealDpiAcceptanceTests
 {
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr window);
+
     [Fact]
     public void CaptureCurrentMonitorPagesInBothThemesAndLanguages()
     {
@@ -89,31 +90,40 @@ public sealed class RealDpiAcceptanceTests
                     string directory = Path.Combine(output, dpi.ToString());
                     Directory.CreateDirectory(directory);
                     foreach (string theme in new[] { "Light", "Dark" })
-                    foreach (string language in new[] { "zh-CN", "en-US" })
-                    {
-                        UiTheme.SetMode(theme);
-                        AntdUI.Config.IsDark = UiTheme.Palette.IsDark;
-                        UiTheme.Apply(window);
-                        UiLanguage.SetMode(language);
-                        UiLanguage.Refresh();
-                        window.PerformLayout();
-                        System.Windows.Forms.Application.DoEvents();
-                        if (page is BattleQueryForm)
+                        foreach (string language in new[] { "zh-CN", "en-US" })
                         {
-                            var filter = Field<AntdUI.Select>(page, "_modeSelect");
-                            Assert.True(filter.Parent!.Parent!.ClientRectangle.Contains(filter.Parent.Bounds), "模式筛选器必须位于标题区域内");
-                            Assert.True(filter.Parent.ClientRectangle.Contains(filter.Bounds), "模式筛选器不能被容器裁剪");
-                            var region = Field<AntdUI.Select>(page, "_regionSelect");
-                            Assert.Equal(language == "en-US" ? "Current region (auto)" : "当前大区（自动）", region.Text);
+                            UiTheme.SetMode(theme);
+                            AntdUI.Config.IsDark = UiTheme.Palette.IsDark;
+                            UiTheme.Apply(window);
+                            UiLanguage.SetMode(language);
+                            UiLanguage.Refresh();
+                            window.PerformLayout();
+                            System.Windows.Forms.Application.DoEvents();
+                            if (page is BattleQueryForm)
+                            {
+                                var filter = Field<AntdUI.Select>(page, "_modeSelect");
+                                Assert.True(filter.Parent!.Parent!.ClientRectangle.Contains(filter.Parent.Bounds), "模式筛选器必须位于标题区域内");
+                                Assert.True(filter.Parent.ClientRectangle.Contains(filter.Bounds), "模式筛选器不能被容器裁剪");
+                                var region = Field<AntdUI.Select>(page, "_regionSelect");
+                                Assert.Equal(language == "en-US" ? "Current region (auto)" : "当前大区（自动）", region.Text);
+                            }
+                            if (name == "match-detail" && language == "en-US")
+                                Assert.StartsWith("Match details · ", window.Text);
+                            using var bitmap = new Bitmap(window.Width, window.Height);
+                            window.DrawToBitmap(bitmap, new Rectangle(Point.Empty, window.Size));
+                            bitmap.Save(Path.Combine(directory, $"{name}-{theme}-{language}.png"), ImageFormat.Png);
+                            observations.Add(new
+                            {
+                                Page = name,
+                                Dpi = dpi,
+                                Scale = dpi / 96d,
+                                Theme = theme,
+                                Language = language,
+                                Bounds = window.Bounds.ToString(),
+                                WorkingArea = Screen.FromControl(window).WorkingArea.ToString(),
+                                ControlDpi = page.DeviceDpi
+                            });
                         }
-                        if (name == "match-detail" && language == "en-US")
-                            Assert.StartsWith("Match details · ", window.Text);
-                        using var bitmap = new Bitmap(window.Width, window.Height);
-                        window.DrawToBitmap(bitmap, new Rectangle(Point.Empty, window.Size));
-                        bitmap.Save(Path.Combine(directory, $"{name}-{theme}-{language}.png"), ImageFormat.Png);
-                        observations.Add(new { Page = name, Dpi = dpi, Scale = dpi / 96d, Theme = theme, Language = language,
-                            Bounds = window.Bounds.ToString(), WorkingArea = Screen.FromControl(window).WorkingArea.ToString(), ControlDpi = page.DeviceDpi });
-                    }
                     window.Close();
                 }
                 string dpiFolder = Path.Combine(output, observations.Count > 0 ? ((JsonElement)JsonSerializer.SerializeToElement(observations[0])).GetProperty("Dpi").GetUInt32().ToString() : "unknown");
@@ -122,9 +132,13 @@ public sealed class RealDpiAcceptanceTests
             finally { UiTheme.SetMode(previousTheme); UiLanguage.SetMode("zh-CN"); }
         });
     }
+
     private static MatchDetail Detail() => new()
     {
-        GameId = 1, gameDuration = 1200, gameMode = "ARAM", queueId = "450",
+        GameId = 1,
+        gameDuration = 1200,
+        gameMode = "ARAM",
+        queueId = "450",
         participants = [new() { participantId = 1, teamId = 100, championId = 1, stats = new() { champLevel = 18, kills = 10, assists = 20, deaths = 5, Win = true } }],
         participantIdentities = [new() { participantId = 1, player = new() { Puuid = "验收玩家", GameName = "验收玩家", TagLine = "测试" } }]
     };

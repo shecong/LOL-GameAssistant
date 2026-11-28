@@ -9,14 +9,29 @@ public sealed class MatchHonorsTests
 {
     internal static MatchHistoryGame Game() => new()
     {
-        HasFullParticipants = true, GameId = 123, GameDuration = 1800, QueueId = 420,
-        Participants = Enumerable.Range(1, 10).Select(id => new MatchParticipant {
-            participantId = id, championId = id, teamId = id <= 5 ? 100 : 200,
-            stats = new() { Win = id <= 5, kills = id % 5 == 1 ? 12 : 2, deaths = 3, assists = 4,
-                HasDamageResult = true, totalDamageDealtToChampions = id % 5 == 1 ? 40000 : 10000 }
+        HasFullParticipants = true,
+        GameId = 123,
+        GameDuration = 1800,
+        QueueId = 420,
+        Participants = Enumerable.Range(1, 10).Select(id => new MatchParticipant
+        {
+            participantId = id,
+            championId = id,
+            teamId = id <= 5 ? 100 : 200,
+            stats = new()
+            {
+                Win = id <= 5,
+                kills = id % 5 == 1 ? 12 : 2,
+                deaths = 3,
+                assists = 4,
+                HasDamageResult = true,
+                totalDamageDealtToChampions = id % 5 == 1 ? 40000 : 10000
+            }
         }).ToList(),
-        ParticipantIdentities = Enumerable.Range(1, 10).Select(id => new MatchIdentity {
-            ParticipantId = id, Player = new() { Puuid = "p" + id }
+        ParticipantIdentities = Enumerable.Range(1, 10).Select(id => new MatchIdentity
+        {
+            ParticipantId = id,
+            Player = new() { Puuid = "p" + id }
         }).ToList()
     };
 
@@ -97,12 +112,19 @@ public sealed class MatchHonorsTests
     [Fact]
     public void LegacySummaryAndDetailPreserveKillingSpree()
     {
-        var raw = new GameHeadModel.MatchHistoryResponse { Games = new() { Games = [new() {
+        var raw = new GameHeadModel.MatchHistoryResponse
+        {
+            Games = new()
+            {
+                Games = [new() {
             Participants = [new() { Stats = new() { LargestKillingSpree = 8, PentaKills = 1 } }]
-        }] } };
+        }]
+            }
+        };
         var summary = LegacyMatchReadModelMapper.ToDomain(raw)!.Games!.Games[0];
         Assert.Equal(8, summary.Participants[0].stats!.largestKillingSpree);
-        var detail = LegacyMatchReadModelMapper.ToDomain(new GameDetailModel.GameInfo {
+        var detail = LegacyMatchReadModelMapper.ToDomain(new GameDetailModel.GameInfo
+        {
             endOfGameResult = "Abort_Unexpected",
             participants = [new() { stats = new() { largestKillingSpree = 9, quadraKills = 1 } }]
         })!;

@@ -1,9 +1,8 @@
-﻿using SplitContainer = AntdUI.Splitter;
-using LOL_GameAssistant.Application.GameData;
+﻿using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.Application.Matches;
-using LOL_GameAssistant.Bootstrap;
 using LOL_GameAssistant.Domain.Matches;
 using LOL_GameAssistant.Helper;
+using SplitContainer = AntdUI.Splitter;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -21,6 +20,7 @@ public partial class BattleQueryForm
                     button.ColorScheme = scheme;
                     if (button.Type != AntdUI.TTypeMini.Primary) { button.DefaultBack = palette.SurfaceMuted; button.DefaultBorderColor = palette.Border; button.ForeColor = palette.TextPrimary; }
                     break;
+
                 case AntdUI.Select select: select.ColorScheme = scheme; select.ForeColor = palette.TextPrimary; select.BackColor = palette.SurfaceRaised; break;
                 case AntdUI.Input input: input.ColorScheme = scheme; input.BackColor = palette.SurfaceRaised; break;
                 case AntdUI.Pagination pages: pages.ColorScheme = scheme; break;
@@ -30,6 +30,7 @@ public partial class BattleQueryForm
             if (child is not MatchHistoryDetailPane) ApplyListWorkspaceTheme(child, palette);
         }
     }
+
     private IGameAssetService _listAssets = null!;
     private IChampionCatalog _listChampions = null!;
     private readonly SplitContainer _matchWorkspace = new() { Dock = DockStyle.Fill, SplitterWidth = 8, Panel1MinSize = 0, Panel2MinSize = 0 };
@@ -51,7 +52,9 @@ public partial class BattleQueryForm
     private int _filterMissingSummaryCount;
     private sealed record ChampionChoice(int? Id, string Name) { public override string ToString() => Id == null ? UiLanguage.T(Name) : Name; }
     private sealed record FilterChoice(string Value) { public override string ToString() => UiLanguage.T(Value); }
+
     private static string FilterValue(AntdUI.Select select) => (select.SelectedValue as FilterChoice)?.Value ?? "全部";
+
     private void RefreshFilterLanguage(object? sender, EventArgs args)
     {
         if (IsDisposed) return;
@@ -133,6 +136,7 @@ public partial class BattleQueryForm
         UiLanguage.Changed += RefreshFilterLanguage;
         Disposed += (_, _) => UiLanguage.Changed -= RefreshFilterLanguage;
     }
+
     private void LayoutListFilters()
     {
         if (_layingOutFilters || _viewBar == null || _listFilters.Controls.Count < 4) return;
@@ -176,12 +180,14 @@ public partial class BattleQueryForm
         }
         finally { _layingOutFilters = false; }
     }
+
     private void LayoutMatchWorkspace(bool reset = false)
     {
         // Details belong to the selected row. The second split panel stays closed,
         // so there is one full-width list and one vertical scrollbar at every size.
         if (!IsDisposed) ResizeMatchRows();
     }
+
     internal async Task SelectMatchAsync(MatchHistoryGame game, bool refresh = false)
     {
         if (IsDisposed || _currentPlayer == null || !_matchWorkspace.Visible ||
@@ -218,6 +224,7 @@ public partial class BattleQueryForm
             if (request.IsCurrent && !IsDisposed) _detailPane.SetError(error.Message);
         }
     }
+
     internal void CloseSelectedDetail()
     {
         _detailScope.Cancel(); _selectedGame = null;
@@ -227,6 +234,7 @@ public partial class BattleQueryForm
         if (!_matchWorkspace.IsDisposed) _matchWorkspace.Panel2Collapsed = true;
         ResizeMatchRows();
     }
+
     private void UpdateSummaryWidgets(IReadOnlyList<MatchHistoryGame> games, string puuid)
     {
         var confirmed = games.Where(g => g.IsCompletedGame()).Select(g => g.GetParticipant(puuid)?.stats).Where(s => s?.HasWinResult == true).ToArray();
@@ -248,7 +256,9 @@ public partial class BattleQueryForm
         }
         finally { _suppressListFilters = false; }
     }
+
     private bool HasListFilters => _selectedMode != "全部" || _selectedChampion != null || _selectedResult != "全部结果";
+
     private bool MatchesListFilters(MatchHistoryGame game, string puuid)
     {
         var mine = game.GetParticipant(puuid);

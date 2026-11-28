@@ -51,4 +51,3 @@ public class GameChatWidthCalibrationTests
         Assert.StartsWith(new string('\u3000', 4), calibrated);
     }
 }
-

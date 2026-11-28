@@ -1,7 +1,7 @@
-using System.Globalization;
 using LOL_GameAssistant.Application.Skins;
 using LOL_GameAssistant.Domain.Skins;
 using LOL_GameAssistant.Infrastructure.Skins;
+using System.Globalization;
 using Xunit;
 
 namespace LOL_GameAssistant.Tests;
@@ -9,6 +9,7 @@ namespace LOL_GameAssistant.Tests;
 public sealed class SkinCameraServiceTests
 {
     private const string Session = "1234567890abcdef";
+
     private sealed class CameraTransport : ISkinCoreTransport
     {
         public float Distance = 600.25f;
@@ -18,6 +19,7 @@ public sealed class SkinCameraServiceTests
         public string CameraId = "abcdef1234567890";
         public bool Mismatch, Unknown;
         public List<string[]> Calls = [];
+
         public Task<SkinCoreReply> InvokeAsync(IReadOnlyList<string> args, CancellationToken token)
         {
             Calls.Add(args.ToArray());
@@ -29,13 +31,30 @@ public sealed class SkinCameraServiceTests
                 if (Unknown) throw new SkinCoreException("request_outcome_unknown", true);
                 if (!Mismatch) Distance = float.Parse(args[2], CultureInfo.InvariantCulture);
             }
-            return Task.FromResult(new SkinCoreReply { Ok = true, Independent = true, OriginalRequired = false,
-                StateVerified = true, TransportHookReleased = true, Invoked = args[0] is "camera" or "restore" or "camera-view", Session = Session,
-                CameraDefaultViewDistance = DefaultViewDistance, CameraViewDistance = ViewDistance, CameraViewTarget = ViewTarget, CameraViewId = "aabbccdd11223344",
-                ReferenceSha256 = "profile", CameraId = CameraId, CameraDistance = Distance, Model = "Lux", ActiveModel = "Lux", ActiveSkin = 0,
-                Entries = [new() { EntryId = "0:-1", Model = "Lux", Name = "Base" }] });
+            return Task.FromResult(new SkinCoreReply
+            {
+                Ok = true,
+                Independent = true,
+                OriginalRequired = false,
+                StateVerified = true,
+                TransportHookReleased = true,
+                Invoked = args[0] is "camera" or "restore" or "camera-view",
+                Session = Session,
+                CameraDefaultViewDistance = DefaultViewDistance,
+                CameraViewDistance = ViewDistance,
+                CameraViewTarget = ViewTarget,
+                CameraViewId = "aabbccdd11223344",
+                ReferenceSha256 = "profile",
+                CameraId = CameraId,
+                CameraDistance = Distance,
+                Model = "Lux",
+                ActiveModel = "Lux",
+                ActiveSkin = 0,
+                Entries = [new() { EntryId = "0:-1", Model = "Lux", Name = "Base" }]
+            });
         }
     }
+
     [Fact]
     public async Task MultipleChangesRestoreExactFirstValue()
     {
@@ -47,6 +66,7 @@ public sealed class SkinCameraServiceTests
         Assert.Equal(2250, transport.ViewDistance); Assert.Equal(2250, transport.ViewTarget);
         Assert.Equal(new[] { "camera-view", Session, "2250" }, transport.Calls.Last());
     }
+
     [Fact]
     public async Task ToggleRestoresTheViewAndLimitCapturedForEachActivation()
     {
@@ -88,7 +108,8 @@ public sealed class SkinCameraServiceTests
     }
 
     [Theory]
-    [InlineData(2250f)] [InlineData(2400f)]
+    [InlineData(2250f)]
+    [InlineData(2400f)]
     public async Task PartialRestoreRetriesOriginalViewWithoutRewritingRestoredLimit(float originalView)
     {
         var transport = new CameraTransport { DefaultViewDistance = originalView };
@@ -102,6 +123,7 @@ public sealed class SkinCameraServiceTests
         Assert.Equal(originalView, transport.ViewDistance); Assert.Equal(originalView, transport.ViewTarget);
         Assert.Equal(2, transport.Calls.Count(c => c[0] == "camera"));
     }
+
     [Fact]
     public async Task MoveRejectsStaleSessionAndUnverifiedCurrentView()
     {
@@ -113,14 +135,19 @@ public sealed class SkinCameraServiceTests
         Assert.Equal("camera_view_write_not_verified", error.Code); Assert.True(error.OutcomeUnknown);
         Assert.Single(transport.Calls, c => c[0] == "camera-view"); Assert.Equal(600.25f, transport.Distance);
     }
+
     [Theory]
-    [InlineData(599f)] [InlineData(1701f)] [InlineData(float.NaN)] [InlineData(float.PositiveInfinity)]
+    [InlineData(599f)]
+    [InlineData(1701f)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
     public async Task InvalidDistancesNeverStartHost(float distance)
     {
         var transport = new CameraTransport(); var core = new NativeSkinCoreService(transport); core.SetEnabled(true);
         Assert.Equal("invalid_camera_distance", (await Assert.ThrowsAsync<SkinCoreException>(() => core.SetCameraAsync(Session, distance))).Code);
         Assert.Empty(transport.Calls);
     }
+
     [Fact]
     public async Task DisabledAndStaleSessionsNeverWrite()
     {
@@ -130,6 +157,7 @@ public sealed class SkinCameraServiceTests
         Assert.Equal("stale_session", (await Assert.ThrowsAsync<SkinCoreException>(() => core.SetCameraAsync("old", 1700))).Code);
         Assert.DoesNotContain(transport.Calls, c => c[0] == "camera");
     }
+
     [Fact]
     public async Task CameraReplacementDoesNotReceiveOldBaseline()
     {
@@ -138,6 +166,7 @@ public sealed class SkinCameraServiceTests
         Assert.Equal("camera_state_changed", (await Assert.ThrowsAsync<SkinCoreException>(() => core.RestoreCameraAsync(Session))).Code);
         Assert.Single(transport.Calls, c => c[0] == "camera");
     }
+
     [Fact]
     public async Task UnverifiedWritesRemainRestorableWithoutRetryingAutomatically()
     {
@@ -146,6 +175,7 @@ public sealed class SkinCameraServiceTests
         Assert.Single(transport.Calls, c => c[0] == "camera");
         transport.Mismatch = false; await core.RestoreCameraAsync(Session); Assert.Equal(600.25f, transport.Distance);
     }
+
     [Fact]
     public async Task UnknownWriteKeepsBaselineForManualRestore()
     {
@@ -154,8 +184,10 @@ public sealed class SkinCameraServiceTests
         transport.Unknown = false; transport.Distance = 1700;
         await core.RestoreCameraAsync(Session); Assert.Equal(600.25f, transport.Distance);
     }
+
     [Theory]
-    [InlineData(false)] [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task StopRestoresCameraBeforeHeroAndReportsCameraFailure(bool failRestore)
     {
         var transport = new CameraTransport(); var core = new NativeSkinCoreService(transport); core.SetEnabled(true);

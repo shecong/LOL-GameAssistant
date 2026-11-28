@@ -1,7 +1,7 @@
+using LOL_GameAssistant.Domain.Coaching;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using LOL_GameAssistant.Domain.Coaching;
 
 namespace LOL_GameAssistant.Infrastructure.Ai;
 
@@ -56,9 +56,17 @@ internal static class ActionableAdviceParser
             cards.Add(new CoachRecommendation("plan-" + id, opportunity.Category, priority, title, plan,
                 string.Join("\n", ids.Select(key => $"[{key}] {facts[key].Value}")), RecommendationSource.CloudAi, now.AddSeconds(opportunity.LifetimeSeconds))
             {
-                OpportunityId = opportunityId, ActionKey = action, EvidenceFields = ids, Steps = steps, Why = why,
-                Conditions = conditions, InvalidWhen = invalid, ExpectedOutcome = outcome, Fallback = fallback,
-                ContextVersion = version, GeneratedAt = now
+                OpportunityId = opportunityId,
+                ActionKey = action,
+                EvidenceFields = ids,
+                Steps = steps,
+                Why = why,
+                Conditions = conditions,
+                InvalidWhen = invalid,
+                ExpectedOutcome = outcome,
+                Fallback = fallback,
+                ContextVersion = version,
+                GeneratedAt = now
             });
         }
         if (cards.Count == 0) return Error(now);

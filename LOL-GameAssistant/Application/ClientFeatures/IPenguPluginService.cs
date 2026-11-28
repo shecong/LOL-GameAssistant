@@ -6,10 +6,16 @@ public sealed record PenguPluginStatus(bool Installed, bool Enabled, bool Loaded
 public interface IPenguPluginService
 {
     string PluginsDirectory { get; }
+
     void SelectDirectory(string directory);
+
     PenguPluginStatus Inspect();
+
     PenguPluginStatus Check();
+
     void Install();
+
     void SetEnabled(bool enabled);
+
     void Uninstall();
 }

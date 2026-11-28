@@ -40,8 +40,12 @@ public sealed class RecommendationCoordinator : IRecommendationCoordinator
 
     public RecommendationCoordinator(IAiCoachingService contexts, IAiRecommendationProvider provider, TimeProvider? clock = null, ILaneKnowledgeService? laneKnowledge = null)
     { _contexts = contexts; _provider = provider; _clock = clock ?? TimeProvider.System; _knowledge = laneKnowledge; }
-    public RecommendationState Current { get { lock (_sync) return _current; } }
+
+    public RecommendationState Current
+    { get { lock (_sync) return _current; } }
+
     public event Action<RecommendationState>? StateChanged;
+
     public void Start(AssistantSettings settings)
     {
         lock (_sync)
@@ -52,6 +56,7 @@ public sealed class RecommendationCoordinator : IRecommendationCoordinator
         }
         _ = RefreshAsync();
     }
+
     public void UpdateSettings(AssistantSettings settings)
     {
         bool refresh;
@@ -71,6 +76,7 @@ public sealed class RecommendationCoordinator : IRecommendationCoordinator
         }
         if (_started && refresh) _ = RefreshAsync();
     }
+
     public void NotifyGamePhaseChanged(string? phase)
     {
         lock (_sync)
@@ -85,6 +91,7 @@ public sealed class RecommendationCoordinator : IRecommendationCoordinator
         }
         _ = RefreshAsync();
     }
+
     public void ConfirmMatchup(string? champion)
     {
         lock (_sync)
@@ -99,6 +106,7 @@ public sealed class RecommendationCoordinator : IRecommendationCoordinator
         }
         _ = RefreshAsync();
     }
+
     public void RecordFeedback(string recommendationId, string feedback)
     {
         if (feedback is not ("有帮助" or "不适用")) return;
@@ -141,8 +149,11 @@ public sealed class RecommendationCoordinator : IRecommendationCoordinator
                     active && _context?.Phase is not ("ChampSelect" or "InProgress") && _requests > 0) ResetSession();
                 if (!active || _context is { MyChampionId: > 0 } && _context.MyChampionId != sampled.MyChampionId) _matchup = "";
                 if (!sampled.EnemyChampions.Contains(_matchup, StringComparer.Ordinal)) _matchup = "";
-                sampled = sampled with { MatchupChampion = _matchup,
-                    LaneKnowledge = _knowledge?.GetAdvice(sampled.MyChampion, sampled.MyRole, _matchup) ?? sampled.LaneKnowledge };
+                sampled = sampled with
+                {
+                    MatchupChampion = _matchup,
+                    LaneKnowledge = _knowledge?.GetAdvice(sampled.MyChampion, sampled.MyRole, _matchup) ?? sampled.LaneKnowledge
+                };
                 sampled = EnrichWindow(sampled);
                 string nextVersion = RecommendationPolicy.Version(sampled);
                 string trigger = RecommendationPolicy.Trigger(_context, sampled);
@@ -222,7 +233,7 @@ public sealed class RecommendationCoordinator : IRecommendationCoordinator
                 { Failure(RecommendationStatus.Failed, "分析失败：" + (result.Error ?? "服务未返回内容。")); return; }
                 var parsed = CloudRecommendationParser.Parse(result.Recommendation, now, context, strict: true);
                 if (parsed.Any(c => c.IsFormatError))
-                { Failure(RecommendationStatus.FormatError, "本次输出未通过行动与事实校验，已拦截空泛或依据不足的建议。稍后重试。" ); return; }
+                { Failure(RecommendationStatus.FormatError, "本次输出未通过行动与事实校验，已拦截空泛或依据不足的建议。稍后重试。"); return; }
                 _consecutiveFailures = 0; _retryAfter = DateTimeOffset.MinValue;
                 var newCards = parsed.Select(c => c with { ExpiresAt = c.ExpiresAt - (now - startedAt) })
                     .Where(c => _context != null && RecommendationPolicy.IsValid(c, _context, now) && !IsDismissed(c, now)).OrderByDescending(c => c.Priority).Take(3).ToArray();
@@ -240,12 +251,15 @@ public sealed class RecommendationCoordinator : IRecommendationCoordinator
         }
         catch (OperationCanceledException) { }
         catch (TimeoutException)
-        { cts.Cancel(); lock (_sync) { if (generation == _generation && !_disposed) Failure(RecommendationStatus.Failed, "本次分析超时，已取消；稍后重试。" ); } }
+        { cts.Cancel(); lock (_sync) { if (generation == _generation && !_disposed) Failure(RecommendationStatus.Failed, "本次分析超时，已取消；稍后重试。"); } }
         catch (Exception)
-        { lock (_sync) { if (generation == _generation && !_disposed) Failure(RecommendationStatus.Failed, "分析请求失败，请检查服务配置后重试。" ); } }
+        { lock (_sync) { if (generation == _generation && !_disposed) Failure(RecommendationStatus.Failed, "分析请求失败，请检查服务配置后重试。"); } }
         finally { lock (_sync) { if (ReferenceEquals(_requestCts, cts)) _requestCts = null; } cts.Dispose(); }
     }
-    private void Invalidate() { _generation++; _requestCts?.Cancel(); _cards = []; _resultStatus = RecommendationStatus.Collecting; }
+
+    private void Invalidate()
+    { _generation++; _requestCts?.Cancel(); _cards = []; _resultStatus = RecommendationStatus.Collecting; }
+
     private void ResetSession()
     { _sessionVersion++; _requests = 0; _history.Clear(); _samples.Clear(); _dismissedUntil.Clear(); _consecutiveFailures = 0; _retryAfter = DateTimeOffset.MinValue; _analyzedAt = null; _analyzedVersion = ""; _lastRequest = DateTimeOffset.MinValue; _matchup = ""; }
 
@@ -273,10 +287,14 @@ public sealed class RecommendationCoordinator : IRecommendationCoordinator
             window = new(sample.GameTimeSeconds - previous.GameTimeSeconds, cs - oldCs, deaths - oldDeaths);
         _samples.Enqueue(sample);
         while (_samples.Count > 65) _samples.Dequeue();
-        return sample with { FarmWindow = window, RecentAdvice = _history.TakeLast(3)
+        return sample with
+        {
+            FarmWindow = window,
+            RecentAdvice = _history.TakeLast(3)
             .Select(h => new RecentCoachingAdvice(h.Recommendation.OpportunityId, h.Recommendation.ActionKey, h.Recommendation.Title, h.Feedback,
                 h.Recommendation.Body, h.Recommendation.Conditions, h.Feedback != "不适用" &&
-                    RecommendationPolicy.IsValid(h.Recommendation, sample, _clock.GetUtcNow()))).ToArray() };
+                    RecommendationPolicy.IsValid(h.Recommendation, sample, _clock.GetUtcNow()))).ToArray()
+        };
     }
 
     private void Failure(RecommendationStatus status, string message)
@@ -285,6 +303,7 @@ public sealed class RecommendationCoordinator : IRecommendationCoordinator
         _retryAfter = _clock.GetUtcNow().AddSeconds(Math.Min(180, 15 * Math.Pow(2, Math.Min(4, _consecutiveFailures))));
         _resultStatus = status; _resultMessage = message; PublishCurrent();
     }
+
     private void PublishCurrent(string? message = null)
     {
         _cards = _context == null ? [] : _cards.Where(c => RecommendationPolicy.IsValid(c, _context, _clock.GetUtcNow())).ToArray();
@@ -293,6 +312,7 @@ public sealed class RecommendationCoordinator : IRecommendationCoordinator
         if (!_settings.RecommendationEnabled) { _cards = []; Publish(RecommendationStatus.Disabled, "AI 建议已关闭。", ""); }
         else Publish(_resultStatus, message ?? _resultMessage, _current.Trigger);
     }
+
     private void Publish(RecommendationStatus status, string diagnostic, string trigger)
     {
         if (_disposed) return;
@@ -307,6 +327,7 @@ public sealed class RecommendationCoordinator : IRecommendationCoordinator
         foreach (Action<RecommendationState> handler in StateChanged.GetInvocationList())
             try { handler(_current); } catch { /* 展示失败不影响调度。 */ }
     }
+
     public void Dispose()
     { lock (_sync) { if (_disposed) return; _disposed = true; _requestCts?.Cancel(); _timer?.Dispose(); _lifetime.Cancel(); } }
 }

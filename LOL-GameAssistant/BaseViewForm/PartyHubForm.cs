@@ -1,5 +1,3 @@
-using Button = AntdUI.Button;
-using Label = AntdUI.Label;
 using LOL_GameAssistant.Application.Lobby;
 using LOL_GameAssistant.Helper;
 
@@ -20,6 +18,7 @@ internal sealed class PartyHubForm : BorderlessAntdWindow, IThemeAware
     private readonly string? _suggestedName;
     private bool _busy;
     private sealed record Choice<T>(T Value, string Label) { public override string ToString() => Label; }
+
     internal PartyHubForm(IPartyService service, string? suggestedName = null)
     {
         _service = service; _suggestedName = suggestedName; Text = "开黑大厅"; Size = new Size(820, 620); MinimumSize = new Size(640, 530); StartPosition = FormStartPosition.CenterParent;
@@ -40,6 +39,7 @@ internal sealed class PartyHubForm : BorderlessAntdWindow, IThemeAware
         Controls.Add(_members); Controls.Add(body); Controls.Add(_state); AntdWindowChrome.AddHeader(this);
         Shown += async (_, _) => await RefreshAsync(); Disposed += (_, _) => _requests.Dispose(); UiTheme.Apply(this);
     }
+
     private async Task RefreshAsync()
     {
         if (_busy || IsDisposed) return;
@@ -62,6 +62,7 @@ internal sealed class PartyHubForm : BorderlessAntdWindow, IThemeAware
         catch (OperationCanceledException) { }
         catch (Exception e) { if (r.IsCurrent && !IsDisposed) _state.Text = "读取失败：" + e.Message; }
     }
+
     private async Task Run(Func<CancellationToken, Task<PartyActionResult>> action)
     {
         if (_busy || IsDisposed) return; _busy = true;
@@ -70,5 +71,7 @@ internal sealed class PartyHubForm : BorderlessAntdWindow, IThemeAware
         catch (Exception e) { if (!IsDisposed) _state.Text = e.Message; }
         finally { _busy = false; }
     }
-    public void ApplyTheme(ThemePalette p) { BackColor = p.Surface; _members.ForeColor = p.TextPrimary; _state.ForeColor = p.TextSecondary; }
+
+    public void ApplyTheme(ThemePalette p)
+    { BackColor = p.Surface; _members.ForeColor = p.TextPrimary; _state.ForeColor = p.TextSecondary; }
 }

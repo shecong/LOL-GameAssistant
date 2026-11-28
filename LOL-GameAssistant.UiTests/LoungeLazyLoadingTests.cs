@@ -1,8 +1,8 @@
-using System.Reflection;
 using LOL.Lounge;
 using LOL_GameAssistant.Application.LeagueClient;
 using LOL_GameAssistant.Infrastructure.Lounge;
 using Microsoft.AspNetCore.SignalR.Client;
+using System.Reflection;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;
@@ -11,6 +11,7 @@ public sealed class LoungeLazyLoadingTests
 {
     private static LoungeClient Client() => new(new LoungeLcuReader(
         SecondPhaseRegressionTests.Service<ILcuRequestSender>((_, _) => Task.FromResult<string?>(null))));
+
     private static LoungeMessage Message(long id, DateTimeOffset at) => new(id, "", "sender", "player", "region", "chat", "message", at);
 
     [Fact]

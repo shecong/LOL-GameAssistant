@@ -7,9 +7,16 @@ public sealed class CslolToolRunner(string executable) : ICslolToolRunner
 {
     private Process Create(IReadOnlyList<string> arguments)
     {
-        var start = new ProcessStartInfo(executable) { WorkingDirectory = Path.GetDirectoryName(executable)!,
-            UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true,
-            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8 };
+        var start = new ProcessStartInfo(executable)
+        {
+            WorkingDirectory = Path.GetDirectoryName(executable)!,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardError = true,
+            RedirectStandardOutput = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
         return new() { StartInfo = start };
     }
@@ -64,17 +71,23 @@ public sealed class CslolToolRunner(string executable) : ICslolToolRunner
         }
         return buffer.ToString();
     }
-    private static void Kill(Process process) { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+
+    private static void Kill(Process process)
+    { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+
     private sealed class OverlaySession : ICslolOverlaySession
     {
         private readonly Process _process;
         private int _disposed;
+
         public OverlaySession(Process process, Action<string> status)
         {
             _process = process; Pid = process.Id;
             Output = MonitorAsync(status);
         }
+
         public Task<string> Output { get; }
+
         private async Task<string> MonitorAsync(Action<string> status)
         {
             var reads = Task.WhenAll(ReadAsync(_process.StandardOutput, status), ReadAsync(_process.StandardError, status));
@@ -83,8 +96,10 @@ public sealed class CslolToolRunner(string executable) : ICslolToolRunner
             status(Volatile.Read(ref _disposed) == 0 ? "文件换肤进程已退出：" + string.Join('\n', lines) : "文件换肤进程已停止");
             return string.Join('\n', lines);
         }
+
         public bool IsRunning => Volatile.Read(ref _disposed) == 0 && !_process.HasExited;
         public int Pid { get; }
+
         public void Dispose()
         {
             lock (_process)

@@ -13,18 +13,33 @@ namespace LOL_GameAssistant.UiTests;
 public sealed class CompletePlayerHistoryRefreshTests
 {
     private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
+
     private static List<MatchHistoryGame?> History(int count) => Enumerable.Range(0, count)
         .Select(index => (MatchHistoryGame?)new MatchHistoryGame { GameId = 10000 - index, QueueId = index % 2 == 0 ? 420 : 450 }).ToList();
+
     private static MatchHistoryResponse Page(List<MatchHistoryGame?> rows, int begin, int count)
     {
         int taken = Math.Min(count, Math.Max(0, rows.Count - begin));
         var games = rows.Skip(begin).Take(taken).Select((game, index) => game?.CopyAtHistoryIndex(begin + index)).OfType<MatchHistoryGame>().ToList();
         bool more = begin + taken < rows.Count;
-        return new() { Games = new() { Games = games, GameCount = more ? begin + taken + 1 : begin + taken,
-            MissingSummaryCount = taken - games.Count, GameIndexBegin = begin, GameIndexEnd = begin + taken - 1,
-            HasMore = more, IsTotalKnown = !more, Source = "SGP" } };
+        return new()
+        {
+            Games = new()
+            {
+                Games = games,
+                GameCount = more ? begin + taken + 1 : begin + taken,
+                MissingSummaryCount = taken - games.Count,
+                GameIndexBegin = begin,
+                GameIndexEnd = begin + taken - 1,
+                HasMore = more,
+                IsTotalKnown = !more,
+                Source = "SGP"
+            }
+        };
     }
+
     private static CompletePlayerHistorySnapshot Snapshot(List<MatchHistoryGame?> rows) => new(Page(rows, 0, rows.Count), Now.AddHours(-1), Now.AddMinutes(-5));
+
     private static IMatchHistoryService Source(List<MatchHistoryGame?> rows, List<int> requests) => Service<IMatchHistoryService>((method, args) =>
     {
         Assert.Equal("GetPageAsync", method.Name);
@@ -156,26 +171,26 @@ public sealed class CompletePlayerHistoryRefreshTests
 
     [Fact]
     public void HomeShowsCachedModeCountsWhileFreshHistoryIsStillPending() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        string root = Path.Combine(Path.GetTempPath(), "sc-complete-home-" + Guid.NewGuid().ToString("N"));
-        try
-        {
-            var rows = History(600);
-            var pending = new TaskCompletionSource<MatchHistoryResponse?>();
-            var source = Service<IMatchHistoryService>((method, args) => method.Name == "GetDetailAsync"
-                ? Task.FromResult<MatchDetail?>(null) : (int)args[1]! == 0 ? pending.Task : Task.FromResult<MatchHistoryResponse?>(Page(rows, (int)args[1]!, 100)));
-            var matches = new CachedMatchHistoryService(source, root, _ => Task.FromResult("HN1"));
-            Pump(matches.SaveCompleteHistoryAsync("self", Snapshot(rows), default));
-            var assets = Service<IGameAssetService>((_, _) => Task.FromResult<GameAsset?>(null));
-            using var home = CreateHome(profiles: Service<IPlayerProfileService>((_, _) => Task.FromResult(Player("self"))),
-                matches: matches, recordFactory: () => new RecordForm(matches, assets));
-            var loading = home.LoadPlayerAsync(null);
-            PumpUntil(() => Field<AntdUI.Label>(home, "_modeScope").Text?.StartsWith("缓存统计：600") == true);
-            Assert.False(loading.IsCompleted);
-            pending.SetResult(Page(rows, 0, 250));
-            Pump(loading);
-            Assert.Equal("接口全部可读记录：600 场", Field<AntdUI.Label>(home, "_modeScope").Text);
-        }
-        finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
-    });
+            {
+                string root = Path.Combine(Path.GetTempPath(), "sc-complete-home-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    var rows = History(600);
+                    var pending = new TaskCompletionSource<MatchHistoryResponse?>();
+                    var source = Service<IMatchHistoryService>((method, args) => method.Name == "GetDetailAsync"
+                        ? Task.FromResult<MatchDetail?>(null) : (int)args[1]! == 0 ? pending.Task : Task.FromResult<MatchHistoryResponse?>(Page(rows, (int)args[1]!, 100)));
+                    var matches = new CachedMatchHistoryService(source, root, _ => Task.FromResult("HN1"));
+                    Pump(matches.SaveCompleteHistoryAsync("self", Snapshot(rows), default));
+                    var assets = Service<IGameAssetService>((_, _) => Task.FromResult<GameAsset?>(null));
+                    using var home = CreateHome(profiles: Service<IPlayerProfileService>((_, _) => Task.FromResult(Player("self"))),
+                        matches: matches, recordFactory: () => new RecordForm(matches, assets));
+                    var loading = home.LoadPlayerAsync(null);
+                    PumpUntil(() => Field<AntdUI.Label>(home, "_modeScope").Text?.StartsWith("缓存统计：600") == true);
+                    Assert.False(loading.IsCompleted);
+                    pending.SetResult(Page(rows, 0, 250));
+                    Pump(loading);
+                    Assert.Equal("接口全部可读记录：600 场", Field<AntdUI.Label>(home, "_modeScope").Text);
+                }
+                finally { if (Directory.Exists(root)) Directory.Delete(root, true); }
+            });
 }

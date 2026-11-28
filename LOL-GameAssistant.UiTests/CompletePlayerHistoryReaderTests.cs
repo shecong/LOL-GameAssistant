@@ -17,9 +17,19 @@ public sealed class CompletePlayerHistoryReaderTests
             int consumed = Math.Min(count, total - begin);
             var rows = Enumerable.Range(begin, consumed).Where(i => i < 250 || i >= 350)
                 .Select(i => new MatchHistoryGame { GameId = i + 1, QueueId = i % 2 == 0 ? 420 : 450 }).ToList();
-            return new() { Games = new() { Games = rows, GameIndexBegin = begin, GameIndexEnd = begin + consumed - 1,
-                MissingSummaryCount = consumed - rows.Count, HasMore = consumed == count,
-                IsTotalKnown = consumed < count, GameCount = begin + consumed + (consumed == count ? 1 : 0) } };
+            return new()
+            {
+                Games = new()
+                {
+                    Games = rows,
+                    GameIndexBegin = begin,
+                    GameIndexEnd = begin + consumed - 1,
+                    MissingSummaryCount = consumed - rows.Count,
+                    HasMore = consumed == count,
+                    IsTotalKnown = consumed < count,
+                    GameCount = begin + consumed + (consumed == count ? 1 : 0)
+                }
+            };
         }
         var source = Service<IMatchHistoryService>((method, args) =>
         {
@@ -43,9 +53,18 @@ public sealed class CompletePlayerHistoryReaderTests
     [InlineData(false)]
     public async Task CachedOrRepeatedPagesNeverBecomeCompleteTotals(bool cached)
     {
-        MatchHistoryResponse Page(bool more) => new() { Games = new() { GameIndexBegin = more ? 0 : 1,
-            GameIndexEnd = more ? 0 : 1, GameCount = 2, HasMore = more, IsTotalKnown = !more,
-            Games = [new() { GameId = 42 }] } };
+        MatchHistoryResponse Page(bool more) => new()
+        {
+            Games = new()
+            {
+                GameIndexBegin = more ? 0 : 1,
+                GameIndexEnd = more ? 0 : 1,
+                GameCount = 2,
+                HasMore = more,
+                IsTotalKnown = !more,
+                Games = [new() { GameId = 42 }]
+            }
+        };
         var next = Page(false); next.IsCached = cached;
         var source = Service<IMatchHistoryService>((_, _) => Task.FromResult<MatchHistoryResponse?>(next));
         await Assert.ThrowsAsync<IOException>(() => CompletePlayerHistoryReader.ReadAsync(source, "player", Page(true), _ => { }, default));
@@ -57,8 +76,17 @@ public sealed class CompletePlayerHistoryReaderTests
         using var cancellation = new CancellationTokenSource();
         int requests = 0;
         var source = Service<IMatchHistoryService>((_, _) => { requests++; throw new InvalidOperationException(); });
-        var seed = new MatchHistoryResponse { Games = new() { Games = [new() { GameId = 1 }],
-            GameCount = 2, GameIndexEnd = 0, HasMore = true, IsTotalKnown = false } };
+        var seed = new MatchHistoryResponse
+        {
+            Games = new()
+            {
+                Games = [new() { GameId = 1 }],
+                GameCount = 2,
+                GameIndexEnd = 0,
+                HasMore = true,
+                IsTotalKnown = false
+            }
+        };
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CompletePlayerHistoryReader.ReadAsync(source, "player", seed,
             _ => cancellation.Cancel(), cancellation.Token));
         Assert.Equal(0, requests);

@@ -1,7 +1,7 @@
+using LOL_GameAssistant.Application.Skins;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
-using LOL_GameAssistant.Application.Skins;
 
 namespace LOL_GameAssistant.Infrastructure.Skins;
 
@@ -13,11 +13,14 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
     private readonly Func<HttpMessageHandler> _httpHandlerFactory;
     private readonly SemaphoreSlim _install = new(1, 1), _download = new(1, 1);
     private CslolSkinService? _service;
+
     private static readonly string[] Required = ["Data/Skins/skins.plskin", "Data/Skins/manifest.json",
         "Tools/Cslol/hashes.game.txt", "Tools/Cslol/mod-tools.exe", "Tools/Cslol/cslol-dll.dll"];
+
     private static readonly HashSet<string> Allowed = new(Required.Concat([
         "Tools/Cslol/ritobin_cli.exe", "Tools/Cslol/wad-extract.exe", "Tools/Cslol/wad-make.exe",
         "Tools/Cslol/README.md", "Tools/Cslol/SHA256SUMS.json", "resource-version.json"]), StringComparer.Ordinal);
+
     public OptionalCslolSkinService(string bundled, string cache, string work, string sourceConfig,
         Func<bool> memoryEnabled, Func<bool>? gameRunning = null, Func<HttpMessageHandler>? httpHandlerFactory = null)
     {
@@ -25,12 +28,15 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
         _memoryEnabled = memoryEnabled; _gameRunning = gameRunning ?? CslolSkinService.IsGameRunning;
         _httpHandlerFactory = httpHandlerFactory ?? (() => new HttpClientHandler { AllowAutoRedirect = false });
     }
+
     public event Action<string>? StatusChanged;
+
     public bool IsAvailable => Service.IsAvailable;
     public bool IsRunning => _service?.IsRunning == true;
     public IReadOnlyList<CslolSkinEntry> Catalog => _service?.Catalog ?? [];
     public string CatalogPatch => _service?.CatalogPatch ?? "";
     private CslolSkinService Service => _service ??= CreateService(ResolveRoot());
+
     private string ResolveRoot()
     {
         string pointer = Path.Combine(_cache, "current.txt");
@@ -45,6 +51,7 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
         }
         return _bundled;
     }
+
     private CslolSkinService CreateService(string root)
     {
         string library = Path.Combine(root, "Data", "Skins", "skinlib");
@@ -55,11 +62,13 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
         service.StatusChanged += text => StatusChanged?.Invoke(text);
         return service;
     }
+
     public Task<IReadOnlyList<CslolSkinEntry>> LoadCatalogAsync(CancellationToken cancellationToken = default)
     {
         if (!IsAvailable) throw new FileNotFoundException("尚未安装文件换肤资源，请点击“下载资源”或“导入资源包”。");
         return Service.LoadCatalogAsync(cancellationToken);
     }
+
     public async Task<CslolApplyResult> ApplyAsync(string gamePath, IReadOnlyList<CslolSkinEntry> entries,
         bool ignoreConflict = false, CancellationToken cancellationToken = default)
     {
@@ -67,9 +76,11 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
         try { return await Service.ApplyAsync(gamePath, entries, ignoreConflict, cancellationToken).ConfigureAwait(false); }
         finally { _install.Release(); }
     }
+
     public Task<CslolApplyResult> StopAsync() => _service?.StopAsync() ?? Task.FromResult(new CslolApplyResult { Ok = true });
 
     public Task ImportResourcesAsync(string archive, CancellationToken token = default) => ImportCoreAsync(archive, null, token);
+
     private async Task ImportCoreAsync(string archive, FileSkinResourceRelease? release, CancellationToken token)
     {
         await _install.WaitAsync(token).ConfigureAwait(false);
@@ -160,6 +171,7 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         { StatusChanged?.Invoke("资源已安装，旧文件暂时无法清理：" + error.Message); }
     }
+
     private void CleanupVersionsCore(string current, string previous)
     {
         foreach (string directory in Directory.EnumerateDirectories(_cache))
@@ -303,5 +315,6 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
         }
         finally { _download.Release(); }
     }
+
     public void Dispose() => _service?.Dispose();
 }

@@ -95,6 +95,7 @@ public sealed class LcuChampionSkinResourceService(ILcuRequestSender lcu, Func<s
         if (string.IsNullOrWhiteSpace(json)) return null;
         try { return JToken.Parse(json); } catch (Newtonsoft.Json.JsonException) { return null; }
     }
+
     internal static SkinQuality ReadQuality(string? rarity, bool isBase) => isBase ? SkinQuality.Base : rarity?.Trim().ToLowerInvariant() switch
     {
         "knorarity" => SkinQuality.Standard,
@@ -106,6 +107,7 @@ public sealed class LcuChampionSkinResourceService(ILcuRequestSender lcu, Func<s
         "ktranscendent" => SkinQuality.Transcendent,
         _ => SkinQuality.Unknown
     };
+
     private static string[] ReadPaths(JObject skin) => new[] { "splashPath", "uncenteredSplashPath", "chromaPath", "tilePath", "loadScreenPath" }
         .Select(field => NormalizeAssetPath(skin.Value<string>(field))).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
@@ -118,6 +120,7 @@ public sealed class LcuChampionSkinResourceService(ILcuRequestSender lcu, Func<s
         if (path.StartsWith("/ASSETS/", StringComparison.OrdinalIgnoreCase)) return "/lol-game-data/assets" + path;
         return null;
     }
+
     private static bool IsImage(byte[]? bytes) => bytes is { Length: >= 12 } &&
         ((bytes[0] == 0xff && bytes[1] == 0xd8) || (bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4e && bytes[3] == 0x47) ||
          (bytes[0] == 'R' && bytes[1] == 'I' && bytes[8] == 'W' && bytes[9] == 'E'));

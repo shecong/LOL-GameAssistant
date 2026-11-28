@@ -1,7 +1,4 @@
-﻿using ComboBox = AntdUI.Select;
-using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
-using PictureBox = AntdUI.Avatar;
-using LOL_GameAssistant.Application.LeagueClient;
+﻿using LOL_GameAssistant.Application.LeagueClient;
 using LOL_GameAssistant.Application.Settings;
 using LOL_GameAssistant.Bootstrap;
 using LOL_GameAssistant.Domain.LeagueClient;
@@ -9,13 +6,15 @@ using LOL_GameAssistant.Domain.Settings;
 using LOL_GameAssistant.Helper;
 using Microsoft.Win32;
 using System.Diagnostics;
+using ComboBox = AntdUI.Select;
+using PictureBox = AntdUI.Avatar;
+using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
 
 namespace LOL_GameAssistant.BaseViewForm
 {
     /// <summary>设置页：读取、编辑并保存助手各功能的配置。</summary>
     public partial class SettingForm : UserControl, IThemeAware
     {
-
         private AssistantSettings _config;
         private bool _isLoading = true;
         private bool _autoSaveEventsBound;
@@ -45,6 +44,7 @@ namespace LOL_GameAssistant.BaseViewForm
                     layout.BackColor = palette.SurfaceRaised;
             }
         }
+
         private readonly Dictionary<(ToolTip Tip, Control Control), string> _originalTips = new();
         private readonly HashSet<Control> _featureTipTargets = [];
         private Control? _activeFeatureTipControl;
@@ -111,13 +111,19 @@ namespace LOL_GameAssistant.BaseViewForm
         private readonly AntdUI.Checkbox _autoLaunchClient = new() { Text = "启动助手时直接启动 LOL 客户端", AutoSize = true };
         private readonly AntdUI.Label _clientStatus = new() { AutoSize = true, ForeColor = Color.DimGray };
         private readonly AntdUI.Button _launchClientButton = new() { Text = "立即启动 LOL", AutoSize = true };
+
         private readonly AntdUI.InputNumber _opacity = new()
         {
-            Minimum = 40, Maximum = 100, Width = 130,
-            Height = UiMetrics.ControlHeight, AlwaysShowControl = true
+            Minimum = 40,
+            Maximum = 100,
+            Width = 130,
+            Height = UiMetrics.ControlHeight,
+            AlwaysShowControl = true
         };
+
         // Select.ReadOnly also blocks opening the menu; List prevents typing while allowing selection.
         private readonly AntdUI.Select _themeMode = new() { List = true, DropDownArrow = true, Width = 160, Height = UiMetrics.ControlHeight };
+
         private readonly AntdUI.Select _languageMode = new() { List = true, DropDownArrow = true, Width = 160, Height = UiMetrics.ControlHeight };
         private readonly AntdUI.Input _hotkey = new() { ReadOnly = true, Width = 160, TabStop = true };
         private readonly AntdUI.Checkbox _battleOverlayEnabled = new() { Text = "启用局内双方对局信息面板", AutoSize = true };
@@ -631,7 +637,6 @@ namespace LOL_GameAssistant.BaseViewForm
             _enemyJungleRouteHotkey.Enter += (_, _) => Program.GameMain?.SetWindowHotkeyCapturePaused(true);
             _enemyJungleRouteHotkey.Leave += (_, _) => Program.GameMain?.SetWindowHotkeyCapturePaused(false);
 
-
             _gameKdaAnnouncementEnabled.CheckedChanged += (_, _) =>
             {
                 _gameKdaOnePlayerPerLine.Enabled = true;
@@ -728,8 +733,12 @@ namespace LOL_GameAssistant.BaseViewForm
             var widthTest = new AntdUI.Button { Name = "TestKdaChatWidth", Text = "测试每行字数", AutoSize = true };
             var widthTestStatus = new AntdUI.Label
             {
-                AutoSize = true, AutoSizeMode = AntdUI.TAutoSize.Height, TextMultiLine = true,
-                TextAlign = ContentAlignment.TopLeft, Dock = DockStyle.Top, ForeColor = Color.DimGray
+                AutoSize = true,
+                AutoSizeMode = AntdUI.TAutoSize.Height,
+                TextMultiLine = true,
+                TextAlign = ContentAlignment.TopLeft,
+                Dock = DockStyle.Top,
+                ForeColor = Color.DimGray
             };
             widthTest.Click += async (_, _) =>
             {
@@ -1396,7 +1405,7 @@ namespace LOL_GameAssistant.BaseViewForm
 
         #endregion 外部调用
 
-        #endregion 定时执行方法
+        #endregion 本地缓存
 
         /// <summary>加载基础配置并同步到设置控件。</summary>
         private async Task LoadBase()

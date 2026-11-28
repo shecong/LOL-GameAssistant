@@ -1,8 +1,8 @@
-﻿using LOL_GameAssistant.Helper;
-using LOL_GameAssistant.Application.Builds;
+﻿using LOL_GameAssistant.Application.Builds;
 using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.Application.LeagueClient;
 using LOL_GameAssistant.Domain.Builds;
+using LOL_GameAssistant.Helper;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System.Net.Http.Headers;
@@ -12,27 +12,33 @@ namespace LOL_GameAssistant.Infrastructure.LeagueClient;
 
 /// <summary>
 /// OP.GG → LCU 的一键配置实现。
-/// 数据来自 OP.GG 的公开英雄接口；写入仅使用本机 LCU 的符文页与自定义物品集端点。
+/// 数据来自 OP.GG 的公开英雄接口，配置通过本机 LCU 写入，并清理游戏商店中的旧助手物品集缓存。
 /// 不读取游戏内存、不注入游戏进程。只替换本助手创建的符文页；用户页面保持原样。
 /// </summary>
 public sealed partial class OpggBuildApplyService : IOpggBuildApplyService
 {
-    private const string ManagedRunePrefix = "LOL助手 OP.GG · ";
-    private const string PersonalRunePrefix = "LOL助手 个人 · ";
-    private const string ManagedItemPrefix = "LOL助手 OP.GG · ";
+    private const string ManagedRunePrefix = GameItemSetCache.RecommendedTitlePrefix;
+    private const string PersonalRunePrefix = GameItemSetCache.PersonalTitlePrefix;
     private static readonly HttpClient OpggHttp = CreateHttpClient();
 
     private readonly Action<PersonalRunePreset>? _recordAppliedRune;
     private readonly ILcuRequestSender _lcu;
     private readonly IChampionCatalog _championCatalog;
+    private readonly GameItemSetCache? _itemSetCache;
 
     /// <summary>初始化 OpggBuildApplyService 的实例状态，并保存传入的依赖或数据。</summary>
     public OpggBuildApplyService(ILcuRequestSender lcu, IChampionCatalog championCatalog,
-        Action<PersonalRunePreset>? recordAppliedRune = null)
+        Action<PersonalRunePreset>? recordAppliedRune = null) : this(lcu, championCatalog, recordAppliedRune, null)
+    {
+    }
+
+    internal OpggBuildApplyService(ILcuRequestSender lcu, IChampionCatalog championCatalog,
+        Action<PersonalRunePreset>? recordAppliedRune, GameItemSetCache? itemSetCache)
     {
         _recordAppliedRune = recordAppliedRune;
         _lcu = lcu;
         _championCatalog = championCatalog;
+        _itemSetCache = itemSetCache;
     }
 
     public async Task<IReadOnlyList<PersonalRunePreset>> GetLocalRunePagesAsync(CancellationToken cancellationToken = default)
@@ -41,7 +47,8 @@ public sealed partial class OpggBuildApplyService : IOpggBuildApplyService
         return pages.OfType<JObject>().Where(page => page["selectedPerkIds"] is JArray { Count: >= 6 })
             .Select(page => new PersonalRunePreset
             {
-                Name = page.Value<string>("name") ?? "客户端符文页", Source = "客户端符文页",
+                Name = page.Value<string>("name") ?? "客户端符文页",
+                Source = "客户端符文页",
                 PrimaryStyleId = page.Value<int?>("primaryStyleId") ?? 0,
                 SubStyleId = page.Value<int?>("subStyleId") ?? 0,
                 RunePerkIds = page["selectedPerkIds"]!.Values<int>().ToList()
@@ -125,12 +132,21 @@ public sealed partial class OpggBuildApplyService : IOpggBuildApplyService
     private void RecordAppliedRune(int championId, string role, OpggBuildOption option, string label)
     {
         if (_recordAppliedRune == null) return;
-        var preset = new PersonalRunePreset { Name = label, ChampionId = championId, Mode = option.Mode,
-            Position = PersonalRunePresetResolver.NormalizePosition(role), PrimaryStyleId = option.PrimaryStyleId,
-            SubStyleId = option.SubStyleId, RunePerkIds = option.RunePerkIds.ToList(),
-            SummonerSpellIds = option.SummonerSpellIds?.ToList() ?? [], Source = "应用记录", AutoApply = false,
+        var preset = new PersonalRunePreset
+        {
+            Name = label,
+            ChampionId = championId,
+            Mode = option.Mode,
+            Position = PersonalRunePresetResolver.NormalizePosition(role),
+            PrimaryStyleId = option.PrimaryStyleId,
+            SubStyleId = option.SubStyleId,
+            RunePerkIds = option.RunePerkIds.ToList(),
+            SummonerSpellIds = option.SummonerSpellIds?.ToList() ?? [],
+            Source = "应用记录",
+            AutoApply = false,
             LastAppliedAt = DateTimeOffset.Now,
-            ItemBlocks = new List<PersonalItemBlock> { new("出门装", option.StarterItemIds.ToList()), new("核心装", option.CoreItemIds.ToList()), new("可选装备", option.SituationalItemIds.ToList()) } };
+            ItemBlocks = new List<PersonalItemBlock> { new("出门装", option.StarterItemIds.ToList()), new("核心装", option.CoreItemIds.ToList()), new("可选装备", option.SituationalItemIds.ToList()) }
+        };
         if (!preset.IsValid) return;
         try { _recordAppliedRune(preset); }
         catch { /* 本地记录失败不改变客户端已经成功写入的结果。 */ }
@@ -483,35 +499,35 @@ public sealed partial class OpggBuildApplyService : IOpggBuildApplyService
             .DistinctBy(item => string.Join(',', ReadIds(item["ids"]).Order())).Take(8).ToList();
         // 先轮换数据源实际提供的符文与出装，再补充其余组合；不伪造联合样本胜率。
         for (int round = 0; round < Math.Max(1, runeVariants.Count); round++)
-        foreach (JObject coreVariant in coreVariants)
-        {
-            rune = runeVariants.Count == 0 ? null : runeVariants[(coreVariants.IndexOf(coreVariant) + round) % runeVariants.Count];
-            runePerks = ReadIds(rune?["primary_rune_ids"]).Concat(ReadIds(rune?["secondary_rune_ids"]))
-                .Concat(ReadIds(rune?["stat_mod_ids"])).ToList();
-            var core = ReadIds(coreVariant["ids"]);
-            if (boot > 0 && !core.Contains(boot)) core.Insert(Math.Min(1, core.Count), boot);
-            var alternateFrequency = new Dictionary<int, int>();
-            foreach (JObject alternate in allCore.Where(item => !ReferenceEquals(item, coreVariant)).Take(8))
+            foreach (JObject coreVariant in coreVariants)
             {
-                int weight = Math.Max(1, alternate.Value<int?>("play") ?? 1);
-                foreach (int id in ReadIds(alternate["ids"]).Where(id => !core.Contains(id)))
-                    alternateFrequency[id] = alternateFrequency.GetValueOrDefault(id) + weight;
-            }
+                rune = runeVariants.Count == 0 ? null : runeVariants[(coreVariants.IndexOf(coreVariant) + round) % runeVariants.Count];
+                runePerks = ReadIds(rune?["primary_rune_ids"]).Concat(ReadIds(rune?["secondary_rune_ids"]))
+                    .Concat(ReadIds(rune?["stat_mod_ids"])).ToList();
+                var core = ReadIds(coreVariant["ids"]);
+                if (boot > 0 && !core.Contains(boot)) core.Insert(Math.Min(1, core.Count), boot);
+                var alternateFrequency = new Dictionary<int, int>();
+                foreach (JObject alternate in allCore.Where(item => !ReferenceEquals(item, coreVariant)).Take(8))
+                {
+                    int weight = Math.Max(1, alternate.Value<int?>("play") ?? 1);
+                    foreach (int id in ReadIds(alternate["ids"]).Where(id => !core.Contains(id)))
+                        alternateFrequency[id] = alternateFrequency.GetValueOrDefault(id) + weight;
+                }
 
-            int matches = coreVariant.Value<int?>("play") ?? 0;
-            options.Add(new OpggBuildOption(
-                options.Count + 1,
-                ReadIds(firstStarter?["ids"]),
-                core,
-                alternateFrequency.OrderByDescending(item => item.Value).Select(item => item.Key).Take(6).ToList(),
-                rune?.Value<int?>("primary_page_id") ?? 0,
-                rune?.Value<int?>("secondary_page_id") ?? 0,
-                runePerks,
-                matches,
-                coreVariant.Value<int?>("win") ?? 0,
-                summonerSpells,
-                mode));
-        }
+                int matches = coreVariant.Value<int?>("play") ?? 0;
+                options.Add(new OpggBuildOption(
+                    options.Count + 1,
+                    ReadIds(firstStarter?["ids"]),
+                    core,
+                    alternateFrequency.OrderByDescending(item => item.Value).Select(item => item.Key).Take(6).ToList(),
+                    rune?.Value<int?>("primary_page_id") ?? 0,
+                    rune?.Value<int?>("secondary_page_id") ?? 0,
+                    runePerks,
+                    matches,
+                    coreVariant.Value<int?>("win") ?? 0,
+                    summonerSpells,
+                    mode));
+            }
         var augments = data["augment_group"]?.OfType<JObject>()
             .SelectMany(group => group["augments"]?.OfType<JObject>()
                 .Select(augment => new OpggAugmentRecommendation(
@@ -757,28 +773,34 @@ public sealed partial class OpggBuildApplyService : IOpggBuildApplyService
         string label,
         CancellationToken cancellationToken)
     {
-        JObject? currentSummoner = await ReadObjectAsync("/lol-summoner/v1/current-summoner", cancellationToken).ConfigureAwait(false);
-        long? summonerId = currentSummoner?.Value<long?>("summonerId");
-        if (!summonerId.HasValue || summonerId <= 0)
+        string cleanup = await WriteManagedItemSetAsync(championId, GameItemSetCache.RecommendedTitlePrefix + label,
+            BuildItemBlocks(build), cancellationToken).ConfigureAwait(false);
+        return "出装已更新到助手物品集（旧助手方案已替换）" + cleanup;
+    }
+
+    private async Task<string> WriteManagedItemSetAsync(int championId, string title, JArray blocks, CancellationToken token)
+    {
+        var summoner = await ReadObjectAsync("/lol-summoner/v1/current-summoner", token).ConfigureAwait(false);
+        if (summoner?.Value<long?>("summonerId") is not > 0)
             throw new InvalidOperationException("未读取到当前召唤师，无法写入自定义物品集。");
-
-        string endpoint = $"/lol-item-sets/v1/item-sets/{summonerId.Value}/sets";
-        JObject? wrapper = await ReadObjectAsync(endpoint, cancellationToken).ConfigureAwait(false);
-        if (wrapper?["itemSets"] is not JArray)
+        string endpoint = $"/lol-item-sets/v1/item-sets/{summoner.Value<long>("summonerId")}/sets";
+        var wrapper = await ReadObjectAsync(endpoint, token).ConfigureAwait(false);
+        if (wrapper?["itemSets"] is not JArray existingSets)
             throw new InvalidOperationException("无法读取现有物品集，已停止写入以避免覆盖客户端原有配置。");
-        var existingSets = (JArray)wrapper["itemSets"]!;
-        var preservedSets = existingSets.Where(itemSet => !IsManagedItemSet(itemSet)).Select(s => s.DeepClone()).ToList();
 
+        var managedSets = existingSets.OfType<JObject>().Where(GameItemSetCache.IsManaged).ToArray();
+        var preservedSets = new JArray(existingSets.Where(item => item is not JObject set || !GameItemSetCache.IsManaged(set))
+            .Select(item => item.DeepClone()));
         var newSet = new JObject
         {
-            ["uid"] = ManagedItemSetUid(existingSets, championId),
-            ["title"] = ManagedItemPrefix + label,
+            ["uid"] = ManagedItemSetUid(managedSets, championId),
+            ["title"] = title,
             ["type"] = "custom",
             ["mode"] = "any",
             ["map"] = "any",
             ["associatedChampions"] = new JArray(championId),
             ["associatedMaps"] = new JArray(11, 12),
-            ["blocks"] = BuildItemBlocks(build),
+            ["blocks"] = blocks,
             ["preferredItemSlots"] = new JArray(),
             ["sortrank"] = 0,
             ["startedFrom"] = "blank"
@@ -786,21 +808,17 @@ public sealed partial class OpggBuildApplyService : IOpggBuildApplyService
         preservedSets.Add(newSet);
         string body = new JObject
         {
-            ["accountId"] = wrapper?.Value<long?>("accountId") ?? currentSummoner?.Value<long?>("accountId") ?? 0,
-            ["itemSets"] = new JArray(preservedSets),
+            ["accountId"] = wrapper.Value<long?>("accountId") ?? summoner.Value<long?>("accountId") ?? 0,
+            ["itemSets"] = preservedSets,
             ["timestamp"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
         }.ToString(Formatting.None);
-        if (!await _lcu.PutAsync(endpoint, body, cancellationToken).ConfigureAwait(false))
+        if (!await _lcu.PutAsync(endpoint, body, token).ConfigureAwait(false))
             throw new InvalidOperationException("客户端拒绝写入自定义物品集。");
-        return "出装已更新到助手物品集（旧助手方案已替换）";
+        return _itemSetCache == null ? "" : await _itemSetCache.CleanAsync(preservedSets, token).ConfigureAwait(false);
     }
 
-    private static bool IsManagedItemSet(JToken itemSet) =>
-        (itemSet.Value<string>("title") ?? "").StartsWith(ManagedItemPrefix, StringComparison.Ordinal) ||
-        (itemSet.Value<string>("title") ?? "").StartsWith(PersonalRunePrefix, StringComparison.Ordinal);
-
-    private static string ManagedItemSetUid(JArray sets, int championId) =>
-        sets.OfType<JObject>().Where(IsManagedItemSet)
+    private static string ManagedItemSetUid(IEnumerable<JObject> sets, int championId) =>
+        sets
             .OrderByDescending(s => s["associatedChampions"]?.Values<int>().Contains(championId) == true)
             .Select(s => s.Value<string>("uid")).FirstOrDefault(uid => !string.IsNullOrWhiteSpace(uid)) ?? Guid.NewGuid().ToString();
 

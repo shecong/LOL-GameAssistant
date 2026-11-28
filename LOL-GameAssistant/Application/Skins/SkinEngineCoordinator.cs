@@ -9,9 +9,12 @@ public sealed class SkinEngineCoordinator(ISkinCoreService memory, ICslolSkinSer
     IResourceSkinLoader? resourceLoader = null) : ISkinEngineCoordinator
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
+
     public event Action? Changed;
+
     public bool IsEnabled(SkinEngineMode mode) => mode != SkinEngineMode.None && settings.Load().SkinEngineMode == mode
         && (mode != SkinEngineMode.Memory || memory.Enabled);
+
     public async Task SelectAsync(SkinEngineMode mode, CancellationToken token = default)
     {
         await _gate.WaitAsync(token).ConfigureAwait(false);
@@ -21,6 +24,7 @@ public sealed class SkinEngineCoordinator(ISkinCoreService memory, ICslolSkinSer
         }
         finally { _gate.Release(); Notify(); }
     }
+
     public async Task SetEnabledAsync(SkinEngineMode mode, bool enabled, CancellationToken token = default)
     {
         if (mode == SkinEngineMode.None || !Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
@@ -50,6 +54,7 @@ public sealed class SkinEngineCoordinator(ISkinCoreService memory, ICslolSkinSer
         }
         finally { _gate.Release(); Notify(); }
     }
+
     private async Task SelectCoreAsync(SkinEngineMode mode, CancellationToken token)
     {
         if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
@@ -75,6 +80,7 @@ public sealed class SkinEngineCoordinator(ISkinCoreService memory, ICslolSkinSer
         await memory.SuspendAsync(token).ConfigureAwait(false);
         SaveMode(mode);
     }
+
     private async Task StopResourcesAsync(CancellationToken token)
     {
         var games = new[] { resources?.State.GameDirectory, settings.Load().CslolGamePath }
@@ -83,11 +89,13 @@ public sealed class SkinEngineCoordinator(ISkinCoreService memory, ICslolSkinSer
         if (resourceLoader != null)
             foreach (var game in games) await resourceLoader.DisableAsync(game!, token).ConfigureAwait(false);
     }
+
     private async Task StopFilesAsync()
     {
         var stopped = await files.StopAsync().ConfigureAwait(false);
         if (!stopped.Ok || files.IsRunning) throw new InvalidOperationException("游戏外换肤尚未停止：" + stopped.Message);
     }
+
     private void SaveMode(SkinEngineMode mode)
     {
         settings.Update(config =>
@@ -98,6 +106,7 @@ public sealed class SkinEngineCoordinator(ISkinCoreService memory, ICslolSkinSer
             config.RankBorderAutoApplyEnabled = false;
         });
     }
+
     private void Notify()
     {
         if (Changed == null) return;
@@ -108,7 +117,10 @@ public sealed class SkinEngineCoordinator(ISkinCoreService memory, ICslolSkinSer
 public interface ISkinEngineCoordinator
 {
     event Action? Changed;
+
     bool IsEnabled(SkinEngineMode mode);
+
     Task SetEnabledAsync(SkinEngineMode mode, bool enabled, CancellationToken token = default);
+
     Task SelectAsync(SkinEngineMode mode, CancellationToken token = default);
 }

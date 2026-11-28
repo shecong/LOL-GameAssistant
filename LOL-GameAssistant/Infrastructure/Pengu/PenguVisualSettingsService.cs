@@ -24,6 +24,7 @@ public sealed class PenguVisualSettingsService(Func<string> pluginsDirectory)
 {
     private static readonly object WriteGate = new();
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
+
     private string Target()
     {
         string target = Path.Combine(pluginsDirectory(), PenguPluginService.PluginId);
@@ -32,6 +33,7 @@ public sealed class PenguVisualSettingsService(Func<string> pluginsDirectory)
                 throw new IOException("视觉插件目录不能使用目录链接。");
         return target;
     }
+
     public PenguVisualSettings Read()
     {
         string file = Path.Combine(Target(), "settings.json");
@@ -39,6 +41,7 @@ public sealed class PenguVisualSettingsService(Func<string> pluginsDirectory)
         if (new FileInfo(file).Length > 65536) throw new InvalidOperationException("视觉设置文件过大。");
         return JsonSerializer.Deserialize<PenguVisualSettings>(File.ReadAllText(file), Json) ?? new();
     }
+
     public PenguVisualSettings Save(PenguVisualSettings settings)
     {
         if (!new[] { "auto", "ranked", "aram", "arena", "urf" }.Contains(settings.TierMode))
@@ -54,14 +57,19 @@ public sealed class PenguVisualSettingsService(Func<string> pluginsDirectory)
         }
         lock (WriteGate)
         {
-            var saved = settings with { Revision = Guid.NewGuid().ToString("N"), WallpaperUrl = url,
-                PlayerStatistics = Read().PlayerStatistics };
+            var saved = settings with
+            {
+                Revision = Guid.NewGuid().ToString("N"),
+                WallpaperUrl = url,
+                PlayerStatistics = Read().PlayerStatistics
+            };
             string target = Target();
             Directory.CreateDirectory(target);
             AtomicWrite(Path.Combine(target, "settings.json"), JsonSerializer.Serialize(saved, Json));
             return saved;
         }
     }
+
     public void PublishStatistics(PenguPlayerStatistics? statistics)
     {
         if (string.IsNullOrWhiteSpace(pluginsDirectory())) return;
@@ -74,6 +82,7 @@ public sealed class PenguVisualSettingsService(Func<string> pluginsDirectory)
             AtomicWrite(Path.Combine(target, "settings.json"), JsonSerializer.Serialize(saved, Json));
         }
     }
+
     public PenguVisualSettings ImportWallpaper(string source, PenguVisualSettings settings)
     {
         if (new FileInfo(source).Length > 20 * 1024 * 1024) throw new InvalidOperationException("请选择不超过 20 MB 的图片。");
@@ -99,6 +108,7 @@ public sealed class PenguVisualSettingsService(Func<string> pluginsDirectory)
         if (!File.Exists(destination)) File.WriteAllBytes(destination, bytes);
         return settings with { WallpaperUrl = $"https://plugins/{PenguPluginService.PluginId}/{name}", WallpaperName = Path.GetFileName(source) };
     }
+
     private static void AtomicWrite(string file, string value)
     {
         if (File.Exists(file) && File.GetAttributes(file).HasFlag(FileAttributes.ReparsePoint)) throw new IOException("设置文件不能使用文件链接。");

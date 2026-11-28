@@ -143,7 +143,9 @@ public sealed class ResourceSkinForm : UserControl, IThemeAware
         };
         _refresh.Start(); RefreshList(); SyncEnabled(); SetEnabled(true); UiTheme.Apply(this);
     }
+
     private static AntdUI.Button Button(string text, string name) => new() { Name = name, Text = text, Width = 128, Height = 42 };
+
     private async Task RunAsync(Func<Task> action)
     {
         if (_busy) return;
@@ -153,6 +155,7 @@ public sealed class ResourceSkinForm : UserControl, IThemeAware
         catch (Exception ex) { if (!IsDisposed) _status.Text = ex.Message; }
         finally { _busy = false; if (!IsDisposed) { SetEnabled(true); RefreshList(); } }
     }
+
     private void SetEnabled(bool enabled)
     {
         foreach (Control control in new Control[] { _add, _online, _remove, _apply, _clear, _install, _path, _browse }) control.Enabled = enabled;
@@ -160,16 +163,19 @@ public sealed class ResourceSkinForm : UserControl, IThemeAware
         _apply.Enabled = enabled && _engines.IsEnabled(SkinEngineMode.Resource);
         _install.Enabled = enabled && _engines.IsEnabled(SkinEngineMode.Resource);
     }
+
     private void SyncEnabled()
     {
         _syncingEnabled = true; try { _enabled.Checked = _engines.IsEnabled(SkinEngineMode.Resource); } finally { _syncingEnabled = false; }
     }
+
     private void EngineChanged()
     {
         if (IsDisposed || Disposing) return;
         if (InvokeRequired) { try { BeginInvoke(EngineChanged); } catch (InvalidOperationException) { } return; }
         SyncEnabled(); if (!_busy) SetEnabled(true);
     }
+
     private void RefreshList()
     {
         _shownState = _resources.State;
@@ -178,6 +184,7 @@ public sealed class ResourceSkinForm : UserControl, IThemeAware
             $"{file.Bytes / 1048576d:F1} MB", file.Entries == 0 ? "加密包" : file.Entries.ToString()))
             .Concat(_packages.Select(path => new PackageRow(path, "待挂载", "", "", path))).ToArray();
     }
+
     private sealed record PackageRow(string Name, string State, string Size, string Entries, string? PendingPath = null);
 
     public void ApplyTheme(ThemePalette palette)
@@ -185,6 +192,7 @@ public sealed class ResourceSkinForm : UserControl, IThemeAware
         AntdContentTheme.Apply(this, palette); BackColor = palette.Surface; ForeColor = palette.TextPrimary;
         _list.BackColor = palette.SurfaceRaised; _list.ForeColor = palette.TextPrimary;
     }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing) { _engines.Changed -= EngineChanged; _refresh.Dispose(); _lifetime.Cancel(); }

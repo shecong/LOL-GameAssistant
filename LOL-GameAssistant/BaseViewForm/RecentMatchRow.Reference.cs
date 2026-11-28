@@ -7,17 +7,25 @@ public partial class RecentMatchRow
     private bool _referenceLayout;
     private bool _workspaceLayout;
     private AntdUI.Label? _detailArrow;
+
     internal void UseReferenceLayout()
     {
         _referenceLayout = true;
         Height = 48;
         Margin = new Padding(0, 0, 0, 3);
-        _detailArrow = new AntdUI.Label { Text = "›", AutoSize = false, Cursor = Cursors.Hand,
-            BackColor = Color.Transparent, Font = new Font(UiMetrics.FontFamily, 14F) };
+        _detailArrow = new AntdUI.Label
+        {
+            Text = "›",
+            AutoSize = false,
+            Cursor = Cursors.Hand,
+            BackColor = Color.Transparent,
+            Font = new Font(UiMetrics.FontFamily, 14F)
+        };
         _detailArrow.Click += (_, _) => OpenDetail();
         Controls.Add(_detailArrow);
         LayoutRow();
     }
+
     internal void UseWorkspaceLayout()
     {
         UseReferenceLayout();
@@ -25,6 +33,7 @@ public partial class RecentMatchRow
         Height = 72;
         LayoutRow();
     }
+
     private void LayoutWorkspaceRow()
     {
         int w = ClientSize.Width, y = (ContentHeight - 30) / 2;
@@ -40,6 +49,7 @@ public partial class RecentMatchRow
         lblDate.SetBounds((int)(w * .85), y, Math.Max(1, (int)(w * .15) - 20), 30);
         _detailArrow?.SetBounds(w - 18, y, 16, 30);
     }
+
     private void LayoutReferenceRow()
     {
         int right = ClientSize.Width - 8;

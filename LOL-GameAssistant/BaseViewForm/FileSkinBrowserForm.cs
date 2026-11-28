@@ -1,6 +1,5 @@
 using LOL_GameAssistant.Application.Settings;
 using LOL_GameAssistant.Application.Skins;
-using LOL_GameAssistant.Domain.GameData;
 using LOL_GameAssistant.Domain.Skins;
 using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Infrastructure.Skins;
@@ -122,8 +121,11 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
         tools.ColumnStyles.Add(new(SizeType.Percent, 100)); tools.ColumnStyles.Add(new(SizeType.Absolute, 120)); tools.ColumnStyles.Add(new(SizeType.Absolute, 110));
         var browse = new AntdUI.Button { Text = "选择目录", Dock = DockStyle.Fill };
         var reload = new AntdUI.Button { Name = "FileSkinReload", Text = "刷新资源", Dock = DockStyle.Fill };
-        browse.Click += (_, _) => { if (_busy) return; using var dialog = new FolderBrowserDialog { Description = "选择英雄联盟 Game 目录" };
-            if (dialog.ShowDialog(FindForm()) == DialogResult.OK) _path.Text = CslolSkinService.ResolveGameDirectory(dialog.SelectedPath) ?? dialog.SelectedPath; };
+        browse.Click += (_, _) =>
+        {
+            if (_busy) return; using var dialog = new FolderBrowserDialog { Description = "选择英雄联盟 Game 目录" };
+            if (dialog.ShowDialog(FindForm()) == DialogResult.OK) _path.Text = CslolSkinService.ResolveGameDirectory(dialog.SelectedPath) ?? dialog.SelectedPath;
+        };
         reload.Click += async (_, _) => await LoadCatalogAsync();
         var config = _settings.Load(); _path.Text = CslolSkinService.ResolveGameDirectory(config.CslolGamePath) ?? CslolSkinService.ResolveGameDirectory(config.GameClientPath) ?? config.CslolGamePath;
         tools.Controls.Add(_path, 0, 0); tools.Controls.Add(browse, 1, 0); tools.Controls.Add(reload, 2, 0);
@@ -288,6 +290,7 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
         _resourceRequest.Cancel();
         UpdateControls();
     }
+
     internal async Task CheckResourceUpdatesAsync()
     {
         if (_checkingResources || _busy || _disposing || _files is not IFileSkinResourceInstaller installer) return;
@@ -321,10 +324,19 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
             var query = _heroQuery.Text.Trim();
             foreach (var entry in _model.Catalog.DistinctBy(e => e.ChampionKey))
             {
-                var tile = new FileSkinArtTile { Name = "FileHero_" + entry.ChampionKey, Compact = true, Width = 56, Height = 84, Margin = new Padding(2),
+                var tile = new FileSkinArtTile
+                {
+                    Name = "FileHero_" + entry.ChampionKey,
+                    Compact = true,
+                    Width = 56,
+                    Height = 84,
+                    Margin = new Padding(2),
                     Font = HeroFont,
-                    Caption = _names.Champion(entry.ChampionKey), AccessibleName = _names.Champion(entry.ChampionKey), Selected = entry.ChampionKey == _champion,
-                    Visible = MatchesHero(entry.ChampionKey, query) };
+                    Caption = _names.Champion(entry.ChampionKey),
+                    AccessibleName = _names.Champion(entry.ChampionKey),
+                    Selected = entry.ChampionKey == _champion,
+                    Visible = MatchesHero(entry.ChampionKey, query)
+                };
                 tile.SelectedByUser += () => { _champion = entry.ChampionKey; _query.PlaceholderText = $"在{_names.Champion(_champion)}的皮肤中搜索…"; HighlightHeroes(); FilterCards(); };
                 tile.ApplyTheme(UiTheme.Palette); _heroTiles[tile] = entry.ChampionKey; _heroes.Controls.Add(tile);
                 _ = LoadArtAsync(tile, entry, true, _heroesRequest.Token);
@@ -332,6 +344,7 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
         }
         finally { _heroes.ResumeLayout(true); }
     }
+
     private void FilterHeroes()
     {
         if (_disposing) return;
@@ -346,9 +359,13 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
         }
         finally { _heroes.ResumeLayout(true); }
     }
+
     private bool MatchesHero(string key, string query) => _championSearch.Matches(key, _names.Champion(key), query,
         HeroPositions[Math.Clamp(_heroLane.SelectedIndex, 0, HeroPositions.Length - 1)]);
-    private void HighlightHeroes() { foreach (var pair in _heroTiles) { pair.Key.Selected = pair.Value == _champion; pair.Key.Invalidate(); } }
+
+    private void HighlightHeroes()
+    { foreach (var pair in _heroTiles) { pair.Key.Selected = pair.Value == _champion; pair.Key.Invalidate(); } }
+
     private void FilterCards()
     {
         _page = 0;
@@ -356,6 +373,7 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
             _filter.SelectedIndex == 2, _filter.SelectedIndex == 3, _filter.SelectedIndex != 0);
         RenderCards();
     }
+
     private void RenderCards()
     {
         _cardsRequest?.Cancel(); _cardsRequest?.Dispose(); _cardsRequest = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
@@ -364,13 +382,29 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
         _count.Text = $"{(_champion is null ? "全部英雄" : _names.Champion(_champion))}  ·  {_filtered.Count} 个皮肤  ·  每个英雄可选一款";
         foreach (var entry in _filtered.Skip(_page * PageSize).Take(PageSize))
         {
-            var tile = new FileSkinArtTile { Name = "FileSkinCard_" + (entry.ChromaId ?? entry.SkinId.ToString()), Width = 184, Height = 200, Margin = new Padding(8),
-                Caption = _names.Display(entry), Badge = _names.Champion(entry.ChampionKey), Selected = _model.IsSelected(entry),
-                Favorite = _preferences.Favorites.Contains(entry.FileName), AccessibleName = _names.Display(entry), Tag = entry };
-            tile.SelectedByUser += () => { if (_busy) return; _model.Toggle(entry); RefreshSelection(); if (_filter.SelectedIndex == 3) FilterCards();
-                else foreach (var pair in _skinTiles) { pair.Key.Selected = _model.IsSelected(pair.Value); pair.Key.Invalidate(); } };
-            tile.FavoriteByUser += () => { if (_busy) return; if (!_preferences.Favorites.Add(entry.FileName)) _preferences.Favorites.Remove(entry.FileName);
-                tile.Favorite = _preferences.Favorites.Contains(entry.FileName); tile.Invalidate(); SavePreferences(); if (_filter.SelectedIndex == 2) FilterCards(); };
+            var tile = new FileSkinArtTile
+            {
+                Name = "FileSkinCard_" + (entry.ChromaId ?? entry.SkinId.ToString()),
+                Width = 184,
+                Height = 200,
+                Margin = new Padding(8),
+                Caption = _names.Display(entry),
+                Badge = _names.Champion(entry.ChampionKey),
+                Selected = _model.IsSelected(entry),
+                Favorite = _preferences.Favorites.Contains(entry.FileName),
+                AccessibleName = _names.Display(entry),
+                Tag = entry
+            };
+            tile.SelectedByUser += () =>
+            {
+                if (_busy) return; _model.Toggle(entry); RefreshSelection(); if (_filter.SelectedIndex == 3) FilterCards();
+                else foreach (var pair in _skinTiles) { pair.Key.Selected = _model.IsSelected(pair.Value); pair.Key.Invalidate(); }
+            };
+            tile.FavoriteByUser += () =>
+            {
+                if (_busy) return; if (!_preferences.Favorites.Add(entry.FileName)) _preferences.Favorites.Remove(entry.FileName);
+                tile.Favorite = _preferences.Favorites.Contains(entry.FileName); tile.Invalidate(); SavePreferences(); if (_filter.SelectedIndex == 2) FilterCards();
+            };
             tile.ApplyTheme(UiTheme.Palette); _cards.Controls.Add(tile); _skinTiles[tile] = entry;
             _ = LoadArtAsync(tile, entry, false, _cardsRequest.Token);
         }
@@ -378,6 +412,7 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
         _pageLabel.Text = $"{_page + 1} / {pages}"; _previous.Enabled = _page > 0; _next.Enabled = _page + 1 < pages;
         ResizeCards();
     }
+
     private void ResizeCards()
     {
         int available = Math.Max(166, _cards.ClientSize.Width - 30);
@@ -385,6 +420,7 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
         int width = Math.Min(210, available / columns - 16);
         foreach (var tile in _skinTiles.Keys) tile.Size = new Size(width, (int)Math.Ceiling((width - 16) * 9d / 16) + 104);
     }
+
     private async Task LoadArtAsync(FileSkinArtTile tile, CslolSkinEntry entry, bool hero, CancellationToken token)
     {
         try
@@ -393,8 +429,10 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
             if (tile.IsDisposed || _disposing || token.IsCancellationRequested || asset is not { IsEmpty: false }) return;
             using var stream = new MemoryStream(asset.Content); using var image = Image.FromStream(stream); tile.SetArtwork(new Bitmap(image));
         }
-        catch (OperationCanceledException) { } catch { /* Keep the named placeholder usable without artwork/network. */ }
+        catch (OperationCanceledException) { }
+        catch { /* Keep the named placeholder usable without artwork/network. */ }
     }
+
     private void RefreshSelection()
     {
         foreach (Control control in _tray.Controls.Cast<Control>().ToArray()) control.Dispose();
@@ -406,14 +444,20 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
         _selection.Text = $"已选择 {_model.Selected.Count} 个英雄";
         _apply.Text = $"应用 {_model.Selected.Count} 个皮肤"; UpdateControls();
     }
+
     private void SavePreset()
     {
         string name = _presetName.Text.Trim();
         if (name.Length == 0 || name.Length > 40) { _status.Text = "请输入 1–40 字的预设名称"; return; }
         _preferences.Presets[name] = _model.Selected.Select(e => e.FileName).ToArray(); SavePreferences(); RefreshPresets(); _status.Text = $"已保存预设：{name}";
     }
-    private void RefreshPresets() { _presets.Items.Clear(); foreach (string key in _preferences.Presets.Keys) _presets.Items.Add(key); _presets.SelectedIndex = -1; }
-    private void SavePreferences() { try { _store.Save(_preferences); } catch (Exception error) { _status.Text = "保存失败：" + error.Message; } }
+
+    private void RefreshPresets()
+    { _presets.Items.Clear(); foreach (string key in _preferences.Presets.Keys) _presets.Items.Add(key); _presets.SelectedIndex = -1; }
+
+    private void SavePreferences()
+    { try { _store.Save(_preferences); } catch (Exception error) { _status.Text = "保存失败：" + error.Message; } }
+
     private async Task ApplyAsync()
     {
         if (_busy || !_loaded || _model.Selected.Count == 0) return;
@@ -430,6 +474,7 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
         catch (Exception error) { if (!_disposing) _status.Text = error.Message; }
         finally { _applyRequest.Dispose(); _applyRequest = null; _busy = false; if (!_disposing) UpdateControls(); }
     }
+
     private void UpdateControls()
     {
         if (_disposing) return;
@@ -445,16 +490,19 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
             ? "检测到游戏进程，但尚无游戏窗口。若持续无法进入，请点击停止 / 取消，退出游戏后重试。"
             : _files.IsRunning ? "已检测到游戏窗口 · 文件换肤进程运行中，新的选择需下局应用。" : "已检测到游戏窗口：可以浏览和选择，退出对局后才能应用。";
     }
+
     private void SyncEnabled()
     {
         _syncingEnabled = true; try { _enabled.Checked = _engines.IsEnabled(SkinEngineMode.File); } finally { _syncingEnabled = false; }
     }
+
     private void EngineChanged()
     {
         if (_disposing || IsDisposed) return;
         if (InvokeRequired) { try { BeginInvoke(EngineChanged); } catch (InvalidOperationException) { } return; }
         SyncEnabled(); UpdateControls();
     }
+
     private async Task ToggleEnabledAsync(bool enabled)
     {
         if (_switching) return;
@@ -467,16 +515,22 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
         catch (Exception error) { if (!_disposing) _status.Text = error.Message; }
         finally { _switching = false; if (!_disposing) { SyncEnabled(); UpdateControls(); } }
     }
+
     private void Progress(string text)
     {
         if (_disposing || !IsHandleCreated) return;
         var request = _resourceRequest;
-        try { BeginInvoke(() =>
+        try
+        {
+            BeginInvoke(() =>
         {
             if (!_disposing && (request == null || ReferenceEquals(request, _resourceRequest) && !request.IsCancellationRequested))
                 _status.Text = _names.TranslateStatus(text, _model.Selected);
-        }); } catch (InvalidOperationException) { }
+        });
+        }
+        catch (InvalidOperationException) { }
     }
+
     public void ApplyTheme(ThemePalette palette)
     {
         AntdContentTheme.Apply(this, palette); BackColor = palette.Surface;
@@ -495,6 +549,7 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
         _status.ForeColor = palette.TextSecondary;
         foreach (var tile in _skinTiles.Keys.Concat(_heroTiles.Keys)) tile.ApplyTheme(palette);
     }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing && !_disposing)

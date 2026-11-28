@@ -8,9 +8,14 @@ public partial class BattleQueryForm
     private readonly IPlayerSpectateService _playerSpectateService;
     private readonly UiRequestScope _spectateScope = new();
     private bool _spectatePending;
+
     private readonly AntdUI.Button _spectateButton = new()
     {
-        Name = "TrySpectatePlayer", Text = "尝试观战", Dock = DockStyle.Right, Width = 130, Enabled = false
+        Name = "TrySpectatePlayer",
+        Text = "尝试观战",
+        Dock = DockStyle.Right,
+        Width = 130,
+        Enabled = false
     };
 
     private void UpdateSpectateButton()

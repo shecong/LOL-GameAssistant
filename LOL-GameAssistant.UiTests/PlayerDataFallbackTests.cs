@@ -1,16 +1,16 @@
-using System.Reflection;
+using LOL_GameAssistant.Application.Files;
 using LOL_GameAssistant.Application.Matches;
 using LOL_GameAssistant.Application.Players;
 using LOL_GameAssistant.Application.Ranked;
-using LOL_GameAssistant.Application.Files;
 using LOL_GameAssistant.Domain.ChampionSelect;
 using LOL_GameAssistant.Domain.LeagueClient;
 using LOL_GameAssistant.Domain.Matches;
 using LOL_GameAssistant.Domain.Players;
 using LOL_GameAssistant.Domain.Ranked;
+using LOL_GameAssistant.Infrastructure.Files;
 using LOL_GameAssistant.Infrastructure.GameData;
 using LOL_GameAssistant.Infrastructure.LeagueClient;
-using LOL_GameAssistant.Infrastructure.Files;
+using System.Reflection;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;
@@ -130,11 +130,15 @@ public sealed class PlayerDataFallbackTests
     public async Task HistoryFallbackSeparatesPagesAndPreservesParticipantStats()
     {
         using var folder = new Folder();
-        MatchHistoryResponse? response = new() { Games = new MatchHistoryGames
+        MatchHistoryResponse? response = new()
         {
-            GameCount = 1, Games = [new MatchHistoryGame { GameId = 42, Participants =
+            Games = new MatchHistoryGames
+            {
+                GameCount = 1,
+                Games = [new MatchHistoryGame { GameId = 42, Participants =
                 [new MatchParticipant { championId = 22, stats = new MatchParticipantStats { kills = 8 } }] }]
-        } };
+            }
+        };
         var inner = Service<IMatchHistoryService>((_, _) => Task.FromResult(response));
         var fresh = (await new CachedMatchHistoryService(inner, folder.Path).GetPageAsync("alice", 0, 199))!;
         Assert.False(fresh.IsCached); Assert.NotNull(fresh.AcquiredAt);
@@ -155,8 +159,12 @@ public sealed class PlayerDataFallbackTests
     public async Task DetailFallbackSurvivesRestartAndEmptyDetailDoesNotOverwriteIt()
     {
         using var folder = new Folder();
-        MatchDetail? response = new() { GameId = 42, participants =
-            [new MatchParticipant { participantId = 1, stats = new MatchParticipantStats { kills = 8, RuneIds = [8005] } }] };
+        MatchDetail? response = new()
+        {
+            GameId = 42,
+            participants =
+            [new MatchParticipant { participantId = 1, stats = new MatchParticipantStats { kills = 8, RuneIds = [8005] } }]
+        };
         var inner = Service<IMatchHistoryService>((_, _) => Task.FromResult(response));
         await new CachedMatchHistoryService(inner, folder.Path).GetDetailAsync(42);
         response = new MatchDetail { GameId = 42 };
@@ -213,6 +221,7 @@ public sealed class PlayerDataFallbackTests
     private sealed class Folder : IDisposable
     {
         public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "player-cache-test-" + Guid.NewGuid().ToString("N"));
+
         public void Dispose()
         {
             string full = System.IO.Path.GetFullPath(Path);

@@ -968,7 +968,6 @@ function injectPlayerStats() {
   } finally { if (active) observeDom(); }
 }
 
-
 const COUNTER_ID = 'lol-game-assistant-counters';
 const COUNTER_ROLES = { top: '上路', jungle: '打野', mid: '中路', adc: '下路', support: '辅助' };
 let counterHost = null;

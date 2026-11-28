@@ -10,6 +10,7 @@ namespace LOL_GameAssistant.LoLApi
     public static class Select_Api
     {
         private static readonly SemaphoreSlim ActionGate = new(1, 1);
+
         /// <summary>
         /// 获取当前选人会话
         /// </summary>
@@ -37,21 +38,21 @@ namespace LOL_GameAssistant.LoLApi
             await ActionGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
-            var cache = Infrastructure.LeagueClient.ChampionSelectSessionCache.Shared;
-            long epoch = cache.Epoch;
-            var session = await GetSessionAsync(cancellationToken).ConfigureAwait(false);
-            var current = session?.Actions.SelectMany(x => x).FirstOrDefault(x => x.Id == actionId && x.ActorCellId == session.LocalPlayerCellId);
-            if (current == null || current.Completed || !current.IsInProgress || epoch != cache.Epoch) return false;
-            using var client = new HttpClientHelper();
-            var body = JsonConvert.SerializeObject(new { championId, completed });
-            using Stream? response = await client.PatchAsync(
-                $"/lol-champ-select/v1/session/actions/{actionId}",
-                body: body,
-                cancellationToken: cancellationToken
-            ).ConfigureAwait(false);
-            bool succeeded = response != null;
-            if (succeeded) Infrastructure.LeagueClient.ChampionSelectSessionCache.Shared.MarkAction(actionId, championId, completed);
-            return succeeded;
+                var cache = Infrastructure.LeagueClient.ChampionSelectSessionCache.Shared;
+                long epoch = cache.Epoch;
+                var session = await GetSessionAsync(cancellationToken).ConfigureAwait(false);
+                var current = session?.Actions.SelectMany(x => x).FirstOrDefault(x => x.Id == actionId && x.ActorCellId == session.LocalPlayerCellId);
+                if (current == null || current.Completed || !current.IsInProgress || epoch != cache.Epoch) return false;
+                using var client = new HttpClientHelper();
+                var body = JsonConvert.SerializeObject(new { championId, completed });
+                using Stream? response = await client.PatchAsync(
+                    $"/lol-champ-select/v1/session/actions/{actionId}",
+                    body: body,
+                    cancellationToken: cancellationToken
+                ).ConfigureAwait(false);
+                bool succeeded = response != null;
+                if (succeeded) Infrastructure.LeagueClient.ChampionSelectSessionCache.Shared.MarkAction(actionId, championId, completed);
+                return succeeded;
             }
             finally { ActionGate.Release(); }
         }
@@ -213,6 +214,5 @@ namespace LOL_GameAssistant.LoLApi
 
             return unavailable;
         }
-
     }
 }

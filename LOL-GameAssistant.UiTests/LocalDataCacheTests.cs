@@ -1,13 +1,13 @@
-using System.Reflection;
 using LOL_GameAssistant.Application.Builds;
 using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.Application.Matches;
 using LOL_GameAssistant.Application.Ranked;
-using LOL_GameAssistant.Domain.Ranked;
-using LOL_GameAssistant.Domain.Matches;
 using LOL_GameAssistant.Domain.GameData;
+using LOL_GameAssistant.Domain.Matches;
+using LOL_GameAssistant.Domain.Ranked;
 using LOL_GameAssistant.Infrastructure.GameData;
 using LOL_GameAssistant.Infrastructure.LeagueClient;
+using System.Reflection;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;
@@ -37,21 +37,23 @@ public sealed class LocalDataCacheTests
 
     [Fact]
     public void RefreshWithMemoryFallbackSerializesOutsideUiThread() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        using var folder = new CacheFolder();
-        var cache = new LocalDataCache<MeasuredPayload>(folder.Path, TimeSpan.FromHours(1), _ => true);
-        cache.GetAsync("key", () => Task.FromResult<MeasuredPayload?>(new())).GetAwaiter().GetResult();
-        int uiThread = Environment.CurrentManagedThreadId, serializerThread = 0;
-        var refreshed = new MeasuredPayload { OnRead = () => serializerThread = Environment.CurrentManagedThreadId };
-        cache.GetLatestOrCachedAsync("key", () => Task.FromResult<MeasuredPayload?>(refreshed)).GetAwaiter().GetResult();
-        Assert.NotEqual(0, serializerThread);
-        Assert.NotEqual(uiThread, serializerThread);
-    });
+            {
+                using var folder = new CacheFolder();
+                var cache = new LocalDataCache<MeasuredPayload>(folder.Path, TimeSpan.FromHours(1), _ => true);
+                cache.GetAsync("key", () => Task.FromResult<MeasuredPayload?>(new())).GetAwaiter().GetResult();
+                int uiThread = Environment.CurrentManagedThreadId, serializerThread = 0;
+                var refreshed = new MeasuredPayload { OnRead = () => serializerThread = Environment.CurrentManagedThreadId };
+                cache.GetLatestOrCachedAsync("key", () => Task.FromResult<MeasuredPayload?>(refreshed)).GetAwaiter().GetResult();
+                Assert.NotEqual(0, serializerThread);
+                Assert.NotEqual(uiThread, serializerThread);
+            });
 
     public sealed class MeasuredPayload
     {
         [System.Text.Json.Serialization.JsonIgnore] public Action? OnRead { get; set; }
-        public string Value { get { OnRead?.Invoke(); return "cached"; } set { } }
+
+        public string Value
+        { get { OnRead?.Invoke(); return "cached"; } set { } }
     }
 
     [Fact]
@@ -65,7 +67,9 @@ public sealed class LocalDataCacheTests
             var overview = new RankedOverview();
             overview.Queues[RankedQueues.Solo5x5] = new()
             {
-                QueueType = RankedQueues.Solo5x5, Tier = "GOLD", Wins = 10,
+                QueueType = RankedQueues.Solo5x5,
+                Tier = "GOLD",
+                Wins = 10,
                 HasWinLossRecord = current
             };
             return Task.FromResult<RankedOverview?>(overview);
@@ -90,8 +94,12 @@ public sealed class LocalDataCacheTests
         {
             Assert.Equal("GetDetailAsync", method.Name);
             requests++;
-            return Task.FromResult<MatchDetail?>(new() { GameId = (long)args[0]!, gameDuration = requests * 100,
-                participants = [new() { participantId = 1 }] });
+            return Task.FromResult<MatchDetail?>(new()
+            {
+                GameId = (long)args[0]!,
+                gameDuration = requests * 100,
+                participants = [new() { participantId = 1 }]
+            });
         });
         var first = new CachedMatchHistoryService(inner, folder.Path);
         Assert.Equal(100, (await first.GetDetailAsync(42))!.gameDuration);
@@ -209,20 +217,25 @@ public sealed class LocalDataCacheTests
 
     private static LocalDataCache<string> Strings(string path, TimeProvider? clock = null) =>
         new(path, TimeSpan.FromHours(6), value => !string.IsNullOrEmpty(value), clock);
+
     private static T Service<T>(Func<MethodInfo, object?[], object?> handler) where T : class
     {
         var proxy = DispatchProxy.Create<T, ChampSelectCompanionTests.ServiceProxy>();
         ((ChampSelectCompanionTests.ServiceProxy)(object)proxy).Handler = handler;
         return proxy;
     }
+
     private sealed class FakeClock : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = new(2026, 10, 3, 0, 0, 0, TimeSpan.Zero);
+
         public override DateTimeOffset GetUtcNow() => Now;
     }
+
     private sealed class CacheFolder : IDisposable
     {
         public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "lol-cache-test-" + Guid.NewGuid().ToString("N"));
+
         public void Dispose()
         {
             if (Directory.Exists(Path) && System.IO.Path.GetFullPath(Path).StartsWith(

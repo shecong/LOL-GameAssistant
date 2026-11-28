@@ -1,6 +1,6 @@
+using LOL_GameAssistant.Helper;
 using System.Net.WebSockets;
 using System.Text;
-using LOL_GameAssistant.Helper;
 using Xunit;
 
 namespace LOL_GameAssistant.Tests;
@@ -15,11 +15,19 @@ public sealed class WebSocketMessagePumpTests
         public override string? CloseStatusDescription => null;
         public override WebSocketState State => WebSocketState.Open;
         public override string? SubProtocol => null;
-        public override void Abort() { }
-        public override void Dispose() { }
+
+        public override void Abort()
+        { }
+
+        public override void Dispose()
+        { }
+
         public override Task CloseAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken token) => Task.CompletedTask;
+
         public override Task CloseOutputAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken token) => Task.CompletedTask;
+
         public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType type, bool end, CancellationToken token) => Task.CompletedTask;
+
         public override async Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken token)
         {
             Interlocked.Increment(ref Reads);
@@ -36,6 +44,7 @@ public sealed class WebSocketMessagePumpTests
 
     private static (byte[], bool, WebSocketMessageType) Text(string value, bool end = true) =>
         (Encoding.UTF8.GetBytes(value), end, WebSocketMessageType.Text);
+
     private static readonly (byte[], bool, WebSocketMessageType) Close = ([], true, WebSocketMessageType.Close);
 
     [Fact]

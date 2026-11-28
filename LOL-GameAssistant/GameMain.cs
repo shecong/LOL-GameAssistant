@@ -21,19 +21,23 @@ namespace LOL_GameAssistant
         public readonly HomeForm home;
         public readonly LiveGameForm liveGameForm = new LiveGameForm();
         private BattleQueryForm? _battleQueryForm;
+
         public BattleQueryForm battleQueryForm => _battleQueryForm is { IsDisposed: false }
             ? _battleQueryForm : _battleQueryForm = new BattleQueryForm();
+
         public readonly CoachForm coachForm = new CoachForm();
         private readonly MayhemOverlayController _mayhemOverlay = new();
         private readonly BattleOverlayController _battleOverlay = new();
         private readonly ChampSelectCompanionForm _champSelectCompanion = new();
         private readonly CancellationTokenSource _rankedLpLifetime = new();
         private DiagnosticsForm? _diagnosticsForm;
+
         public DiagnosticsForm diagnosticsForm => _diagnosticsForm is { IsDisposed: false }
             ? _diagnosticsForm : _diagnosticsForm = new DiagnosticsForm();
 
         // Startup behavior reads the settings store directly; the editor is built on demand.
         private SettingForm? _settingForm;
+
         public SettingForm settingForm => _settingForm is { IsDisposed: false }
             ? _settingForm : _settingForm = new SettingForm();
 
@@ -76,6 +80,7 @@ namespace LOL_GameAssistant
         /// 当前是否停留在“对局”标签页。
         /// </summary>
         private const int LiveGameTabIndex = 1;
+
         private const int BattleQueryTabIndex = 2;
         private const int CoachTabIndex = 5;
         private readonly AntdUI.TabPage _coachTab;
@@ -92,13 +97,15 @@ namespace LOL_GameAssistant
         public Task<GameShoutSendResult> SendQuickShoutToGameAsync(string phrase, bool sendToAll,
             bool useClipboard, bool perCharacter, int minimumIntervalSeconds) =>
             _quickMessageController.SendSelectedToGameAsync(phrase, sendToAll,
-                useClipboard, perCharacter, minimumIntervalSeconds);
+                useClipboard, perCharacter, minimumIntervalSeconds,
+                AppCompositionRoot.ApplicationSettingsStore.Load().QuickShoutTypingDelayMilliseconds);
 
         /// <summary>按配置的间隔逐条发送快捷喊话，避免连续输入互相覆盖。</summary>
         public Task<GameShoutSendResult> SendQuickShoutBatchToGameAsync(IReadOnlyList<string> phrases,
             bool sendToAll, bool useClipboard, bool perCharacter, int minimumIntervalSeconds) =>
             _quickMessageController.SendSelectedBatchToGameAsync(phrases, sendToAll,
-                useClipboard, perCharacter, minimumIntervalSeconds);
+                useClipboard, perCharacter, minimumIntervalSeconds,
+                AppCompositionRoot.ApplicationSettingsStore.Load().QuickShoutTypingDelayMilliseconds);
 
         /// <summary>测试游戏聊天框是否能被快捷键打开。</summary>
         public Task<GameShoutSendResult> TestGameChatOpenAsync() =>
@@ -120,7 +127,8 @@ namespace LOL_GameAssistant
             IReadOnlyList<string> messages, AssistantSettings settings, bool requireForeground = false) =>
             _quickMessageController.SendBatchToGameAsync(messages,
                 settings.QuickShoutSendToAll, settings.QuickShoutUseClipboard,
-                settings.QuickMessageSendIntervalSeconds, requireForeground, fastBatch: true);
+                settings.QuickMessageSendIntervalSeconds, requireForeground, fastBatch: true,
+                typingDelayMilliseconds: settings.QuickShoutTypingDelayMilliseconds);
 
         /// <summary>注册快捷喊话热键，并将热键动作分派到对应的发送流程。</summary>
         public void ConfigureQuickShoutHotkeys(AssistantSettings config) =>
@@ -163,7 +171,9 @@ namespace LOL_GameAssistant
         }
 
         public void ShowCoachPage() => tabs1.SelectedIndex = CoachTabIndex;
+
         public void ShowLoungePage() => tabs1.SelectedIndex = tabs1.Pages.IndexOf(_loungeTab);
+
         public void ShowSettingsPage() => tabs1.SelectedIndex = tabs1.Pages.IndexOf(tabPage5);
 
         /// <summary>初始化 GameMain 的实例状态。</summary>

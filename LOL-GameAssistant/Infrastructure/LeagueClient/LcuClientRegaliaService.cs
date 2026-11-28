@@ -1,9 +1,9 @@
-using System.Security.Cryptography;
-using System.Text;
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using LOL_GameAssistant.Application.LeagueClient;
 using LOL_GameAssistant.Application.Skins;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace LOL_GameAssistant.Infrastructure.LeagueClient;
 
@@ -21,11 +21,13 @@ public sealed class LcuClientRegaliaService(ILcuRequestSender lcu) : IClientRega
         try { return (await ReadCurrentAsync(token)).State; }
         finally { _gate.Release(); }
     }
+
     public Task<ClientRegaliaResult> ApplyAsync(string session, string crestType, CancellationToken token = default)
     {
         if (crestType is not ("ranked" or "prestige")) throw new ArgumentException("只能选择客户端实际段位或等级边框。", nameof(crestType));
         return ChangeAsync(session, crestType, false, token);
     }
+
     public Task<ClientRegaliaResult> RestoreAsync(string session, CancellationToken token = default) => ChangeAsync(session, "", true, token);
 
     private async Task<ClientRegaliaResult> ChangeAsync(string session, string crestType, bool restore, CancellationToken token)
@@ -36,8 +38,12 @@ public sealed class LcuClientRegaliaService(ILcuRequestSender lcu) : IClientRega
             var current = await ReadCurrentAsync(token);
             if (session != _session || _baseline == null) throw new InvalidOperationException("客户端账号或大区已变化，请重新读取边框状态。");
             var selected = restore ? _baseline : current.State with { CrestType = crestType };
-            var body = new JObject { ["preferredCrestType"] = selected.CrestType,
-                ["preferredBannerType"] = selected.BannerType, ["selectedPrestigeCrest"] = selected.PrestigeCrest };
+            var body = new JObject
+            {
+                ["preferredCrestType"] = selected.CrestType,
+                ["preferredBannerType"] = selected.BannerType,
+                ["selectedPrestigeCrest"] = selected.PrestigeCrest
+            };
             token.ThrowIfCancellationRequested();
             bool accepted = await lcu.PutAsync(Endpoint, body.ToString(Formatting.None), token);
             // PUT acceptance alone is never reported as visual or state success.
@@ -62,13 +68,14 @@ public sealed class LcuClientRegaliaService(ILcuRequestSender lcu) : IClientRega
             throw new InvalidOperationException("当前客户端的边框字段不兼容，未执行修改。");
         if (_owner != ownerBefore || _baseline == null)
         {
-            _owner = ownerBefore;_session = Guid.NewGuid().ToString("N");_baseline = null;
+            _owner = ownerBefore; _session = Guid.NewGuid().ToString("N"); _baseline = null;
         }
         var state = new ClientRegaliaState(_session, (string)regalia["preferredCrestType"]!,
             (string)regalia["preferredBannerType"]!, (int)regalia["selectedPrestigeCrest"]!);
         _baseline ??= state;
         return (ownerBefore, state);
     }
+
     private async Task<string> ReadOwnerAsync(CancellationToken token)
     {
         JObject summoner = Parse(await lcu.GetStringAsync("/lol-summoner/v1/current-summoner", token));
@@ -77,6 +84,7 @@ public sealed class LcuClientRegaliaService(ILcuRequestSender lcu) : IClientRega
         if (puuid.Length == 0 || platform.Length == 0) throw new InvalidOperationException("请先登录 LOL 客户端并选择大区，再读取边框状态。");
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(puuid + "\n" + platform)));
     }
+
     private static JObject Parse(string? json)
     {
         try { return JObject.Parse(json ?? ""); }

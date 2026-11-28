@@ -7,5 +7,6 @@ public sealed class TclsAccount
     public string Username { get; set; } = "";
     public string Region { get; set; } = "";
     public string ProtectedPassword { get; set; } = "";
+
     public override string ToString() => $"{Name} · {Region}";
 }

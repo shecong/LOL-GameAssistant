@@ -27,8 +27,10 @@ public sealed class AugmentRecommendationGroupsTests
         OpggAugmentRecommendation[] stats = [new(1, -1, 100, 70), new(2, -1, 100, 60), new(3, -1, 100, 80), new(4, -1, 100, 50)];
         var names = new Dictionary<int, AugmentInfo>
         {
-            [1] = new(1, "白银一", null, Rarity: 0), [2] = new(2, "黄金一", null, Rarity: 1),
-            [3] = new(3, "白银二", null, Rarity: 0), [4] = new(4, "棱彩一", null, Rarity: 2)
+            [1] = new(1, "白银一", null, Rarity: 0),
+            [2] = new(2, "黄金一", null, Rarity: 1),
+            [3] = new(3, "白银二", null, Rarity: 0),
+            [4] = new(4, "棱彩一", null, Rarity: 2)
         };
         Assert.Equal([3, 1], AugmentRecommendationGroups.Select(stats, names, 0).Select(item => item.Id));
         Assert.Equal([2], AugmentRecommendationGroups.Select(stats, names, 1).Select(item => item.Id));

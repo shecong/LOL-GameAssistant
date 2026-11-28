@@ -1,15 +1,15 @@
-using System.Reflection;
+using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.Application.Lobby;
 using LOL_GameAssistant.Application.Matches;
 using LOL_GameAssistant.Application.Players;
 using LOL_GameAssistant.Application.Ranked;
-using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.BaseViewForm;
 using LOL_GameAssistant.Domain.GameData;
 using LOL_GameAssistant.Domain.LeagueClient;
 using LOL_GameAssistant.Domain.Matches;
 using LOL_GameAssistant.Domain.Players;
 using LOL_GameAssistant.Domain.Ranked;
+using System.Reflection;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;
@@ -17,10 +17,14 @@ namespace LOL_GameAssistant.UiTests;
 public sealed class RankedLpTrackerTests
 {
     private static RankedQueue Rank(int wins, int losses, int lp) => new()
-        { QueueType = RankedQueues.Solo5x5, Tier = "GOLD", Division = "II", Wins = wins, Losses = losses, LeaguePoints = lp };
+    { QueueType = RankedQueues.Solo5x5, Tier = "GOLD", Division = "II", Wins = wins, Losses = losses, LeaguePoints = lp };
+
     private static MatchHistoryGame Game(bool win = true) => new()
     {
-        PlatformId = "HN1", GameId = 42, QueueId = 420, GameDuration = 1800,
+        PlatformId = "HN1",
+        GameId = 42,
+        QueueId = 420,
+        GameDuration = 1800,
         ParticipantIdentities = [new() { ParticipantId = 1, Player = new() { Puuid = "player" } }],
         Participants = [new() { participantId = 1, stats = new() { Win = win, HasWinResult = true } }]
     };
@@ -125,35 +129,36 @@ public sealed class RankedLpTrackerTests
 
     [Fact]
     public void RankedRowsShowOnlyTheirOwnRecordedPoints() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        string directory = Path.Combine(Path.GetTempPath(), "ranked-lp-ui-" + Guid.NewGuid());
-        try
-        {
-            var store = new RankedLpStore(Path.Combine(directory, "lp.json"));
-            store.Save("HN1", "player", 42, 21);
-            var assets = Service<IGameAssetService>((_, _) => Task.FromResult<GameAsset?>(null));
-            var champions = Service<IChampionCatalog>((_, _) => "英雄");
-            using var row = new MatchHistoryListRow(Game(), "player", assets, champions, store) { Width = 1200 };
-            Assert.Equal("+21 LP", row.LpText);
-            using var other = new MatchHistoryListRow(Game(), "other", assets, champions, store);
-            Assert.Equal("胜点 —", other.LpText);
-            var normal = Game(); normal.QueueId = 430;
-            using var unranked = new MatchHistoryListRow(normal, "player", assets, champions, store);
-            Assert.Null(unranked.LpText);
-            Assert.Contains("+21 LP", row.AccessibleName);
-            _ = row.Handle;
-            store.Save("HN1", "player", 42, 22);
-            System.Windows.Forms.Application.DoEvents();
-            Assert.Equal("+22 LP", row.LpText);
-            Assert.Contains("+22 LP", row.AccessibleName);
-            if (Environment.GetEnvironmentVariable("RANKED_LP_PREVIEW") is string path)
             {
-                using var image = new Bitmap(row.Width, row.Height);
-                row.DrawToBitmap(image, row.ClientRectangle); image.Save(path);
-            }
-        }
-        finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
-    });
+                string directory = Path.Combine(Path.GetTempPath(), "ranked-lp-ui-" + Guid.NewGuid());
+                try
+                {
+                    var store = new RankedLpStore(Path.Combine(directory, "lp.json"));
+                    store.Save("HN1", "player", 42, 21);
+                    var assets = Service<IGameAssetService>((_, _) => Task.FromResult<GameAsset?>(null));
+                    var champions = Service<IChampionCatalog>((_, _) => "英雄");
+                    using var row = new MatchHistoryListRow(Game(), "player", assets, champions, store) { Width = 1200 };
+                    Assert.Equal("+21 LP", row.LpText);
+                    using var other = new MatchHistoryListRow(Game(), "other", assets, champions, store);
+                    Assert.Equal("胜点 —", other.LpText);
+                    var normal = Game(); normal.QueueId = 430;
+                    using var unranked = new MatchHistoryListRow(normal, "player", assets, champions, store);
+                    Assert.Null(unranked.LpText);
+                    Assert.Contains("+21 LP", row.AccessibleName);
+                    _ = row.Handle;
+                    store.Save("HN1", "player", 42, 22);
+                    System.Windows.Forms.Application.DoEvents();
+                    Assert.Equal("+22 LP", row.LpText);
+                    Assert.Contains("+22 LP", row.AccessibleName);
+                    if (Environment.GetEnvironmentVariable("RANKED_LP_PREVIEW") is string path)
+                    {
+                        using var image = new Bitmap(row.Width, row.Height);
+                        row.DrawToBitmap(image, row.ClientRectangle); image.Save(path);
+                    }
+                }
+                finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+            });
+
     private static T Service<T>(Func<MethodInfo, object?[], object?> handler) where T : class
     {
         T proxy = DispatchProxy.Create<T, ChampSelectCompanionTests.ServiceProxy>();

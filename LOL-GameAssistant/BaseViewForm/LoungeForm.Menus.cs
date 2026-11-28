@@ -15,7 +15,8 @@ public sealed partial class LoungeForm
             else invoke();
         }, items)
         {
-            Location = location, Font = Font,
+            Location = location,
+            Font = Font,
             ColorScheme = UiTheme.Palette.IsDark ? AntdUI.TAMode.Dark : AntdUI.TAMode.Light
         });
     }

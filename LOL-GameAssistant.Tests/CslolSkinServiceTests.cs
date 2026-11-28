@@ -1,9 +1,9 @@
+using LOL_GameAssistant.Application.Skins;
+using LOL_GameAssistant.Domain.Skins;
+using LOL_GameAssistant.Infrastructure.Skins;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using LOL_GameAssistant.Application.Skins;
-using LOL_GameAssistant.Infrastructure.Skins;
-using LOL_GameAssistant.Domain.Skins;
 using Xunit;
 
 namespace LOL_GameAssistant.Tests;
@@ -32,6 +32,7 @@ public sealed class CslolSkinServiceTests
         var error = await Assert.ThrowsAsync<IOException>(() => runner.StartOverlayAsync(["-NoProfile", "-Command", "Write-Output 'startup-failure'; exit 5"], _ => { }, default));
         Assert.Contains("startup-failure", error.Message);
     }
+
     [Fact]
     public async Task AppliesVerifiedPackagesWithArgumentBoundariesAndStopsOnlyOwnedOverlay()
     {
@@ -255,7 +256,9 @@ public sealed class CslolSkinServiceTests
         Assert.Throws<SkinCoreException>(() => service.SetEnabled(true));
         await Assert.ThrowsAsync<SkinCoreException>(() => service.GetCatalogAsync());
     }
+
     private sealed class NeverTransport : ISkinCoreTransport
+
     { public Task<SkinCoreReply> InvokeAsync(IReadOnlyList<string> args, CancellationToken token) => throw new InvalidOperationException("Transport must not run"); }
 
     private sealed class Fixture : IDisposable
@@ -269,35 +272,53 @@ public sealed class CslolSkinServiceTests
         public byte[] Plain { get; } = Encoding.UTF8.GetBytes("synthetic fantome fixture");
         public CslolSkinEntry Entry { get; }
         public Runner Runner { get; } = new();
+
         public Fixture()
         {
             Directory.CreateDirectory(Game); Directory.CreateDirectory(Path.Combine(Game, "DATA"));
             File.WriteAllText(Path.Combine(Game, "League of Legends.exe"), "fixture");
             Directory.CreateDirectory(Path.Combine(Root, "tools"));
             foreach (var name in new[] { "mod-tools.exe", "cslol-dll.dll", "hashes.game.txt" }) File.WriteAllText(Path.Combine(Root, "tools", name), "fixture");
-            Entry = new() { ChampionKey = "Annie", SkinName = "Goth Annie", SkinId = 1001, SkinNum = 1, FileName = "skins/Annie/Goth Annie.fantome",
-                Size = Plain.Length, Sha256 = Convert.ToHexString(SHA256.HashData(Plain)).ToLowerInvariant() };
+            Entry = new()
+            {
+                ChampionKey = "Annie",
+                SkinName = "Goth Annie",
+                SkinId = 1001,
+                SkinNum = 1,
+                FileName = "skins/Annie/Goth Annie.fantome",
+                Size = Plain.Length,
+                Sha256 = Convert.ToHexString(SHA256.HashData(Plain)).ToLowerInvariant()
+            };
             File.WriteAllText(Manifest, JsonSerializer.Serialize(new { files = new[] { Entry } })); WritePackage();
         }
+
         public void WritePackage(long offset = 0, int? size = null)
         {
             var nonce = RandomNumberGenerator.GetBytes(12); var cipher = new byte[Plain.Length]; var tag = new byte[16];
             using (var aes = new AesGcm(Convert.FromBase64String(Key), 16)) aes.Encrypt(nonce, Plain, cipher, tag);
             using var stream = File.Create(Package); stream.Write(Encoding.ASCII.GetBytes("PLSKINPK")); stream.Write(BitConverter.GetBytes((uint)cipher.Length)); stream.Write(cipher);
-            stream.Write(JsonSerializer.SerializeToUtf8Bytes(new { files = new[] { new { Entry.FileName, offset, encryptedSize = size ?? cipher.Length, size = size ?? Plain.Length,
-                nonce = Convert.ToBase64String(nonce), tag = Convert.ToBase64String(tag) } } }));
+            stream.Write(JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                files = new[] { new { Entry.FileName, offset, encryptedSize = size ?? cipher.Length, size = size ?? Plain.Length,
+                nonce = Convert.ToBase64String(nonce), tag = Convert.ToBase64String(tag) } }
+            }));
         }
+
         public CslolSkinService Service(Func<bool>? memory = null, Func<bool>? game = null, string? library = null) =>
             new(Path.Combine(Root, "tools"), Package, Manifest, Work, Key, library, memory, game ?? (() => false), Runner,
                 indexMirrorRoot: Path.Combine(Root, "mirrors"));
-        public void Dispose() { if (Directory.Exists(Root)) Directory.Delete(Root, true); }
+
+        public void Dispose()
+        { if (Directory.Exists(Root)) Directory.Delete(Root, true); }
     }
+
     private sealed class Runner : ICslolToolRunner
     {
         public List<string[]> Calls { get; } = [];
         public Session Session { get; } = new();
         public Func<CancellationToken, Task>? Import;
         public Func<IReadOnlyList<string>, CslolToolResult>? Result;
+
         public async Task<CslolToolResult> RunAsync(IReadOnlyList<string> args, Action<string> status, CancellationToken token)
         {
             Calls.Add(args.ToArray());
@@ -309,12 +330,15 @@ public sealed class CslolSkinServiceTests
             }
             return Result?.Invoke(args) ?? new(true, "");
         }
+
         public Task<ICslolOverlaySession> StartOverlayAsync(IReadOnlyList<string> args, Action<string> status, CancellationToken token)
         { Calls.Add(args.ToArray()); return Task.FromResult<ICslolOverlaySession>(Session); }
     }
+
     private sealed class Session : ICslolOverlaySession
     {
         public bool Disposed; public bool IsRunning => !Disposed; public int Pid => 123;
+
         public void Dispose() => Disposed = true;
     }
 }

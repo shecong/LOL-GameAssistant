@@ -1,9 +1,9 @@
-using System.Diagnostics;
-using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
 using LOL_GameAssistant.Application.Settings;
 using LOL_GameAssistant.Domain.MatchAnalysis;
 using LOL_GameAssistant.Helper;
+using System.Diagnostics;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
 
 namespace LOL_GameAssistant.Infrastructure.GameData;
 
@@ -79,9 +79,14 @@ public sealed class GameChatWidthCalibrator(IApplicationSettingsStore settingsSt
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct Rect { public int Left, Top, Right, Bottom; }
+    private struct Rect
+    { public int Left, Top, Right, Bottom; }
+
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+
     [DllImport("user32.dll")] private static extern bool GetClientRect(IntPtr window, out Rect rect);
+
     [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr window, ref Point point);
 }

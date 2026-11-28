@@ -1,10 +1,10 @@
+using LOL_GameAssistant.Domain.Skins;
 using System.Collections.Concurrent;
-using System.Text.RegularExpressions;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
-using LOL_GameAssistant.Domain.Skins;
+using System.Text.RegularExpressions;
 
 namespace LOL_GameAssistant.Helper;
 
@@ -16,7 +16,9 @@ public static class RuntimeDiagnostics
 {
     private static int _enabled;
     public static bool Enabled => Volatile.Read(ref _enabled) != 0;
+
     public static void SetEnabled(bool enabled) => Interlocked.Exchange(ref _enabled, enabled ? 1 : 0);
+
     private static readonly ConcurrentDictionary<string, DiagnosticEntry> Entries = new(StringComparer.OrdinalIgnoreCase);
     private static readonly object LogSync = new();
 
@@ -25,7 +27,9 @@ public static class RuntimeDiagnostics
         "LOL-GameAssistant", "diagnostics.log");
 
     public static event EventHandler? Changed;
+
     public static event Action<DiagnosticEntry>? Reported;
+
     public const string SkinCoreComponent = "换肤核心";
 
     internal static string DescribeGameWindow(SkinCoreWindowDiscovery discovery) => discovery.State switch
@@ -78,6 +82,7 @@ public static class RuntimeDiagnostics
         Report(SkinCoreComponent, error.OutcomeUnknown ? "结果未确认" : "请求失败",
             $"{reason}\n错误码：{error.Code}\n诊断详情：{JsonSerializer.Serialize(error.Details)}");
     }
+
     public static void ReportStartup()
     {
         if (!Enabled) return;

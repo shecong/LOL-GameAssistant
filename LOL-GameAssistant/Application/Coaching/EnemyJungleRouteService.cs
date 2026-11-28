@@ -2,7 +2,6 @@ using LOL_GameAssistant.Application.Lobby;
 using LOL_GameAssistant.Application.Matches;
 using LOL_GameAssistant.Application.Players;
 using LOL_GameAssistant.Domain.Coaching;
-using LOL_GameAssistant.Domain.LeagueClient;
 using LOL_GameAssistant.Domain.Matches;
 
 namespace LOL_GameAssistant.Application.Coaching;
@@ -41,7 +40,7 @@ public sealed class EnemyJungleRouteService(ILobbyService lobby, IPlayerProfileS
         var target = string.IsNullOrWhiteSpace(selectedEnemy) ? junglers.Length == 1 ? junglers[0] : null
             : enemies.FirstOrDefault(p => p.Puuid == selectedEnemy);
         int team = teamOne ? 200 : 100;
-        if (target == null) return new("客户端未明确唯一敌方打野，请在上方选择玩家确认。"){ Enemies = enemies, TeamId = team };
+        if (target == null) return new("客户端未明确唯一敌方打野，请在上方选择玩家确认。") { Enemies = enemies, TeamId = team };
         string key = $"{scope}:{session.GameId}:{team}:{target.Puuid}:{target.ChampionId}:" +
             string.Join(",", session.TeamOne.Concat(session.TeamTwo).Select(p => p.Puuid));
         if (!force && _cached?.ContextKey == key && DateTimeOffset.UtcNow - _cachedAt <
@@ -70,7 +69,7 @@ public sealed class EnemyJungleRouteService(ILobbyService lobby, IPlayerProfileS
                     p.Position.Distance(new(500, 500)) > 2300 && p.Position.Distance(new(14500, 14500)) > 2300).ToArray();
                 if (usable.Length < 3) { unavailable++; continue; }
                 var sample = new JungleRouteSample(candidate.Game.GameId, candidate.Player.championId, candidate.Player.teamId, candidate.Game.GameCreation, usable)
-                    { Events = timeline.Events.Where(ev => ev.Participants.Contains(candidate.Player.participantId)).ToArray() };
+                { Events = timeline.Events.Where(ev => ev.Participants.Contains(candidate.Player.participantId)).ToArray() };
                 var normalized = JungleRoutePredictor.Normalize(sample, sample.TeamId);
                 if (normalized.Count < 3 || !normalized.Any(p => p.Seconds <= 180 && JungleRoutePredictor.IsJungleArea(p.Position)))
                 { unavailable++; continue; }
@@ -91,8 +90,16 @@ public sealed class EnemyJungleRouteService(ILobbyService lobby, IPlayerProfileS
         string status = prediction == null ? candidates.Length == 0 ? "近期 30 场中没有符合条件的峡谷打野对局，请确认敌方玩家。"
                 : $"数据不足：已检查 {unavailable} 场时间线，缺少开局位置记录，暂不生成预测。"
             : $"已分析 {samples.Count} 场历史打野对局 · 前 8 分钟 · 预测可信度：{prediction.Confidence}";
-        _cached = new(status) { ContextKey = key, Enemy = target, Enemies = enemies, TeamId = team,
-            Samples = samples, Prediction = prediction, UnavailableGames = unavailable };
+        _cached = new(status)
+        {
+            ContextKey = key,
+            Enemy = target,
+            Enemies = enemies,
+            TeamId = team,
+            Samples = samples,
+            Prediction = prediction,
+            UnavailableGames = unavailable
+        };
         _cachedAt = DateTimeOffset.UtcNow;
         return _cached;
     }

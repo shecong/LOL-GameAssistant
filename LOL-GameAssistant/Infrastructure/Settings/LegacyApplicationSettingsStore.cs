@@ -18,6 +18,7 @@ public sealed class LegacyApplicationSettingsStore : IApplicationSettingsStore
     private readonly SettingsFile _file;
 
     public LegacyApplicationSettingsStore() => _file = DefaultFile;
+
     internal LegacyApplicationSettingsStore(string path) => _file = new(Path.GetFullPath(path), includeLegacy: false);
 
     public AssistantSettings Load()

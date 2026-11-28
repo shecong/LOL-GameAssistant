@@ -56,9 +56,14 @@ public sealed class CurrentPartySnapshotCache
             }
             return new GameTeamMember
             {
-                Puuid = member.Puuid, SummonerName = member.SummonerName, ChampionId = member.ChampionId,
-                Position = member.Position, SecondaryPosition = member.SecondaryPosition, IsBot = member.IsBot,
-                PartyId = party, TeamParticipantId = member.TeamParticipantId
+                Puuid = member.Puuid,
+                SummonerName = member.SummonerName,
+                ChampionId = member.ChampionId,
+                Position = member.Position,
+                SecondaryPosition = member.SecondaryPosition,
+                IsBot = member.IsBot,
+                PartyId = party,
+                TeamParticipantId = member.TeamParticipantId
             };
         }).ToArray();
     }

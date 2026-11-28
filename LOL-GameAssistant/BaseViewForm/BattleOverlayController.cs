@@ -1,5 +1,3 @@
-using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
 using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.Application.LiveGame;
 using LOL_GameAssistant.Application.Lobby;
@@ -8,6 +6,8 @@ using LOL_GameAssistant.Domain.LeagueClient;
 using LOL_GameAssistant.Domain.LiveGame;
 using LOL_GameAssistant.Domain.Ranked;
 using LOL_GameAssistant.Helper;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -41,26 +41,30 @@ internal sealed class BattleOverlayController : IDisposable
     private int _generation;
 
     public BattleOverlayController() : this(AppCompositionRoot.LobbyService, AppCompositionRoot.BattleOverlayService,
-        AppCompositionRoot.LiveClientGameStateService, AppCompositionRoot.GameAssetService, AppCompositionRoot.ChampionCatalog, AppCompositionRoot.GameOverlay) { }
+        AppCompositionRoot.LiveClientGameStateService, AppCompositionRoot.GameAssetService, AppCompositionRoot.ChampionCatalog, AppCompositionRoot.GameOverlay)
+    { }
 
     internal BattleOverlayController(ILobbyService lobby, BattleOverlayService details, ILiveClientGameStateService live,
         IGameAssetService assets, IChampionCatalog champions, IGameOverlayBridge? overlay = null)
     {
-        _overlay=overlay;
+        _overlay = overlay;
         _lobby = lobby; _details = details; _live = live; _assets = assets; _champions = champions;
         _timer.Tick += (_, _) => _ = RefreshAsync();
         _frameTimer.Tick += (_, _) => PublishFrame();
         UiLanguage.Changed += LanguageChanged;
     }
+
     private readonly IGameOverlayBridge? _overlay;
-    internal Size ClientSize { get; set; } = new(DesignWidth,DesignHeight);
+    internal Size ClientSize { get; set; } = new(DesignWidth, DesignHeight);
     public bool IsDisposed { get; private set; }
+
     internal void DrawToBitmap(Bitmap bitmap, Rectangle bounds)
     {
-        using var graphics=Graphics.FromImage(bitmap);
-        graphics.Clear(Color.FromArgb(18,24,36));
-        OnPaint(new PaintEventArgs(graphics,bounds));
+        using var graphics = Graphics.FromImage(bitmap);
+        graphics.Clear(Color.FromArgb(18, 24, 36));
+        OnPaint(new PaintEventArgs(graphics, bounds));
     }
+
     public void StartTracking()
     {
         if (_tracking != null || IsDisposed) return;
@@ -107,6 +111,7 @@ internal sealed class BattleOverlayController : IDisposable
         _frameTimer.Stop();
         _overlay?.HidePanel(GameOverlayPanelKind.Battle);
     }
+
     private void LanguageChanged(object? sender, EventArgs args) => RefreshOverlay();
 
     private void RefreshOverlay()
@@ -225,10 +230,14 @@ internal sealed class BattleOverlayController : IDisposable
         GameTeamMember Member(LiveScoreboardPlayer player) => new()
         {
             SummonerName = string.IsNullOrWhiteSpace(player.RiotId) ? player.SummonerName : player.RiotId,
-            ChampionId = _champions.FindIdByDisplayName(player.ChampionName) ?? 0, IsBot = player.IsBot
+            ChampionId = _champions.FindIdByDisplayName(player.ChampionName) ?? 0,
+            IsBot = player.IsBot
         };
-        return new() { TeamOne = scores.Where(p => p.Team == "ORDER").Select(Member).ToArray(),
-            TeamTwo = scores.Where(p => p.Team == "CHAOS").Select(Member).ToArray() };
+        return new()
+        {
+            TeamOne = scores.Where(p => p.Team == "ORDER").Select(Member).ToArray(),
+            TeamTwo = scores.Where(p => p.Team == "CHAOS").Select(Member).ToArray()
+        };
     }
 
     private void EnsureLoadoutIcons(IReadOnlyList<LiveScoreboardPlayer> scores, CancellationToken token)
@@ -528,13 +537,13 @@ internal sealed class BattleOverlayController : IDisposable
 
     public void Dispose()
     {
-        if(IsDisposed) return;
+        if (IsDisposed) return;
         StopTracking();
         IsDisposed = true;
         UiLanguage.Changed -= LanguageChanged;
         _timer.Dispose();
         _frameTimer.Dispose();
-        foreach(var image in _icons.Values) image.Dispose(); _icons.Clear();
-        foreach(var image in _loadoutIcons.Values) image.Dispose(); _loadoutIcons.Clear();
+        foreach (var image in _icons.Values) image.Dispose(); _icons.Clear();
+        foreach (var image in _loadoutIcons.Values) image.Dispose(); _loadoutIcons.Clear();
     }
 }

@@ -21,8 +21,13 @@ public static class CoachingImmediateAdvice
             string.Join("\n", frame.Facts.Where(f => fields.Contains(f.Id)).Select(f => $"[{f.Id}] {f.Value}")),
             RecommendationSource.LocalObservation, now.AddSeconds(25))
         {
-            OpportunityId = opportunity.Id, ActionKey = "survival:disengage", EvidenceFields = fields, ContextVersion = version,
-            Steps = steps, GeneratedAt = now, Conditions = "你仍存活，生命不超过30%；先确认退路可见且没有敌人包夹。",
+            OpportunityId = opportunity.Id,
+            ActionKey = "survival:disengage",
+            EvidenceFields = fields,
+            ContextVersion = version,
+            Steps = steps,
+            GeneratedAt = now,
+            Conditions = "你仍存活，生命不超过30%；先确认退路可见且没有敌人包夹。",
             Why = "本机确认当前生命处于警戒区间，继续前压会减少承受下一次伤害后的撤退余地；未判断附近敌人位置。",
             ExpectedOutcome = "减少额外承伤，保留脱离战斗或获得补给的机会。",
             Fallback = "退路被封时先靠近可支援队友，不穿过无视野区域。",

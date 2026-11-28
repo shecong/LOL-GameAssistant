@@ -11,6 +11,7 @@ public sealed partial class LoungeForm
     private readonly CancellationTokenSource _socialLifetime = new();
     private PlayerExperience _socialExperience = new();
     private string _socialAccount = "";
+
     private async Task LoadSocialPreferencesAsync()
     {
         string account = _client.CurrentPlayerId;
@@ -25,6 +26,7 @@ public sealed partial class LoungeForm
         catch (OperationCanceledException) { }
         catch (Exception e) { RuntimeDiagnostics.WriteException(e); }
     }
+
     private async Task ToggleFavoriteAsync(LoungeMember member)
     {
         string account = _client.CurrentPlayerId;
@@ -41,6 +43,7 @@ public sealed partial class LoungeForm
         catch (OperationCanceledException) { }
         catch (Exception e) { if (!IsDisposed) _feedback.Text = "保存队友失败：" + e.Message; }
     }
+
     private void ShowFavoriteTeammates()
     {
         using var dialog = RecruitmentDialog("常用队友 · 再次组队", new Size(600, 420));
@@ -59,6 +62,7 @@ public sealed partial class LoungeForm
         buttons.Controls.AddRange([party, copy]); dialog.Controls.Add(list); dialog.Controls.Add(buttons);
         AntdWindowChrome.AddHeader(dialog); UiTheme.Apply(dialog); dialog.ShowDialog(FindForm());
     }
+
     private void ShowSocialPreferences()
     {
         string openedAccount = _client.CurrentPlayerId;

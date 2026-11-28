@@ -1,6 +1,6 @@
-using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Application.Matches;
 using LOL_GameAssistant.Domain.Matches;
+using LOL_GameAssistant.Helper;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -92,9 +92,12 @@ public partial class LiveGameForm
         }
     }
 
-    private static AntdUI.Label CreateOverviewLabel() => new() {
-        AutoSize = false, BackColor = Color.Transparent,
-        Font = new Font(UiMetrics.FontFamily, 9F), ForeColor = UiTheme.Palette.TextSecondary
+    private static AntdUI.Label CreateOverviewLabel() => new()
+    {
+        AutoSize = false,
+        BackColor = Color.Transparent,
+        Font = new Font(UiMetrics.FontFamily, 9F),
+        ForeColor = UiTheme.Palette.TextSecondary
     };
 
     private void ConfigureReferenceOverview()
@@ -152,6 +155,7 @@ public partial class LiveGameForm
     private sealed class TeamCrest : Control
     {
         private readonly Color _color;
+
         internal TeamCrest(Color color)
         {
             _color = color;
@@ -159,6 +163,7 @@ public partial class LiveGameForm
             BackColor = Color.Transparent;
             DoubleBuffered = true;
         }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);

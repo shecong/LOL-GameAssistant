@@ -1,4 +1,3 @@
-using System.Net;
 using LOL_GameAssistant.Application.Automation;
 using LOL_GameAssistant.Application.Builds;
 using LOL_GameAssistant.Application.ClientFeatures;
@@ -8,13 +7,12 @@ using LOL_GameAssistant.Application.Lobby;
 using LOL_GameAssistant.Application.Players;
 using LOL_GameAssistant.BaseViewForm;
 using LOL_GameAssistant.Domain.Builds;
-using LOL_GameAssistant.Domain.GameData;
 using LOL_GameAssistant.Domain.Players;
 using LOL_GameAssistant.Entity;
 using LOL_GameAssistant.Infrastructure.GameData;
 using LOL_GameAssistant.Infrastructure.LeagueClient;
-using LOL_GameAssistant.Helper;
 using Newtonsoft.Json.Linq;
+using System.Net;
 using Xunit;
 using static LOL_GameAssistant.UiTests.SecondPhaseRegressionTests;
 
@@ -26,8 +24,11 @@ public sealed class CompanionWorkflowTests
     private sealed class Folder : IDisposable
     {
         public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "companion-tests", Guid.NewGuid().ToString("N"));
-        public void Dispose() { if (Directory.Exists(Path)) Directory.Delete(Path, true); }
+
+        public void Dispose()
+        { if (Directory.Exists(Path)) Directory.Delete(Path, true); }
     }
+
     private static ILcuRequestSender Sender(Func<string, string?> read, Action<string, string, string?>? write = null) =>
         Service<ILcuRequestSender>((m, a) =>
         {
@@ -102,7 +103,8 @@ public sealed class CompanionWorkflowTests
             "/lol-summoner/v1/current-summoner" => "{\"puuid\":\"account\"}",
             "/swagger/v3/openapi.json" => "{\"paths\":{\"/lol-game-settings/v1/game-settings\":{\"patch\":{}},\"/lol-game-settings/v1/input-settings\":{\"patch\":{}}}}",
             "/lol-game-settings/v1/game-settings" => $"{{\"value\":{game}}}",
-            "/lol-game-settings/v1/input-settings" => $"{{\"value\":{input}}}", _ => null
+            "/lol-game-settings/v1/input-settings" => $"{{\"value\":{input}}}",
+            _ => null
         }, (method, route, body) =>
         {
             Assert.Equal("PatchAsync", method); writes.Add(route);
@@ -135,7 +137,8 @@ public sealed class CompanionWorkflowTests
         {
             "/lol-game-queues/v1/queues" => "[{\"id\":420},{\"id\":430,\"isQueueEnabled\":true}]",
             "/lol-lobby/v2/lobby" => "{\"localMember\":{\"canInviteOthers\":true},\"canStartActivity\":false}",
-            "/lol-chat/v1/friends" => "[{\"puuid\":\"friend\",\"gameName\":\"好友\",\"availability\":\"chat\"},{\"puuid\":\"offline\",\"availability\":\"offline\"}]", _ => "[]"
+            "/lol-chat/v1/friends" => "[{\"puuid\":\"friend\",\"gameName\":\"好友\",\"availability\":\"chat\"},{\"puuid\":\"offline\",\"availability\":\"offline\"}]",
+            _ => "[]"
         }, (_, p, b) => writes.Add((p, b))));
         Assert.False((await service.CreateAsync(420)).Succeeded);
         Assert.False((await service.InviteFriendAsync("nickname")).Succeeded);
@@ -202,7 +205,9 @@ public sealed class CompanionWorkflowTests
         {
             "/lol-summoner/v1/current-summoner" => "{\"puuid\":\"a\",\"summonerId\":42}",
             "/lol-gameflow/v1/gameflow-phase" => "\"Lobby\"",
-            "/lol-perks/v1/pages" => pages.ToString(), "/lol-perks/v1/currentpage" => pages[0].ToString(), _ => "{}"
+            "/lol-perks/v1/pages" => pages.ToString(),
+            "/lol-perks/v1/currentpage" => pages[0].ToString(),
+            _ => "{}"
         }, (_, route, body) => { writes++; if (route == "/lol-perks/v1/pages/1") pages[0] = JObject.Parse(body!); });
         var inner = Service<IOpggBuildApplyService>((_, _) =>
         {
@@ -233,7 +238,9 @@ public sealed class CompanionWorkflowTests
         {
             "/lol-summoner/v1/current-summoner" => "{\"puuid\":\"a\",\"summonerId\":42}",
             "/lol-gameflow/v1/gameflow-phase" => "\"Lobby\"",
-            "/lol-perks/v1/pages" => pages.ToString(), "/lol-perks/v1/currentpage" => pages[0].ToString(), _ => "{}"
+            "/lol-perks/v1/pages" => pages.ToString(),
+            "/lol-perks/v1/currentpage" => pages[0].ToString(),
+            _ => "{}"
         }, (_, route, body) =>
         {
             if (route == "/lol-perks/v1/pages")
@@ -269,16 +276,16 @@ public sealed class CompanionWorkflowTests
     [InlineData(820)]
     [InlineData(640)]
     public void PartyLayoutKeepsActionsInsideWindow(int width) => MatchListScrollingTests.OnUiThread(() =>
-    {
-        var service = Service<IPartyService>((m, _) => m.Name == "GetQueuesAsync"
-            ? Task.FromResult<IReadOnlyList<PartyQueue>>([new(420, "单双排", true, "Available")])
-            : Task.FromResult(new PartySnapshot(420, true, true, [new("self", "队长", true, "TOP"), new("friend", "好友", false, "JUNGLE")], [new("friend", "好友#123", true)], [], "测试队伍 · 非真实客户端画面")));
-        using var form = new PartyHubForm(service) { Width = width }; form.Show();
-        PumpUntil(() => Field<AntdUI.Label>(form, "_state").Text?.Contains("测试队伍") == true);
-        var body = form.Controls.OfType<FlowLayoutPanel>().Single();
-        Assert.All(body.Controls.OfType<AntdUI.Button>(), b => { Assert.True(b.Bottom <= body.ClientSize.Height); Assert.True(b.Right <= body.ClientSize.Width); });
-        string? previews = Environment.GetEnvironmentVariable("COMPANION_UI_PREVIEWS");
-        if (previews != null) { Directory.CreateDirectory(previews); using var image = new Bitmap(form.Width, form.Height); form.DrawToBitmap(image, new Rectangle(Point.Empty, form.Size)); image.Save(System.IO.Path.Combine(previews, $"party-{width}.png")); }
-        form.Close();
-    });
+            {
+                var service = Service<IPartyService>((m, _) => m.Name == "GetQueuesAsync"
+                    ? Task.FromResult<IReadOnlyList<PartyQueue>>([new(420, "单双排", true, "Available")])
+                    : Task.FromResult(new PartySnapshot(420, true, true, [new("self", "队长", true, "TOP"), new("friend", "好友", false, "JUNGLE")], [new("friend", "好友#123", true)], [], "测试队伍 · 非真实客户端画面")));
+                using var form = new PartyHubForm(service) { Width = width }; form.Show();
+                PumpUntil(() => Field<AntdUI.Label>(form, "_state").Text?.Contains("测试队伍") == true);
+                var body = form.Controls.OfType<FlowLayoutPanel>().Single();
+                Assert.All(body.Controls.OfType<AntdUI.Button>(), b => { Assert.True(b.Bottom <= body.ClientSize.Height); Assert.True(b.Right <= body.ClientSize.Width); });
+                string? previews = Environment.GetEnvironmentVariable("COMPANION_UI_PREVIEWS");
+                if (previews != null) { Directory.CreateDirectory(previews); using var image = new Bitmap(form.Width, form.Height); form.DrawToBitmap(image, new Rectangle(Point.Empty, form.Size)); image.Save(System.IO.Path.Combine(previews, $"party-{width}.png")); }
+                form.Close();
+            });
 }

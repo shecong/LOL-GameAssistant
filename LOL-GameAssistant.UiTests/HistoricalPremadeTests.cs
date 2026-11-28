@@ -32,7 +32,8 @@ public sealed class HistoricalPremadeTests
         Participants = players.Select((_, index) => new GameHeadModel.Participant { ParticipantId = index + 1, TeamId = 100 }).ToList(),
         ParticipantIdentities = players.Select((puuid, index) => new GameHeadModel.ParticipantIdentity
         {
-            ParticipantId = index + 1, Player = new GameHeadModel.PlayerInfo { Puuid = puuid }
+            ParticipantId = index + 1,
+            Player = new GameHeadModel.PlayerInfo { Puuid = puuid }
         }).ToList()
     };
 }

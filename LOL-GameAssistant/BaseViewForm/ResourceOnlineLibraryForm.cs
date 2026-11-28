@@ -60,8 +60,13 @@ public sealed class ResourceOnlineLibraryForm : BorderlessAntdWindow, IThemeAwar
             _connected = null; _entries = []; ShowEntries();
             var parts = _repo.Text.Trim().Split('/');
             if (parts.Length != 2) throw new ArgumentException("请填写 owner/repository 格式的 Gitee 仓库名");
-            var options = new ResourceRepositoryOptions { Owner = parts[0], Repository = parts[1], Branch = _branch.Text.Trim(),
-                AccessToken = string.IsNullOrWhiteSpace(_access.Text) ? Environment.GetEnvironmentVariable("SKIN_MANAGER_GITEE_TOKEN") ?? "" : _access.Text.Trim() };
+            var options = new ResourceRepositoryOptions
+            {
+                Owner = parts[0],
+                Repository = parts[1],
+                Branch = _branch.Text.Trim(),
+                AccessToken = string.IsNullOrWhiteSpace(_access.Text) ? Environment.GetEnvironmentVariable("SKIN_MANAGER_GITEE_TOKEN") ?? "" : _access.Text.Trim()
+            };
             var entries = await _repository.ListAsync(options, "", token);
             if (IsDisposed) return;
             _connected = options; _path = ""; _entries = entries; _search.Text = ""; ShowEntries();
@@ -104,6 +109,7 @@ public sealed class ResourceOnlineLibraryForm : BorderlessAntdWindow, IThemeAwar
         _repo.TextChanged += SourceChanged; _branch.TextChanged += SourceChanged; _access.TextChanged += SourceChanged;
         UiTheme.Apply(this);
     }
+
     private Task NavigateAsync(string path) => RunAsync(async token =>
     {
         if (_connected == null) return;
@@ -111,6 +117,7 @@ public sealed class ResourceOnlineLibraryForm : BorderlessAntdWindow, IThemeAwar
         if (IsDisposed) return;
         _path = path; _entries = entries; _search.Text = ""; ShowEntries(); _status.Text = $"当前目录共 {entries.Count} 项。";
     });
+
     private void ShowEntries()
     {
         _pathLabel.Text = _path.Length == 0 ? "根目录" : _path;
@@ -119,7 +126,9 @@ public sealed class ResourceOnlineLibraryForm : BorderlessAntdWindow, IThemeAwar
             .Select(entry => new ResourceEntryRow(entry.Name, entry.IsDirectory ? "英雄目录" : "WAD 资源",
                 entry.IsDirectory ? "" : $"{entry.Size / 1048576d:F1} MB", entry)).ToArray();
     }
+
     private sealed record ResourceEntryRow(string Name, string Kind, string Size, ResourceRepositoryEntry Entry);
+
     private async Task RunAsync(Func<CancellationToken, Task> action)
     {
         if (_busy) return;
@@ -129,18 +138,24 @@ public sealed class ResourceOnlineLibraryForm : BorderlessAntdWindow, IThemeAwar
         catch (Exception ex) { if (!IsDisposed) _status.Text = ex.Message; }
         finally { _operation.Dispose(); _operation = null; _busy = false; if (!IsDisposed) Enable(true); }
     }
+
     private void Enable(bool enabled)
     {
         foreach (Control control in new Control[] { _repo, _branch, _access, _connect, _up, _download, _list }) control.Enabled = enabled;
         _cancel.Enabled = !enabled;
     }
+
     private static AntdUI.Button Button(string text, string name) => new() { Text = text, Name = name, Width = 126, Height = 42 };
+
     public void ApplyTheme(ThemePalette palette)
     {
         AntdContentTheme.Apply(this, palette); BackColor = palette.Surface; ForeColor = palette.TextPrimary;
         _list.BackColor = palette.SurfaceRaised; _list.ForeColor = palette.TextPrimary;
     }
-    protected override void OnFormClosing(FormClosingEventArgs e) { _lifetime.Cancel(); base.OnFormClosing(e); }
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    { _lifetime.Cancel(); base.OnFormClosing(e); }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing) { _lifetime.Cancel(); _connected = null; _access.Text = ""; }

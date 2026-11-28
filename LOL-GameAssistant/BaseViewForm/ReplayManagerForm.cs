@@ -14,6 +14,7 @@ internal sealed class ReplayManagerForm : BorderlessAntdWindow, IThemeAware
     private readonly System.Windows.Forms.Timer _poll = new() { Interval = 2500 };
     private bool _busy;
     private DateTimeOffset _pollUntil;
+
     internal ReplayManagerForm(long gameId, IClientFeatureService features)
     {
         _features = features; _gameId = gameId; Text = $"对局回放 · {gameId}"; Size = new Size(570, 300); MinimumSize = new Size(450, 250); StartPosition = FormStartPosition.CenterParent;
@@ -25,6 +26,7 @@ internal sealed class ReplayManagerForm : BorderlessAntdWindow, IThemeAware
         Shown += async (_, _) => { _pollUntil = DateTimeOffset.UtcNow.AddMinutes(3); await RefreshAsync(); };
         Disposed += (_, _) => { _poll.Dispose(); _requests.Dispose(); }; UiTheme.Apply(this);
     }
+
     private async Task RefreshAsync()
     {
         if (_busy || IsDisposed) return; _busy = true;
@@ -41,6 +43,7 @@ internal sealed class ReplayManagerForm : BorderlessAntdWindow, IThemeAware
         catch (Exception e) { if (!IsDisposed) { _watch.Enabled = false; _status.Text = "状态读取失败：" + e.Message; } }
         finally { _busy = false; }
     }
+
     private async Task ExecuteAsync(bool watch)
     {
         if (_busy || IsDisposed) return; _busy = true; _download.Enabled = _watch.Enabled = false;
@@ -55,5 +58,7 @@ internal sealed class ReplayManagerForm : BorderlessAntdWindow, IThemeAware
         catch (Exception e) { if (!IsDisposed) _status.Text = e.Message; }
         finally { _busy = false; }
     }
-    public void ApplyTheme(ThemePalette p) { BackColor = p.Surface; _status.ForeColor = p.TextPrimary; }
+
+    public void ApplyTheme(ThemePalette p)
+    { BackColor = p.Surface; _status.ForeColor = p.TextPrimary; }
 }

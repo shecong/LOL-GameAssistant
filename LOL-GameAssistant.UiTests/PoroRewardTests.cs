@@ -129,7 +129,10 @@ public sealed class PoroRewardTests
     {
         public TencentClientIdentity Identity = new("1", "12345", 257);
         public int Signatures; public string? Stage;
-        public Task<TencentClientIdentity> GetIdentityAsync(CancellationToken token) { token.ThrowIfCancellationRequested(); return Task.FromResult(Identity); }
+
+        public Task<TencentClientIdentity> GetIdentityAsync(CancellationToken token)
+        { token.ThrowIfCancellationRequested(); return Task.FromResult(Identity); }
+
         public Task<TencentRewardSignature> SignRewardAsync(string stage, TencentClientIdentity expected, CancellationToken token)
         { Assert.Equal(Identity, expected); Stage = stage; Signatures++; return Task.FromResult(new TencentRewardSignature("0123456789", 1792630000000, new string('a', 32))); }
     }
@@ -137,6 +140,7 @@ public sealed class PoroRewardTests
     private sealed class Sender : ILcuRequestSender
     {
         public bool ChangeCookie; private int _sessions;
+
         public Task<string?> GetStringAsync(string endpoint, CancellationToken cancellationToken = default) => Task.FromResult<string?>(endpoint switch
         {
             "/lol-rso-auth/v1/authorization" => "{\"currentPlatformId\":\"HN1\"}",
@@ -144,10 +148,15 @@ public sealed class PoroRewardTests
             "/lol-rewards/v1/grants" or "/lol-event-hub/v1/events" => "[]",
             _ => null
         });
+
         public Task<byte[]?> GetBytesAsync(string endpoint, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
         public Task<bool> PostAsync(string endpoint, string jsonBody, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
         public Task<bool> PutAsync(string endpoint, string jsonBody, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
         public Task<bool> PatchAsync(string endpoint, string jsonBody, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
         public Task<bool> DeleteAsync(string endpoint, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 
@@ -158,6 +167,7 @@ public sealed class PoroRewardTests
         public string? ClaimFlow;
         public string Endpoint = "x7m3.ams.game.qq.com/ams/ame/amesvr";
         private bool _claimed, _initialClaimed;
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Requests++;
@@ -182,8 +192,10 @@ public sealed class PoroRewardTests
                 } + ";";
                 else body = "var ams_actdesc=" + new JObject
                 {
-                    ["iActivityId"] = path.Contains("510196") ? "510196" : "109144", ["sServiceType"] = "lol",
-                    ["sServiceDepartment"] = "group_6", ["sAmePcUrl"] = Endpoint,
+                    ["iActivityId"] = path.Contains("510196") ? "510196" : "109144",
+                    ["sServiceType"] = "lol",
+                    ["sServiceDepartment"] = "group_6",
+                    ["sAmePcUrl"] = Endpoint,
                     ["flows"] = new JObject { ["f_901066"] = new JObject(), ["f_356172"] = new JObject(), ["f_358524"] = new JObject() }
                 } + "; var unrelated={};";
             }
@@ -220,8 +232,12 @@ public sealed class PoroRewardTests
             }
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) };
         }
+
         private static JObject Gift(string stage) => new() { ["stage"] = stage, ["name"] = "魄罗礼盒", ["rewards"] = new JArray(new JObject { ["name"] = "赏银", ["amount"] = 10 }) };
+
         private static JObject Claimed() => new() { ["used"] = "1", ["total"] = "1", ["remain"] = "0", ["expire"] = false };
-        private static string Envelope(JObject module) { module["iRet"] = 0; return new JObject { ["ret"] = "0", ["flowRet"] = new JObject { ["iRet"] = "0" }, ["modRet"] = module }.ToString(); }
+
+        private static string Envelope(JObject module)
+        { module["iRet"] = 0; return new JObject { ["ret"] = "0", ["flowRet"] = new JObject { ["iRet"] = "0" }, ["modRet"] = module }.ToString(); }
     }
 }

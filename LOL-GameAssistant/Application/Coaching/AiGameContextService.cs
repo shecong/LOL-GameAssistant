@@ -147,8 +147,12 @@ public sealed class AiGameContextService : IAiGameContextService
         GameTeamMember? me = string.IsNullOrWhiteSpace(myPuuid) ? null :
             teamOne.Concat(teamTwo).FirstOrDefault(member => member.Puuid == myPuuid);
         if (me == null)
-            return new AiGameContext { Phase = phase, HasLiveClientData = false,
-                LaneKnowledge = _laneKnowledgeService.GetAdvice("通用", "通用") };
+            return new AiGameContext
+            {
+                Phase = phase,
+                HasLiveClientData = false,
+                LaneKnowledge = _laneKnowledgeService.GetAdvice("通用", "通用")
+            };
         bool mineIsTeamOne = me != null && teamOne.Any(member => member.Puuid == me.Puuid);
         var allies = (mineIsTeamOne ? teamOne : teamTwo).Select(member => _championCatalog.GetDisplayName(member.ChampionId)).Where(IsKnownChampion).ToList();
         var enemies = (mineIsTeamOne ? teamTwo : teamOne).Select(member => _championCatalog.GetDisplayName(member.ChampionId)).Where(IsKnownChampion).ToList();

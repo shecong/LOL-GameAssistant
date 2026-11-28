@@ -1,5 +1,5 @@
-using LOL_GameAssistant.Domain.Matches;
 using LOL_GameAssistant.Domain.MatchAnalysis;
+using LOL_GameAssistant.Domain.Matches;
 
 namespace LOL_GameAssistant.Domain.LiveGame;
 
@@ -30,6 +30,6 @@ public sealed record BattleHistoryStatistics(
         return new(result.RecentResults, result.Assessment.SampleSize == 0 ? null : result.Assessment.Kda,
             result.ChampionGames, result.ChampionWins, window.Count, result.Games.Count, result.UnknownResults,
             result.AverageKills, result.AverageDeaths, result.AverageAssists, result.RecentStreak)
-            { Assessment = result.Assessment };
+        { Assessment = result.Assessment };
     }
 }

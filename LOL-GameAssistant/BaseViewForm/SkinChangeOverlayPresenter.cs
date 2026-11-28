@@ -8,19 +8,27 @@ namespace LOL_GameAssistant.BaseViewForm;
 internal sealed class SkinChangeOverlayPresenter : IDisposable
 {
     private readonly IGameOverlayBridge _overlay;
-    public SkinChangeOverlayPresenter() : this(AppCompositionRoot.GameOverlay) { }
+
+    public SkinChangeOverlayPresenter() : this(AppCompositionRoot.GameOverlay)
+    {
+    }
+
     internal SkinChangeOverlayPresenter(IGameOverlayBridge overlay)
     {
         _overlay = overlay;
     }
+
     internal void ShowSkin(string name) => _overlay.PublishPanel(new(GameOverlayPanelKind.SkinNotice,
         Body: $"{UiLanguage.T("已切换皮肤")}：{name}", Deadline: Environment.TickCount64 + 3000));
+
     public void Hide() => _overlay.HidePanel(GameOverlayPanelKind.SkinNotice);
+
     public bool IsDisposed { get; private set; }
+
     public void Dispose()
     {
-        if(IsDisposed) return;
-        IsDisposed=true;
+        if (IsDisposed) return;
+        IsDisposed = true;
         _overlay.HidePanel(GameOverlayPanelKind.SkinNotice);
     }
 }

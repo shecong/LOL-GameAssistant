@@ -407,7 +407,9 @@ public sealed class LoungeTests
     private sealed class RecruitmentStateComparer : IEqualityComparer<LoungeRecruitmentState>
     {
         public static readonly RecruitmentStateComparer Instance = new();
+
         public bool Equals(LoungeRecruitmentState? x, LoungeRecruitmentState? y) => LoungeContent.Serialize(x) == LoungeContent.Serialize(y);
+
         public int GetHashCode(LoungeRecruitmentState obj) => obj.MessageId.GetHashCode();
     }
 
@@ -479,7 +481,9 @@ public sealed class LoungeTests
     private sealed class TemporaryFolder : IDisposable
     {
         public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "lounge-tests-" + Guid.NewGuid().ToString("N"));
+
         public TemporaryFolder() => Directory.CreateDirectory(Path);
+
         public void Dispose()
         {
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();

@@ -33,5 +33,4 @@ public sealed class LegacyChampionSelectService : IChampionSelectService
         cancellationToken.ThrowIfCancellationRequested();
         return Select_Api.AutoPickAsync(championIds.ToList(), lockIn, cancellationToken);
     }
-
 }

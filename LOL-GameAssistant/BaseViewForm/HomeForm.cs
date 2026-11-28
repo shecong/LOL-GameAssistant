@@ -1,5 +1,3 @@
-using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
-using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.Application.LeagueClient;
 using LOL_GameAssistant.Application.Matches;
 using LOL_GameAssistant.Application.Players;
@@ -12,6 +10,7 @@ using LOL_GameAssistant.Domain.Ranked;
 using LOL_GameAssistant.Helper;
 using System.Data;
 using static LOL_GameAssistant.BaseViewForm.InfoMsgForm;
+using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
 
 namespace LOL_GameAssistant.BaseViewForm
 {
@@ -49,6 +48,7 @@ namespace LOL_GameAssistant.BaseViewForm
         /// 防止客户端后启动时重复刷新首页。
         /// </summary>
         private readonly UiRequestScope _loads = new();
+
         private readonly UiRequestScope _pages = new();
         private readonly UiRequestScope _regionLoads = new();
 
@@ -281,6 +281,7 @@ namespace LOL_GameAssistant.BaseViewForm
         /// </summary>
         /// <returns></returns>
         private Task LoadGame() => LoadPlayerAsync(null);
+
         public Task RefreshAsync() => LoadPlayerAsync(UserStatus == 2 ? userOhterinfo?.Puuid : null, refreshHistory: true);
 
         internal async Task LoadPlayerAsync(string? puuid, string? search = null, bool refreshHistory = false)
@@ -499,9 +500,12 @@ namespace LOL_GameAssistant.BaseViewForm
             ControlLifetime.ClearAndDispose(stackPanel1);
             stackPanel1.Controls.Add(new AntdUI.Label
             {
-                Text = UiLanguage.T(text), Width = Math.Max(200, stackPanel1.ClientSize.Width - 36),
-                Height = 80 * DeviceDpi / 96, TextAlign = ContentAlignment.MiddleCenter,
-                ForeColor = UiTheme.Palette.TextSecondary, BackColor = Color.Transparent
+                Text = UiLanguage.T(text),
+                Width = Math.Max(200, stackPanel1.ClientSize.Width - 36),
+                Height = 80 * DeviceDpi / 96,
+                TextAlign = ContentAlignment.MiddleCenter,
+                ForeColor = UiTheme.Palette.TextSecondary,
+                BackColor = Color.Transparent
             });
         }
 

@@ -7,6 +7,7 @@ namespace LOL_GameAssistant.Domain.Coaching;
 public static class RecommendationPolicy
 {
     public static string Identity(AiGameContext c) => $"{c.Phase}|{c.GameMode}|{c.QueueId}|{c.MyChampionId}|{c.MyRole}";
+
     public static string Version(AiGameContext c) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
         string.Join("|", Identity(c), c.MatchupChampion, c.Phase == "InProgress" && c.GameTimeSeconds >= 840 ? "中后期" : "前期",
             Join(c.CurrentItems), Join(c.AlliedChampions), Join(c.EnemyChampions), Join(c.ConfirmedAugmentOptions),
@@ -16,7 +17,9 @@ public static class RecommendationPolicy
                 .Select(f => f.Id + "=" + (f.Id == "self.level" ? (c.Telemetry.Level < 6 ? "pre6" : c.Telemetry.Level < 11 ? "6" : c.Telemetry.Level < 16 ? "11" : "16") :
                     f.Id == "self.abilities" ? string.Join(",", c.Telemetry.Abilities.Select(a => a.Slot + ":" + (a.Slot == "R" ? a.Rank : a.Rank > 0 ? 1 : 0))) : f.Version))),
             c.Telemetry == null ? "" : string.Join(",", CoachingDecisionFrame.Create(c).Opportunities.Select(o => o.Id))))));
+
     private static string Join(IReadOnlyList<string> values) => string.Join(",", values.OrderBy(v => v, StringComparer.Ordinal));
+
     public static string Trigger(AiGameContext? previous, AiGameContext next)
     {
         if (previous == null || Identity(previous) != Identity(next)) return "英雄、模式或阶段变化";
@@ -29,6 +32,7 @@ public static class RecommendationPolicy
         if (previous.Telemetry?.Events.LastOrDefault()?.Id != next.Telemetry?.Events.LastOrDefault()?.Id) return "近期战斗或资源事件";
         return "阵容、等级或决策窗口变化";
     }
+
     public static bool IsValid(CoachRecommendation card, AiGameContext context, DateTimeOffset now) =>
         card.ExpiresAt > now && (card.OpportunityId.Length == 0 ? card.ContextVersion == Version(context) :
             CoachingDecisionFrame.Create(context).Opportunities.Any(o => o.Id == card.OpportunityId) &&

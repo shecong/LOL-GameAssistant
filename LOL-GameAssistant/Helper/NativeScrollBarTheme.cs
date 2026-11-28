@@ -152,7 +152,9 @@ internal static class NativeScrollBarTheme
 
     /// <summary>供原生窗口和滚动条接口使用的矩形结构。</summary>
     [StructLayout(LayoutKind.Sequential)]
-    private struct NativeRect { public int Left, Top, Right, Bottom; }
+    private struct NativeRect
+    { public int Left, Top, Right, Bottom; }
+
     /// <summary>原生滚动条的区域、状态和滑块信息。</summary>
     [StructLayout(LayoutKind.Sequential)]
     private struct ScrollBarInfo
@@ -162,18 +164,25 @@ internal static class NativeScrollBarTheme
         public int ArrowSize, ThumbTop, ThumbBottom, Reserved;
         [MarshalAs(UnmanagedType.ByValArray, SizeConst = 6)] public uint[] State;
     }
+
     /// <summary>调用 Windows API 读取窗口在屏幕上的边界。</summary>
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out NativeRect rect);
+
     /// <summary>读取原生滚动条的尺寸和状态信息。</summary>
     [DllImport("user32.dll")] private static extern bool GetScrollBarInfo(IntPtr window, int objectId, ref ScrollBarInfo info);
+
     /// <summary>取得包含非客户区的窗口设备上下文。</summary>
     [DllImport("user32.dll")] private static extern IntPtr GetWindowDC(IntPtr window);
+
     /// <summary>归还从窗口或屏幕取得的设备上下文。</summary>
     [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr window, IntPtr dc);
+
     /// <summary>请求窗口重绘指定区域。</summary>
     [DllImport("user32.dll")] private static extern bool RedrawWindow(IntPtr window, IntPtr rect, IntPtr region, uint flags);
+
     /// <summary>读取当前持有鼠标捕获的窗口。</summary>
     [DllImport("user32.dll")] private static extern IntPtr GetCapture();
+
     /// <summary>设置目标窗口的原生主题绘制方式。</summary>
     [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
     private static extern int SetWindowTheme(IntPtr window, string subAppName, string subIdList);

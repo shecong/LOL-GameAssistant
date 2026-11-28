@@ -1,4 +1,3 @@
-using System.Reflection;
 using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.Application.LiveGame;
 using LOL_GameAssistant.Application.Lobby;
@@ -16,6 +15,7 @@ using LOL_GameAssistant.Entity;
 using LOL_GameAssistant.Infrastructure.LeagueClient;
 using LOL_GameAssistant.Infrastructure.LiveGame;
 using Newtonsoft.Json;
+using System.Reflection;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;
@@ -229,58 +229,58 @@ public sealed class BattleOverlayDataAccuracyTests
 
     [Fact]
     public void FailedLiveSourceDoesNotHideAvailableLcuRoster() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        using var overlay = Overlay(Service((_, _) => Task.FromResult<MatchHistoryResponse?>(Page())),
-            Proxy<ILiveClientGameStateService>((_, _) => Task.FromException<IReadOnlyList<LiveScoreboardPlayer>?>(new IOException("offline"))));
-        Start(overlay);
-        Assert.Same(Session, Field<ActiveGameSnapshot>(overlay, "_session"));
-        Assert.Single(Field<Dictionary<string, BattleOverlayPlayer>>(overlay, "_players"));
-        Assert.Null(Field<IReadOnlyList<LiveScoreboardPlayer>?>(overlay, "_scores"));
-    });
+            {
+                using var overlay = Overlay(Service((_, _) => Task.FromResult<MatchHistoryResponse?>(Page())),
+                    Proxy<ILiveClientGameStateService>((_, _) => Task.FromException<IReadOnlyList<LiveScoreboardPlayer>?>(new IOException("offline"))));
+                Start(overlay);
+                Assert.Same(Session, Field<ActiveGameSnapshot>(overlay, "_session"));
+                Assert.Single(Field<Dictionary<string, BattleOverlayPlayer>>(overlay, "_players"));
+                Assert.Null(Field<IReadOnlyList<LiveScoreboardPlayer>?>(overlay, "_scores"));
+            });
 
     [Fact]
     public void PendingLiveSourceDoesNotDelayAvailableLcuRoster() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        var pending = new TaskCompletionSource<IReadOnlyList<LiveScoreboardPlayer>?>();
-        using var overlay = Overlay(Service((_, _) => Task.FromResult<MatchHistoryResponse?>(Page())),
-            Proxy<ILiveClientGameStateService>((_, _) => pending.Task));
-        Start(overlay);
-        Assert.Same(Session, Field<ActiveGameSnapshot>(overlay, "_session"));
-        Assert.False(pending.Task.IsCompleted);
-        overlay.StopTracking();
-        pending.SetResult([]);
-        System.Windows.Forms.Application.DoEvents();
-        Assert.Null(Field<ActiveGameSnapshot?>(overlay, "_session"));
-    });
+            {
+                var pending = new TaskCompletionSource<IReadOnlyList<LiveScoreboardPlayer>?>();
+                using var overlay = Overlay(Service((_, _) => Task.FromResult<MatchHistoryResponse?>(Page())),
+                    Proxy<ILiveClientGameStateService>((_, _) => pending.Task));
+                Start(overlay);
+                Assert.Same(Session, Field<ActiveGameSnapshot>(overlay, "_session"));
+                Assert.False(pending.Task.IsCompleted);
+                overlay.StopTracking();
+                pending.SetResult([]);
+                System.Windows.Forms.Application.DoEvents();
+                Assert.Null(Field<ActiveGameSnapshot?>(overlay, "_session"));
+            });
 
     [Fact]
     public void OverlayRetryKeepsRankWhenHistoryRecoversAndRankFails() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        int rankRequests = 0, historyRequests = 0;
-        var overview = new RankedOverview(); overview.Queues[RankedQueues.Solo5x5] = new() { Tier = "DIAMOND" };
-        var ranks = Proxy<IRankedStatsService>((_, _) => Task.FromResult<RankedOverview?>(++rankRequests == 1 ? overview : null));
-        var service = Service((_, _) => Task.FromResult<MatchHistoryResponse?>(++historyRequests <= 3 ? null : Page(Sample())), ranks);
-        using var overlay = Overlay(service, Proxy<ILiveClientGameStateService>((_, _) => Task.FromResult<IReadOnlyList<LiveScoreboardPlayer>?>([])));
-        Start(overlay);
-        var players = Field<Dictionary<string, BattleOverlayPlayer>>(overlay, "_players");
-        var initial = Assert.Single(players).Value;
-        var retries = Field<Dictionary<string, DateTimeOffset>>(overlay, "_retryAt");
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (retries.Count == 0 && DateTime.UtcNow < deadline)
-        {
-            System.Windows.Forms.Application.DoEvents();
-            Thread.Sleep(10);
-        }
-        Assert.Equal(3, historyRequests);
-        Assert.Single(retries);
-        retries[players.Keys.Single()] = DateTimeOffset.UtcNow.AddSeconds(-1);
-        var task = (Task)typeof(BattleOverlayController).GetMethod("RefreshAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(overlay, null)!;
-        Assert.True(task.IsCompletedSuccessfully);
-        var refreshed = Assert.Single(players).Value;
-        Assert.Same(initial.Rank, refreshed.Rank);
-        Assert.Single(refreshed.RecentResults);
-        Assert.Single(retries);
-    });
+            {
+                int rankRequests = 0, historyRequests = 0;
+                var overview = new RankedOverview(); overview.Queues[RankedQueues.Solo5x5] = new() { Tier = "DIAMOND" };
+                var ranks = Proxy<IRankedStatsService>((_, _) => Task.FromResult<RankedOverview?>(++rankRequests == 1 ? overview : null));
+                var service = Service((_, _) => Task.FromResult<MatchHistoryResponse?>(++historyRequests <= 3 ? null : Page(Sample())), ranks);
+                using var overlay = Overlay(service, Proxy<ILiveClientGameStateService>((_, _) => Task.FromResult<IReadOnlyList<LiveScoreboardPlayer>?>([])));
+                Start(overlay);
+                var players = Field<Dictionary<string, BattleOverlayPlayer>>(overlay, "_players");
+                var initial = Assert.Single(players).Value;
+                var retries = Field<Dictionary<string, DateTimeOffset>>(overlay, "_retryAt");
+                var deadline = DateTime.UtcNow.AddSeconds(10);
+                while (retries.Count == 0 && DateTime.UtcNow < deadline)
+                {
+                    System.Windows.Forms.Application.DoEvents();
+                    Thread.Sleep(10);
+                }
+                Assert.Equal(3, historyRequests);
+                Assert.Single(retries);
+                retries[players.Keys.Single()] = DateTimeOffset.UtcNow.AddSeconds(-1);
+                var task = (Task)typeof(BattleOverlayController).GetMethod("RefreshAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(overlay, null)!;
+                Assert.True(task.IsCompletedSuccessfully);
+                var refreshed = Assert.Single(players).Value;
+                Assert.Same(initial.Rank, refreshed.Rank);
+                Assert.Single(refreshed.RecentResults);
+                Assert.Single(retries);
+            });
 
     [Theory]
     [InlineData(450, "参考单双排")]
@@ -291,28 +291,39 @@ public sealed class BattleOverlayDataAccuracyTests
 
     private static MatchHistoryGame Sample() => new()
     {
-        GameId = 1, GameCreation = DateTimeOffset.UtcNow.AddMinutes(-1).ToUnixTimeMilliseconds(), QueueId = 450, GameMode = "ARAM", GameDuration = 1200,
+        GameId = 1,
+        GameCreation = DateTimeOffset.UtcNow.AddMinutes(-1).ToUnixTimeMilliseconds(),
+        QueueId = 450,
+        GameMode = "ARAM",
+        GameDuration = 1200,
         Participants = [new() { participantId = 1, championId = 22, stats = new() { kills = 3, deaths = 1, assists = 2, Win = true } }]
     };
+
     private static MatchHistoryResponse Page(params MatchHistoryGame[] games) => new() { Games = new() { Games = games.ToList() } };
+
     private static MatchDetail Detail(MatchParticipantStats stats) => new()
     {
         participantIdentities = [new() { participantId = 1, player = new() { Puuid = "me" } }],
         participants = [new() { participantId = 1, championId = 22, stats = stats }]
     };
+
     private static BattleOverlayService Service(Func<MethodInfo, object?[], object?> history, IRankedStatsService? ranks = null) => new(
         Proxy<IPlayerProfileService>((_, _) => Task.FromResult<PlayerProfile?>(new("me", "same", "A", 0, 1, 0, 0))),
         ranks ?? Proxy<IRankedStatsService>((_, _) => Task.FromResult<RankedOverview?>(new())), Proxy<IMatchHistoryService>(history));
+
     private static BattleOverlayController Overlay(BattleOverlayService details, ILiveClientGameStateService live) => new(
         Proxy<ILobbyService>((_, _) => Task.FromResult<ActiveGameSnapshot?>(Session)), details, live,
         Proxy<IGameAssetService>((_, _) => Task.FromResult<GameAsset?>(null)),
         Proxy<IChampionCatalog>((method, _) => method.Name == "GetDisplayName" ? "寒冰射手" : null));
+
     private static void Start(BattleOverlayController overlay)
     {
         overlay.ShowForGame(new Rectangle(0, 0, 1280, 720), "F10");
         overlay.StartTracking();
     }
+
     private static T Field<T>(object target, string name) => (T)target.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(target)!;
+
     private static T Proxy<T>(Func<MethodInfo, object?[], object?> handler) where T : class
     {
         T proxy = DispatchProxy.Create<T, BattleOverlayTests.ServiceProxy>();

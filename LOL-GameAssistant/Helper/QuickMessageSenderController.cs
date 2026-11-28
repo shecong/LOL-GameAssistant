@@ -1,3 +1,4 @@
+using LOL_GameAssistant.Domain.Settings;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
@@ -37,7 +38,7 @@ public sealed class QuickMessageSenderController : IDisposable
 
     /// <summary>将用户选择的消息发送到游戏聊天。</summary>
     public async Task<GameShoutSendResult> SendSelectedToGameAsync(string message, bool sendToAll,
-        bool useClipboard, bool perCharacter, int minimumIntervalSeconds)
+        bool useClipboard, bool perCharacter, int minimumIntervalSeconds, int typingDelayMilliseconds = 0)
     {
         string body = message.Trim();
         if (body.Length == 0 || body.Length > 500)
@@ -52,12 +53,12 @@ public sealed class QuickMessageSenderController : IDisposable
 
         GameShoutSendResult? focusError = await FocusGameAsync();
         if (focusError.HasValue) return focusError.Value;
-        return await SendOnceAsync(body, sendToAll, useClipboard, perCharacter, interval);
+        return await SendOnceAsync(body, sendToAll, useClipboard, perCharacter, interval, typingDelayMilliseconds);
     }
 
     /// <summary>按选中顺序发送多条游戏聊天消息。</summary>
     public Task<GameShoutSendResult> SendSelectedBatchToGameAsync(IReadOnlyList<string> phrases,
-        bool sendToAll, bool useClipboard, bool perCharacter, int minimumIntervalSeconds)
+        bool sendToAll, bool useClipboard, bool perCharacter, int minimumIntervalSeconds, int typingDelayMilliseconds = 0)
     {
         if (phrases.Count is < 1 or > 10 ||
             phrases.Any(phrase => string.IsNullOrWhiteSpace(phrase) || phrase.Trim().Length > 500))
@@ -67,14 +68,14 @@ public sealed class QuickMessageSenderController : IDisposable
             return Task.FromResult(new GameShoutSendResult(false, "逐字批量发送最多支持 40 字，请减少选中短句。"));
         return SendBatchToGameAsync(messages, sendToAll, useClipboard,
             minimumIntervalSeconds, description: "一键喊话", maximumMessages: 40,
-            fastBatch: true);
+            fastBatch: true, typingDelayMilliseconds: typingDelayMilliseconds);
     }
 
     /// <summary>按同一游戏内喊话序列依次发送多条短消息。</summary>
     public async Task<GameShoutSendResult> SendBatchToGameAsync(IReadOnlyList<string> messages,
         bool sendToAll, bool useClipboard, int minimumIntervalSeconds, bool requireForeground = false,
         string description = "双方 KDA 汇总", int maximumMessages = 10, bool fastBatch = false,
-        Func<Task<GameShoutSendResult>>? afterSend = null)
+        Func<Task<GameShoutSendResult>>? afterSend = null, int typingDelayMilliseconds = 0)
     {
         if (messages.Count == 0 || messages.Count > maximumMessages ||
             messages.Any(string.IsNullOrWhiteSpace))
@@ -102,9 +103,12 @@ public sealed class QuickMessageSenderController : IDisposable
                     return new(false, $"游戏失去前台焦点；{description}已注入 {index}/{messages.Count} 条。", index);
                 string text = sendToAll ? "/all " + messages[index] : messages[index];
                 GameShoutSendResult result = await SendChatLineAsync(text, useClipboard,
-                    fastBatch ? 50 : 100, fastInput: fastBatch);
-                if (!result.Succeeded) return result with { SentCount = index,
-                    Message = $"{result.Message} {description}已注入 {index}/{messages.Count} 条。" };
+                    fastBatch ? 50 : 100, fastInput: fastBatch, typingDelayMilliseconds: typingDelayMilliseconds);
+                if (!result.Succeeded) return result with
+                {
+                    SentCount = index,
+                    Message = $"{result.Message} {description}已注入 {index}/{messages.Count} 条。"
+                };
                 _lastSentAtUtc = DateTime.UtcNow;
                 RuntimeDiagnostics.Report(description + "进度", "按键已注入",
                     $"{index + 1}/{messages.Count} 条；{messages[index].Length} 个字符；游戏端没有送达回执");
@@ -144,7 +148,7 @@ public sealed class QuickMessageSenderController : IDisposable
 
     /// <summary>执行一次游戏聊天消息发送。</summary>
     private async Task<GameShoutSendResult> SendOnceAsync(string message, bool sendToAll,
-        bool useClipboard, bool perCharacter, int minimumIntervalSeconds)
+        bool useClipboard, bool perCharacter, int minimumIntervalSeconds, int typingDelayMilliseconds)
     {
         if (Interlocked.Exchange(ref _sending, 1) != 0)
             return new(false, "上一条喊话仍在发送，请稍候。");
@@ -169,7 +173,8 @@ public sealed class QuickMessageSenderController : IDisposable
                     return new(false, $"游戏失去前台焦点；已注入 {index} 条，后续未发送。");
 
                 string text = sendToAll ? "/all " + messages[index] : messages[index];
-                GameShoutSendResult result = await SendChatLineAsync(text, useClipboard);
+                GameShoutSendResult result = await SendChatLineAsync(text, useClipboard,
+                    typingDelayMilliseconds: typingDelayMilliseconds);
                 if (!result.Succeeded) return result;
                 if (index == 0) _lastSentAtUtc = DateTime.UtcNow;
             }
@@ -201,7 +206,7 @@ public sealed class QuickMessageSenderController : IDisposable
 
     /// <summary>打开聊天输入框，输入一行文本并提交。</summary>
     private static async Task<GameShoutSendResult> SendChatLineAsync(string text, bool useClipboard,
-        int stepDelayMilliseconds = 100, bool fastInput = false)
+        int stepDelayMilliseconds = 100, bool fastInput = false, int typingDelayMilliseconds = 0)
     {
         ClipboardSnapshot originalClipboard = default;
         bool clipboardChanged = false;
@@ -209,6 +214,7 @@ public sealed class QuickMessageSenderController : IDisposable
         bool longMessage = !fastInput && text.Length > 80;
         int inputDelay = longMessage ? Math.Max(250, stepDelayMilliseconds) : stepDelayMilliseconds;
         int submitDelay = longMessage ? Math.Max(400, stepDelayMilliseconds) : stepDelayMilliseconds;
+        int typingDelay = Math.Clamp(typingDelayMilliseconds, 0, AssistantSettings.MaximumQuickShoutTypingDelayMilliseconds);
         try
         {
             if (useClipboard)
@@ -228,17 +234,36 @@ public sealed class QuickMessageSenderController : IDisposable
                 var input = Simulate.Events()
                     .Click(KeyCode.Enter).Wait(inputDelay)
                     .ClickChord(KeyCode.Control, KeyCode.A).Click(KeyCode.Backspace).Wait(inputDelay);
-                if (longMessage)
+                if (typingDelay > 0)
                 {
-                    // 在同一个聊天输入框内逐个文本元素输入；中途不按回车，也不拆成多条消息。
+                    await input.Invoke();
                     TextElementEnumerator elements = StringInfo.GetTextElementEnumerator(text);
-                    while (elements.MoveNext()) input.Click(elements.GetTextElement()).Wait(10);
+                    while (elements.MoveNext())
+                    {
+                        if (!IsLeagueGameForeground())
+                            return new(false, "游戏失去前台焦点，当前消息未提交。");
+                        await Simulate.Events().Click(elements.GetTextElement()).Invoke();
+                        await Task.Delay(typingDelay);
+                    }
+                    await Task.Delay(submitDelay);
+                    if (!IsLeagueGameForeground())
+                        return new(false, "游戏失去前台焦点，当前消息未提交。");
+                    await Simulate.Events().Click(KeyCode.Enter).Wait(inputDelay).Invoke();
                 }
-                else input.Click(text);
-                await input.Wait(submitDelay).Click(KeyCode.Enter).Wait(inputDelay).Invoke();
+                else
+                {
+                    if (longMessage)
+                    {
+                        // 在同一个聊天输入框内逐个文本元素输入；中途不按回车，也不拆成多条消息。
+                        TextElementEnumerator elements = StringInfo.GetTextElementEnumerator(text);
+                        while (elements.MoveNext()) input.Click(elements.GetTextElement()).Wait(10);
+                    }
+                    else input.Click(text);
+                    await input.Wait(submitDelay).Click(KeyCode.Enter).Wait(inputDelay).Invoke();
+                }
             }
             RuntimeDiagnostics.Report("游戏聊天输入", "按键已注入",
-                $"正文 {text.Length} 个 UTF-16 字符；方式 {(useClipboard ? "粘贴" : longMessage ? "缓速输入" : "直接输入")}；整条提交一次；游戏端没有送达回执");
+                $"正文 {text.Length} 个 UTF-16 字符；方式 {(useClipboard ? "粘贴" : typingDelay > 0 ? $"模拟键盘（{typingDelay} 毫秒/字）" : longMessage ? "缓速输入" : "直接输入")}；整条提交一次；游戏端没有送达回执");
             return new(true, "聊天按键序列已执行。");
         }
         catch (Exception ex)

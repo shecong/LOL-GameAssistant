@@ -16,17 +16,17 @@ public sealed partial class ClientToolsForm
         var card = Card("客户端视觉插件（Pengu）", 610, out FlowLayoutPanel body);
         var status = Caption("", 650);
         status.Height = 80;
-        var enabled = new AntdUI.Checkbox { Text = "启用视觉功能", Width = 150, Height = 32, Checked = true };
-        var badges = new AntdUI.Checkbox { Text = "英雄评级", Width = 130, Height = 32, Checked = true };
-        var players = new AntdUI.Checkbox { Text = "开黑 / KDA / 胜率", Width = 200, Height = 32, Checked = true };
-        var counters = new AntdUI.Checkbox { Text = "英雄克制", Width = 130, Height = 32, Checked = true };
-        var navigation = new AntdUI.Checkbox { Text = "隐藏客户端导航", Width = 180, Height = 32 };
-        var wallpaperEnabled = new AntdUI.Checkbox { Text = "启用壁纸", Width = 150, Height = 32, Checked = true };
-        var optimized = new AntdUI.Checkbox { Text = "客户端优化", Width = 150, Height = 32 };
-        var lowSpec = new AntdUI.Checkbox { Text = "低配模式", Width = 130, Height = 32 };
-        var silent = new AntdUI.Checkbox { Text = "静默模式", Width = 130, Height = 32 };
-        var riotApi = new AntdUI.Checkbox { Text = "Riot Client API", Width = 180, Height = 32 };
-        var insecure = new AntdUI.Checkbox { Text = "不安全模式", Width = 150, Height = 32 };
+        var enabled = new AntdUI.Checkbox { Text = "启用视觉功能", AutoSize = true, Checked = true };
+        var badges = new AntdUI.Checkbox { Text = "英雄评级", AutoSize = true, Checked = true };
+        var players = new AntdUI.Checkbox { Text = "开黑 / KDA / 胜率", AutoSize = true, Checked = true };
+        var counters = new AntdUI.Checkbox { Text = "英雄克制", AutoSize = true, Checked = true };
+        var navigation = new AntdUI.Checkbox { Text = "隐藏客户端导航", AutoSize = true };
+        var wallpaperEnabled = new AntdUI.Checkbox { Text = "启用壁纸", AutoSize = true, Checked = true };
+        var optimized = new AntdUI.Checkbox { Text = "客户端优化", AutoSize = true };
+        var lowSpec = new AntdUI.Checkbox { Text = "低配模式", AutoSize = true };
+        var silent = new AntdUI.Checkbox { Text = "静默模式", AutoSize = true };
+        var riotApi = new AntdUI.Checkbox { Text = "Riot Client API", AutoSize = true };
+        var insecure = new AntdUI.Checkbox { Text = "不安全模式", AutoSize = true };
         Tip(optimized, "调整客户端浏览器的后台调度，关闭部分统计、组件更新等后台功能。实际效果因设备而异。\n自动保存，重启 LOL 客户端后生效。");
         Tip(lowSpec, "减少客户端界面过渡动画，关闭平滑滚动，并开启客户端低配设置，适合希望减少界面特效的设备。\n自动保存，重启 LOL 客户端后生效。");
         Tip(silent, "抑制客户端自动激活和置顶，减少窗口抢占焦点；对局结束后可能需要手动切回客户端。此选项用于窗口行为，不控制音量。\n自动保存，重启 LOL 客户端后生效。");
@@ -47,9 +47,16 @@ public sealed partial class ClientToolsForm
         }
         PenguVisualSettings Values() => new()
         {
-            Enabled = enabled.Checked, ShowBadges = badges.Checked, ShowPlayerStats = players.Checked, ShowCounters = counters.Checked,
-            HideNavigation = navigation.Checked, WallpaperEnabled = wallpaperEnabled.Checked, TierMode = new[] { "auto", "ranked", "aram", "arena", "urf" }[Math.Clamp(mode.SelectedIndex, 0, 4)],
-            WallpaperUrl = wallpaper.Text, WallpaperName = selectedName, RefreshNonce = refreshNonce
+            Enabled = enabled.Checked,
+            ShowBadges = badges.Checked,
+            ShowPlayerStats = players.Checked,
+            ShowCounters = counters.Checked,
+            HideNavigation = navigation.Checked,
+            WallpaperEnabled = wallpaperEnabled.Checked,
+            TierMode = new[] { "auto", "ranked", "aram", "arena", "urf" }[Math.Clamp(mode.SelectedIndex, 0, 4)],
+            WallpaperUrl = wallpaper.Text,
+            WallpaperName = selectedName,
+            RefreshNonce = refreshNonce
         };
         void Install()
         {
@@ -62,19 +69,21 @@ public sealed partial class ClientToolsForm
         {
             bool previousLoading = loadingSettings;
             loadingSettings = true;
-            try {
-            var settings = settingsService.Read();
-            refreshNonce = settings.RefreshNonce;
-            enabled.Checked = settings.Enabled; badges.Checked = settings.ShowBadges;
-            players.Checked = settings.ShowPlayerStats; counters.Checked = settings.ShowCounters; navigation.Checked = settings.HideNavigation;
-            wallpaperEnabled.Checked = settings.WallpaperEnabled;
-            mode.SelectedIndex = Array.IndexOf(new[] { "auto", "ranked", "aram", "arena", "urf" }, settings.TierMode);
-            wallpaper.Text = settings.WallpaperUrl; selectedName = settings.WallpaperName;
-            imageName.Text = selectedName.Length > 0 ? selectedName : "";
-            var native = clientOptions.Read();
-            optimized.Checked = native.OptimizedClient; lowSpec.Checked = native.LowSpecMode;
-            silent.Checked = native.SilentMode; riotApi.Checked = native.RiotClientApi; insecure.Checked = native.InsecureMode;
-            } finally { loadingSettings = previousLoading; }
+            try
+            {
+                var settings = settingsService.Read();
+                refreshNonce = settings.RefreshNonce;
+                enabled.Checked = settings.Enabled; badges.Checked = settings.ShowBadges;
+                players.Checked = settings.ShowPlayerStats; counters.Checked = settings.ShowCounters; navigation.Checked = settings.HideNavigation;
+                wallpaperEnabled.Checked = settings.WallpaperEnabled;
+                mode.SelectedIndex = Array.IndexOf(new[] { "auto", "ranked", "aram", "arena", "urf" }, settings.TierMode);
+                wallpaper.Text = settings.WallpaperUrl; selectedName = settings.WallpaperName;
+                imageName.Text = selectedName.Length > 0 ? selectedName : "";
+                var native = clientOptions.Read();
+                optimized.Checked = native.OptimizedClient; lowSpec.Checked = native.LowSpecMode;
+                silent.Checked = native.SilentMode; riotApi.Checked = native.RiotClientApi; insecure.Checked = native.InsecureMode;
+            }
+            finally { loadingSettings = previousLoading; }
         }
         void SaveNow()
         {
@@ -105,7 +114,7 @@ public sealed partial class ClientToolsForm
         body.SetFlowBreak(body.Controls[^1], true);
         body.Controls.Add(enabled); body.Controls.Add(badges); body.Controls.Add(players); body.Controls.Add(counters);
         body.SetFlowBreak(body.Controls[^1], true);
-        body.Controls.Add(navigation); body.Controls.Add(Caption("评级模式", 90)); body.Controls.Add(mode);
+        body.Controls.Add(navigation); body.Controls.Add(FieldLabel("评级模式")); body.Controls.Add(mode);
         body.SetFlowBreak(body.Controls[^1], true);
         body.Controls.Add(optimized); body.Controls.Add(lowSpec); body.Controls.Add(silent);
         body.SetFlowBreak(body.Controls[^1], true);
@@ -171,8 +180,14 @@ public sealed partial class ClientToolsForm
             if (loadingSettings) return;
             try
             {
-                clientOptions.Save(new() { OptimizedClient = optimized.Checked, LowSpecMode = lowSpec.Checked,
-                    SilentMode = silent.Checked, RiotClientApi = riotApi.Checked, InsecureMode = insecure.Checked });
+                clientOptions.Save(new()
+                {
+                    OptimizedClient = optimized.Checked,
+                    LowSpecMode = lowSpec.Checked,
+                    SilentMode = silent.Checked,
+                    RiotClientApi = riotApi.Checked,
+                    InsecureMode = insecure.Checked
+                });
                 SetStatus("客户端选项已保存，重启 LOL 客户端后生效。", true);
             }
             catch (Exception error)

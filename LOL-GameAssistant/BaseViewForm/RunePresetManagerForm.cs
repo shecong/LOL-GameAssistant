@@ -1,7 +1,3 @@
-using Label = AntdUI.Label;
-using Panel = AntdUI.Panel;
-using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
-using PictureBox = AntdUI.Avatar;
 using LOL_GameAssistant.Application.Builds;
 using LOL_GameAssistant.Application.Coaching;
 using LOL_GameAssistant.Application.GameData;
@@ -10,6 +6,10 @@ using LOL_GameAssistant.Bootstrap;
 using LOL_GameAssistant.Domain.Builds;
 using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Infrastructure.LeagueClient;
+using Label = AntdUI.Label;
+using Panel = AntdUI.Panel;
+using PictureBox = AntdUI.Avatar;
+using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -46,12 +46,14 @@ internal sealed class RunePresetManagerForm : BorderlessAntdWindow, IThemeAware
         /// <summary>返回当前条目用于文本控件展示的内容。</summary>
         public override string ToString() => UiLanguage.IsEnglish ? English : Chinese;
     }
+
     private static readonly Choice[] Modes =
     [
         new("ranked", "召唤师峡谷", "Summoner's Rift"), new("aram", "极地大乱斗", "ARAM"),
         new("arena", "斗魂竞技场", "Arena"), new("urf", "无限火力", "URF"),
         new("nexus_blitz", "极限闪击", "Nexus Blitz")
     ];
+
     private static readonly Choice[] Positions =
     [
         new("top", "上路", "Top"), new("jungle", "打野", "Jungle"),
@@ -216,7 +218,6 @@ internal sealed class RunePresetManagerForm : BorderlessAntdWindow, IThemeAware
             $"{preset.Source} · {ModeLabel(preset.Mode)} / {PositionLabel(preset.Position)}\n" +
             (preset.LastAppliedAt is { } applied ? $"最近应用：{applied.LocalDateTime:yyyy-MM-dd HH:mm}" : "尚无应用记录");
         _ = ShowRuneDetailsAsync(preset);
-
     }
 
     private void ClearPreview()

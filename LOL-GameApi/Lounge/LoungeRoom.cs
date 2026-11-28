@@ -85,7 +85,8 @@ public sealed class LoungeRoom(IOptionsMonitor<LoungeOptions> settings, TimeProv
         }
     }
 
-    public void Remove(string connection) { lock (_gate) _connections.Remove(connection); }
+    public void Remove(string connection)
+    { lock (_gate) _connections.Remove(connection); }
 
     public string[] StaleConnections()
     {

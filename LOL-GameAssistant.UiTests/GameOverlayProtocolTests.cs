@@ -1,9 +1,9 @@
-using System.IO.MemoryMappedFiles;
-using System.Diagnostics;
-using System.Text;
 using LOL_GameAssistant.Application.GameData;
-using LOL_GameAssistant.Infrastructure.GameData;
 using LOL_GameAssistant.Helper;
+using LOL_GameAssistant.Infrastructure.GameData;
+using System.Diagnostics;
+using System.IO.MemoryMappedFiles;
+using System.Text;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;
@@ -62,22 +62,22 @@ public sealed class GameOverlayProtocolTests
     [Fact]
     public void ExitDisablesAllPanelsBeforeClosingMappingAndCannotRestartHeartbeat()
     {
-        using var bridge = new NativeGameOverlayBridge(connectToGame:false);
+        using var bridge = new NativeGameOverlayBridge(connectToGame: false);
         var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public;
         var sessionType = typeof(NativeGameOverlayBridge).GetNestedType("Session", System.Reflection.BindingFlags.NonPublic)!;
         string name = $"Local\\SC.Overlay.Exit.Test.{Guid.NewGuid():N}";
-        object session = Activator.CreateInstance(sessionType,flags,null,[name,Environment.ProcessId],null)!;
-        typeof(NativeGameOverlayBridge).GetField("_session",flags)!.SetValue(bridge,session);
+        object session = Activator.CreateInstance(sessionType, flags, null, [name, Environment.ProcessId], null)!;
+        typeof(NativeGameOverlayBridge).GetField("_session", flags)!.SetValue(bridge, session);
         using var observer = MemoryMappedFile.OpenExisting(name);
         using var view = observer.CreateViewAccessor();
-        bridge.PublishPanel(new(GameOverlayPanelKind.SkinPicker,Items:["基础皮肤"]));
-        Assert.Equal(1,view.ReadInt32(8));
+        bridge.PublishPanel(new(GameOverlayPanelKind.SkinPicker, Items: ["基础皮肤"]));
+        Assert.Equal(1, view.ReadInt32(8));
         bridge.Dispose();
-        Assert.Equal(0,view.ReadInt32(8));
-        bridge.Publish(new("", "", "", "",0,false,false));
-        bridge.PublishPanel(new(GameOverlayPanelKind.Coaching,Body:"旧回调"));
-        typeof(NativeGameOverlayBridge).GetMethod("Heartbeat",flags)!.Invoke(bridge,null);
-        Assert.Equal(0,view.ReadInt32(8));
+        Assert.Equal(0, view.ReadInt32(8));
+        bridge.Publish(new("", "", "", "", 0, false, false));
+        bridge.PublishPanel(new(GameOverlayPanelKind.Coaching, Body: "旧回调"));
+        typeof(NativeGameOverlayBridge).GetMethod("Heartbeat", flags)!.Invoke(bridge, null);
+        Assert.Equal(0, view.ReadInt32(8));
     }
 
     [Fact]
@@ -93,22 +93,22 @@ public sealed class GameOverlayProtocolTests
         Assert.Equal(2, view.ReadInt32(4));
         bridge.Publish(new("增幅", "", "", "", 0, false, false));
         bridge.PublishPanel(new(GameOverlayPanelKind.Coaching, "建议", "控龙", Deadline: Environment.TickCount64 + 10000));
-        using (var image = new Bitmap(2,3))
+        using (var image = new Bitmap(2, 3))
         {
             using (var graphics = Graphics.FromImage(image)) graphics.Clear(Color.Red);
             bridge.PublishPanel(new(GameOverlayPanelKind.Battle, Image: image));
         }
-        view.Write(aux+64,1); view.Write(aux+68,2); view.Write(aux+72,7);
+        view.Write(aux + 64, 1); view.Write(aux + 68, 2); view.Write(aux + 72, 7);
         bridge.PublishPanel(new(GameOverlayPanelKind.SkinPicker, Items: ["基础", "大元素使"], Selected: 1, Version: 8, Category: 2, Page: 1, PageCount: 3, CameraEnabled: true));
         bridge.Disable();
-        Assert.Equal(1,view.ReadInt32(8)); Assert.Equal(0,view.ReadInt32(80));
-        Assert.Equal(1|2|8,view.ReadInt32(aux));
-        Assert.Equal(2,view.ReadInt32(aux+8)); Assert.Equal(3,view.ReadInt32(aux+12));
-        Assert.Equal((byte)255,view.ReadByte(NativeGameOverlayBridge.BattlePixelOffset+2));
-        Assert.Equal("大元素使",ReadText(view,aux+6784+192,192));
-        Assert.Equal(1,view.ReadInt32(aux+52)); Assert.Equal(8,view.ReadInt32(aux+60));
-        Assert.Equal(2,view.ReadInt32(aux+76)); Assert.Equal(1,view.ReadInt32(aux+80)); Assert.Equal(3,view.ReadInt32(aux+84));
-        Assert.Equal(1, view.ReadInt32(aux+88)); Assert.Equal(1, view.ReadInt32(aux+92));
+        Assert.Equal(1, view.ReadInt32(8)); Assert.Equal(0, view.ReadInt32(80));
+        Assert.Equal(1 | 2 | 8, view.ReadInt32(aux));
+        Assert.Equal(2, view.ReadInt32(aux + 8)); Assert.Equal(3, view.ReadInt32(aux + 12));
+        Assert.Equal((byte)255, view.ReadByte(NativeGameOverlayBridge.BattlePixelOffset + 2));
+        Assert.Equal("大元素使", ReadText(view, aux + 6784 + 192, 192));
+        Assert.Equal(1, view.ReadInt32(aux + 52)); Assert.Equal(8, view.ReadInt32(aux + 60));
+        Assert.Equal(2, view.ReadInt32(aux + 76)); Assert.Equal(1, view.ReadInt32(aux + 80)); Assert.Equal(3, view.ReadInt32(aux + 84));
+        Assert.Equal(1, view.ReadInt32(aux + 88)); Assert.Equal(1, view.ReadInt32(aux + 92));
         var gold = Color.FromArgb(255, 211, 74);
         bridge.PublishPanel(new(GameOverlayPanelKind.SkinPicker, Items: ["【终极】大元素使"],
             ItemStyles: [new("【终极】", gold)]));
@@ -125,19 +125,19 @@ public sealed class GameOverlayProtocolTests
         Assert.Equal(0, view.ReadInt32(aux + 57984));
         Assert.Equal(0u, view.ReadUInt32(aux + 55936));
         Assert.Equal(0u, view.ReadUInt32(aux + 56960));
-        view.Write(aux+96, -240);
+        view.Write(aux + 96, -240);
         bridge.PublishPanel(new(GameOverlayPanelKind.Camera));
-        Assert.Equal(1|2|8|16, view.ReadInt32(aux));
+        Assert.Equal(1 | 2 | 8 | 16, view.ReadInt32(aux));
         Assert.Equal(-240, bridge.ReadCameraWheel()); Assert.Equal(0, bridge.ReadCameraWheel());
-        view.Write(aux+96, -120); view.Write(aux+100, 1);
+        view.Write(aux + 96, -120); view.Write(aux + 100, 1);
         Assert.True(bridge.ReadCameraReset()); Assert.False(bridge.ReadCameraReset());
         Assert.Equal(0, bridge.ReadCameraWheel());
         bridge.HidePanel(GameOverlayPanelKind.Camera);
-        Assert.Equal(new GameOverlayPanelCommand(1,2,7),bridge.ReadPanelCommand(GameOverlayPanelKind.SkinPicker));
+        Assert.Equal(new GameOverlayPanelCommand(1, 2, 7), bridge.ReadPanelCommand(GameOverlayPanelKind.SkinPicker));
         Assert.Null(bridge.ReadPanelCommand(GameOverlayPanelKind.SkinPicker));
         bridge.HidePanel(GameOverlayPanelKind.Coaching); bridge.HidePanel(GameOverlayPanelKind.SkinPicker);
-        Assert.Equal(1,view.ReadInt32(aux)); Assert.Equal(1,view.ReadInt32(8));
-        bridge.HidePanel(GameOverlayPanelKind.Battle); Assert.Equal(0,view.ReadInt32(8));
+        Assert.Equal(1, view.ReadInt32(aux)); Assert.Equal(1, view.ReadInt32(8));
+        bridge.HidePanel(GameOverlayPanelKind.Battle); Assert.Equal(0, view.ReadInt32(8));
         using var jungle = new Bitmap(4, 5);
         using (var graphics = Graphics.FromImage(jungle)) graphics.Clear(Color.Lime);
         bridge.PublishPanel(new(GameOverlayPanelKind.JungleRoute, Image: jungle));

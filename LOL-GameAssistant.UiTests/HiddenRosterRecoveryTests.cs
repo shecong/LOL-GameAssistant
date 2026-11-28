@@ -65,6 +65,7 @@ public sealed class HiddenRosterRecoveryTests
     }
 
     private static object Member(int i) => new { puuid = $"player{i}", championId = i, partyId = "party" };
+
     private static GameData Data(int blue, int red, int selections, int size) => new()
     {
         Queue = new() { NumPlayersPerTeam = size },

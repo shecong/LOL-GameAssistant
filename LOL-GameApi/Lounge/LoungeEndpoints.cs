@@ -1,8 +1,8 @@
 using LOL.Lounge;
-using System.Security.Cryptography;
-using System.Text;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Options;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace LOL_GameApi.Lounge;
 

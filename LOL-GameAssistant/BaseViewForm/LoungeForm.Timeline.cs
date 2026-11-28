@@ -1,10 +1,10 @@
-using Panel = AntdUI.Panel;
-using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
 using LOL.Lounge;
+using LOL_GameAssistant.Domain.LeagueClient;
 using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Infrastructure.Lounge;
-using LOL_GameAssistant.Domain.LeagueClient;
 using System.Text.RegularExpressions;
+using Panel = AntdUI.Panel;
+using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -21,8 +21,16 @@ public sealed partial class LoungeForm
     private readonly AntdUI.Label _connectionState = new() { Dock = DockStyle.Right, Width = 105, TextAlign = ContentAlignment.MiddleCenter };
     private readonly AntdUI.Label _counter = new() { Dock = DockStyle.Right, Width = 72, Text = "0/500", TextAlign = ContentAlignment.MiddleRight };
     private readonly ToolTip _memberTips = new();
-    private readonly AntdUI.Label _onlineNotice = new() { Name = "onlineNotice", Dock = DockStyle.Fill, AutoEllipsis = true,
-        TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(12, 0, 0, 0) };
+
+    private readonly AntdUI.Label _onlineNotice = new()
+    {
+        Name = "onlineNotice",
+        Dock = DockStyle.Fill,
+        AutoEllipsis = true,
+        TextAlign = ContentAlignment.MiddleLeft,
+        Padding = new Padding(12, 0, 0, 0)
+    };
+
     private string _timelineServer = "";
     private string? _timelineRegion;
     private long _timelineEpoch = -1;
@@ -118,9 +126,13 @@ public sealed partial class LoungeForm
             if (!_renderingHistory && upward && _history.Focused) await LoadOlderMessagesAsync();
         };
     }
+
     private Point ScrollPosition() => new(0, _history.ScrollBar.ValueY);
+
     private bool IsHistoryAtBottom() => _history.Items.Count == 0 || _history.IsBottom;
+
     private void ScrollToBottom() => _history.ToBottom();
+
     private void ClearHistoryItems()
     {
         foreach (var item in _history.Items) item.Dispose();
@@ -128,6 +140,7 @@ public sealed partial class LoungeForm
         foreach (var image in _historyImages) image.Dispose();
         _historyImages.Clear();
     }
+
     private void JumpToLatest()
     {
         var latest = _client.Messages.Where(MatchesSelectedRegion).ToArray();
@@ -136,6 +149,7 @@ public sealed partial class LoungeForm
         _windowInitialized = _window.Count > 0; _pendingMessages.Clear(); _hasOlder = true; _renderedKeys = []; _historyKey = "\0";
         RefreshTimeline(forceBottom: true);
     }
+
     private async Task LoadOlderMessagesAsync()
     {
         long? before = _window.Count > 0 ? _window.Keys.First() : _client.Messages.FirstOrDefault()?.Id ?? _client.HistoryBefore;
@@ -163,6 +177,7 @@ public sealed partial class LoungeForm
             if (!IsDisposed) { _older.Enabled = _hasOlder; _older.Text = _hasOlder ? "加载更早消息" : "已到最早消息"; }
         }
     }
+
     private void RefreshTimeline(bool forceBottom = false)
     {
         string server = _client.Settings.ServerUrl;
@@ -203,6 +218,7 @@ public sealed partial class LoungeForm
         if (!_loadingOlder) { _older.Enabled = _hasOlder && (_window.Count > 0 || _client.Messages.Length > 0 || _client.HistoryBefore.HasValue); _older.Text = _hasOlder ? "加载更早消息" : "已到最早消息"; }
         RenderTimeline(forceBottom: forceBottom);
     }
+
     private void RenderTimeline(bool preserveAnchor = false, bool forceBottom = false)
     {
         var blocked = _client.Settings.BlockedSenders ?? [];
@@ -247,6 +263,7 @@ public sealed partial class LoungeForm
         }
         finally { _renderingHistory = false; }
     }
+
     private void AppendTimelineMessage(LoungeMessage message)
     {
         var time = message.SentAt.ToLocalTime();

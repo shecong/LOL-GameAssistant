@@ -28,11 +28,17 @@ public class WebSocketClient : IDisposable, IAsyncDisposable
     private int _disposed;
 
     public bool IsConnected => _isRunning && _socket?.State == WebSocketState.Open;
+
     public event Action<string>? OnMessage;
+
     public event Func<string, CancellationToken, Task>? OnMessageAsync;
+
     public event Action<Exception>? OnError;
+
     public event Action<bool>? OnConnectChanged;
+
     public event Action<string>? OnReconnecting;
+
     public bool ReconnectEnabled { get => _reconnectEnabled; set => _reconnectEnabled = value; }
     public int ReconnectDelayMs { get => _reconnectDelayMs; set => _reconnectDelayMs = Math.Max(1000, value); }
     public int MaxReconnectDelayMs { get => _maxReconnectDelayMs; set => _maxReconnectDelayMs = Math.Max(1000, value); }

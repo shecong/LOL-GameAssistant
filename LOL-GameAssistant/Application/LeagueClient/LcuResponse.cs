@@ -3,7 +3,8 @@ using System.Text.Json;
 
 namespace LOL_GameAssistant.Application.LeagueClient;
 
-public enum LcuFailure { None, NoCredentials, HttpStatus, Timeout, Network, Unexpected, InvalidJson }
+public enum LcuFailure
+{ None, NoCredentials, HttpStatus, Timeout, Network, Unexpected, InvalidJson }
 
 /// <summary>应用可读取的响应；空的成功正文与传输失败明确区分。</summary>
 public sealed record LcuResponse<T>(T? Data, HttpStatusCode? StatusCode, LcuFailure Failure)

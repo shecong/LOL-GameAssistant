@@ -15,8 +15,10 @@ public sealed class MatchHistoryGames
     public bool HasMore { get; set; }
     public bool IsTruncated { get; set; }
     public string Source { get; set; } = "LCU";
+
     /// <summary>本次原始索引窗口中缺少 SUMMARY 内容的记录数；不参与对局统计。</summary>
     public int MissingSummaryCount { get; set; }
+
     public string DataWarning => MissingSummaryCount > 0 ? $"已跳过 {MissingSummaryCount} 条缺失内容的历史记录，数据不完整" : "";
     public int GameCount { get; set; }
     public int GameIndexBegin { get; set; }
@@ -29,12 +31,14 @@ public sealed class MatchHistoryGame
 {
     /// <summary>服务端原始分页位置，包含不可读记录；用于安全地对齐增量历史。</summary>
     public int? HistoryIndex { get; set; }
+
     internal MatchHistoryGame CopyAtHistoryIndex(int index)
     {
         var copy = (MatchHistoryGame)MemberwiseClone();
         copy.HistoryIndex = index;
         return copy;
     }
+
     public string PlatformId { get; set; } = "";
     public bool IsCrossRegion { get; set; }
     public bool HasFullParticipants { get; set; }
@@ -57,16 +61,24 @@ public static class MatchHistoryGameExtensions
     /// <summary>SGP 摘要已包含所有参赛统计；导出无需再次下载每场相同 SUMMARY。</summary>
     public static MatchDetail ToSummaryDetail(this MatchHistoryGame game) => new()
     {
-        PlatformId = game.PlatformId, IsCrossRegion = game.IsCrossRegion, HasFullParticipants = game.HasFullParticipants,
-        GameId = game.GameId, gameDuration = game.GameDuration, gameMode = game.GameMode,
-        queueId = game.QueueId.ToString(), _queueId = game.QueueId.ToString(), endOfGameResult = game.EndOfGameResult,
+        PlatformId = game.PlatformId,
+        IsCrossRegion = game.IsCrossRegion,
+        HasFullParticipants = game.HasFullParticipants,
+        GameId = game.GameId,
+        gameDuration = game.GameDuration,
+        gameMode = game.GameMode,
+        queueId = game.QueueId.ToString(),
+        _queueId = game.QueueId.ToString(),
+        endOfGameResult = game.EndOfGameResult,
         gameCreationDate = game.GameCreation > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(game.GameCreation).ToString("O") : null,
         participants = game.Participants,
         participantIdentities = game.ParticipantIdentities.Select(p => new MatchParticipantIdentity { participantId = p.ParticipantId, player = p.Player }).ToList()
     };
+
     public static bool IsCustomGame(this MatchHistoryGame game) =>
         game.GameType.StartsWith("CUSTOM", StringComparison.OrdinalIgnoreCase) || game.QueueId == 3110 ||
         (game.QueueId == 0 && !string.Equals(game.GameType, "MATCHED_GAME", StringComparison.OrdinalIgnoreCase));
+
     /// <summary>短于该时长且未标记重开的对局按重开处理。</summary>
     private const int MinimumCountedDurationSeconds = 300;
 
@@ -181,6 +193,7 @@ public sealed class MatchPlayer
 
     /// <summary>兼容旧展示层的小写游戏名字段，并写入统一属性。</summary>
     public string gameName { get => GameName; set => GameName = value ?? ""; }
+
     /// <summary>兼容旧展示层的小写召唤师名称字段，并写入统一属性。</summary>
     public string summonerName { get => SummonerName; set => SummonerName = value ?? ""; }
 }
@@ -224,10 +237,13 @@ public sealed class MatchParticipantStats
     public int tripleKills { get; set; }
     public int visionScore { get; set; }
     public bool Win { get; set; }
+
     /// <summary>缺失胜负字段的摘要不能按失败计入胜率。</summary>
     public bool HasWinResult { get; set; } = true;
+
     /// <summary>Missing KDA fields must not be treated as confirmed zero values.</summary>
     public bool HasKdaResult { get; set; } = true;
+
     public bool HasFarmResult { get; set; }
     public bool HasDamageResult { get; set; }
     public bool HasVisionResult { get; set; }

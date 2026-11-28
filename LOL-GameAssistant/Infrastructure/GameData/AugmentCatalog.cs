@@ -1,5 +1,4 @@
 using LOL_GameAssistant.Helper;
-using System.Collections.Concurrent;
 using System.Text.Json;
 
 namespace LOL_GameAssistant.Infrastructure.GameData;
@@ -10,8 +9,10 @@ internal static class AugmentCatalog
     private const string ResourceName = "LOL_GameAssistant.Resources.AugmentNames.json";
     private static readonly HttpClient Http = new(NetworkTrafficService.Handler(NetworkModule.Augments)) { Timeout = TimeSpan.FromSeconds(10) };
     private static readonly Lazy<IReadOnlyDictionary<int, AugmentDisplay>> Catalog = new(Load);
+
     private static readonly Lazy<MayhemCatalogUpdater> Updates = new(() => new(Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "mayhem-augments-cache.json")));
+
     internal static Task RefreshAsync(CancellationToken token = default) => Updates.Value.RefreshAsync(token);
 
     /// <summary>启动后后台检查，并持续检查版本；不阻塞主窗口。</summary>
@@ -26,6 +27,7 @@ internal static class AugmentCatalog
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
+
     private static readonly Lazy<Dictionary<string, string>> Descriptions = new(() =>
     {
         using Stream? stream = typeof(AugmentCatalog).Assembly.GetManifestResourceStream("LOL_GameAssistant.Resources.AugmentDescriptions.json");
@@ -35,8 +37,11 @@ internal static class AugmentCatalog
     /// <summary>按强化标识读取内置作用说明。</summary>
     internal static string? GetDescription(int id) => Updates.Value.Entries.TryGetValue(id, out var entry)
         ? entry.Description : Descriptions.Value.GetValueOrDefault(id.ToString());
+
     private static readonly AsyncByteCache IconCache = new(LoadIconAsync);
+
     internal static (int Entries, long Bytes) MeasureIconCache() => IconCache.MeasureMemory();
+
     internal static void ClearIconCache() => IconCache.Clear();
 
     /// <summary>内置强化目录中的名称、图标和稀有度条目。</summary>

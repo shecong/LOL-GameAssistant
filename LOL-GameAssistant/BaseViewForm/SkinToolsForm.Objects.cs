@@ -16,6 +16,7 @@ public sealed partial class SkinToolsForm
     private bool _objectsBusy;
     private int _appliedMinionIndex = -1, _appliedWardSkin = -1;
     private static readonly string[] MinionSkinNames = ["默认小兵", "夏日小兵", "源计划小兵", "冰雪节小兵", "德莱文小兵", "星之守护者小兵", "电玩小兵", "冰雪节小兵 II", "奥德赛小兵", "鼠年小兵", "双城之战小兵"];
+
     private AntdUI.Panel CreateObjectCard()
     {
         _objectCard = new AntdUI.Panel { Dock = DockStyle.Fill, Radius = 14, Padding = new Padding(24), BorderWidth = 1, Margin = new Padding(0, 12, 0, 0) };
@@ -35,6 +36,7 @@ public sealed partial class SkinToolsForm
         _objectsRestore.Click += async (_, _) => await RunObjectsAsync(2);
         return _objectCard;
     }
+
     private void UpdateObjectButtons()
     {
         bool ready = _inProgress && _core.Enabled && Visible && !_busy && !_refreshing && !_objectsBusy && _pageRequests != null;
@@ -43,15 +45,19 @@ public sealed partial class SkinToolsForm
         // A manual hero read must not close an open object selector.
         _minionSkins.Enabled = _wardSkins.Enabled = _inProgress && _core.Enabled && Visible && !_busy && !_objectsBusy;
     }
+
     private Task RunObjectsAsync(int action) => RunObjectSelectionAsync(action, null, null);
+
     private async Task RunObjectSelectionAsync(int action, int? minionOverride, int? wardOverride)
     {
         if (_disposing || !_inProgress || _objectsBusy || _busy || _refreshing || !_core.Enabled || _pageRequests == null) return;
         long revision = Interlocked.Read(ref _revision); var token = _pageRequests.Token;
         _objectsBusy = _busy = true; UpdateButtons();
-        try {
+        try
+        {
             SkinCoreReply result;
-            if (action == 0) {
+            if (action == 0)
+            {
                 int oldWardIndex = _wardSkins.SelectedIndex - 1;
                 int previousWard = _objectCatalog != null && oldWardIndex >= 0 && oldWardIndex < _objectCatalog.WardEntries.Count ? _objectCatalog.WardEntries[oldWardIndex].SkinNum : -1;
                 string? previousSession = _objectCatalog?.Session;
@@ -64,7 +70,9 @@ public sealed partial class SkinToolsForm
                 _wardSkins.SelectedIndex = previousSession == result.Session && previousWard >= 0
                     ? result.WardEntries.ToList().FindIndex(e => e.SkinNum == previousWard) + 1 : 0;
                 _objectStatus.Text = $"当前小兵 {result.LaneCount} · 自己的眼位 {result.OwnWardCount} · 眼位皮肤 {result.WardEntries.Count}";
-            } else {
+            }
+            else
+            {
                 if (_objectCatalog == null) return;
                 int wardIndex = _wardSkins.SelectedIndex - 1;
                 int ward = wardOverride ?? (wardIndex >= 0 && wardIndex < _objectCatalog.WardEntries.Count ? _objectCatalog.WardEntries[wardIndex].SkinNum : -1);
@@ -82,12 +90,16 @@ public sealed partial class SkinToolsForm
                     (action == 2 ? "已停止自动同步。" : "已开启本局新对象自动同步，请检查游戏画面。") :
                     "没有可核验的目标对象，或读取状态未通过；未标记为成功。";
             }
-        } catch (OperationCanceledException) { }
-        catch (Exception error) {
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error)
+        {
             if (!IsDisposed && revision == Interlocked.Read(ref _revision)) _objectStatus.Text = error is SkinCoreException core && core.Code == "object_baseline_unavailable"
                 ? "尚无目标对象或原皮编号不一致。请保留小兵、放置自己的眼位后重新读取。" : $"对象换肤未完成：{error.Message}";
-        } finally { _objectsBusy = _busy = false; if (!IsDisposed) UpdateButtons(); }
+        }
+        finally { _objectsBusy = _busy = false; if (!IsDisposed) UpdateButtons(); }
     }
+
     private void ResetObjectSelection()
     {
         _appliedMinionIndex = _appliedWardSkin = -1;

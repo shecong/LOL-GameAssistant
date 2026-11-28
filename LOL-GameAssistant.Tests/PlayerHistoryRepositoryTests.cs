@@ -95,26 +95,35 @@ public sealed class PlayerHistoryRepositoryTests
     }
 
     private static MatchHistoryResponse Batch() => new() { Games = new() { Games = [new() { GameId = 1 }] } };
+
     private sealed class Clock : TimeProvider
     {
         private DateTimeOffset _now = DateTimeOffset.UtcNow;
+
         public override DateTimeOffset GetUtcNow() => _now;
+
         public void Advance(TimeSpan time) => _now += time;
     }
+
     private sealed class Source : IMatchHistoryService
     {
         public Func<CancellationToken, Task<MatchHistoryResponse?>> Page { get; set; } = _ => Task.FromResult<MatchHistoryResponse?>(Batch());
         public Task<MatchDetail?> Detail { get; set; } = Task.FromResult<MatchDetail?>(null);
         public int PageCalls, DetailCalls;
         public CancellationToken RequestToken;
+
         public Task<MatchHistoryResponse?> GetPageAsync(string puuid, int beginIndex, int endIndex, CancellationToken cancellationToken = default)
         {
             Assert.Equal(0, beginIndex); Assert.Equal(MatchDataPolicy.SummaryLimit - 1, endIndex);
             PageCalls++; RequestToken = cancellationToken; return Page(cancellationToken);
         }
+
         public Task<MatchDetail?> GetDetailAsync(long gameId, bool useCache = true, CancellationToken cancellationToken = default)
         { DetailCalls++; return Detail; }
+
         public Task<MatchHistoryResponse?> GetAllAsync(string puuid, int maxGames = 5000, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public void ClearDetailCache() { }
+
+        public void ClearDetailCache()
+        { }
     }
 }

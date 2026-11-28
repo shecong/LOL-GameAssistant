@@ -1,4 +1,3 @@
-using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Application.ApplicationInfo;
 using LOL_GameAssistant.Application.Builds;
 using LOL_GameAssistant.Application.ChampionSelect;
@@ -18,6 +17,7 @@ using LOL_GameAssistant.Application.Ranked;
 using LOL_GameAssistant.Application.Settings;
 using LOL_GameAssistant.Application.Skins;
 using LOL_GameAssistant.Application.Teams;
+using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Infrastructure.Ai;
 using LOL_GameAssistant.Infrastructure.ApplicationInfo;
 using LOL_GameAssistant.Infrastructure.Coaching;
@@ -37,10 +37,12 @@ namespace LOL_GameAssistant.Bootstrap;
 public static class AppCompositionRoot
 {
     public static IApplicationSettingsStore ApplicationSettingsStore { get; } = new LegacyApplicationSettingsStore();
+
     // Capture eligibility before selecting a loader creates the persisted plugin path.
     public static Infrastructure.Pengu.PenguFirstRunSetup PenguFirstRun { get; } = new(
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant"),
         InitializePenguAsync);
+
     private static async Task InitializePenguAsync(CancellationToken cancellationToken)
     {
         var loader = await PenguLocalLoader.InstallFromGiteeAsync(cancellationToken).ConfigureAwait(false);
@@ -53,8 +55,10 @@ public static class AppCompositionRoot
         PenguPlugin.SetEnabled(true);
         PenguLocalLoader.SetActivated(true);
     }
+
     public static IPenguLocalLoaderService PenguLocalLoader { get; } = new Infrastructure.Pengu.PenguLocalLoaderService(
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "pengu-loader-local.json"));
+
     public static IPenguPluginService PenguPlugin { get; } = new Infrastructure.Pengu.PenguPluginService(
             Path.Combine(AppContext.BaseDirectory, "Tools", "PenguPlugin"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "pengu-plugin.json"),
@@ -62,6 +66,7 @@ public static class AppCompositionRoot
                 Path.GetFullPath(Infrastructure.Pengu.PenguReleaseInstaller.DefaultDirectory), StringComparison.OrdinalIgnoreCase)
                 ? Path.Combine(AppContext.BaseDirectory, "Tools", "PenguPlugin")
                 : Path.Combine(PenguLocalLoader.SourceDirectory, "extensions", "lol-game-assistant-visuals"));
+
     static AppCompositionRoot()
     {
         System.Windows.Forms.Application.ApplicationExit += (_, _) => TclsLoginLauncher.Cancel();
@@ -82,6 +87,7 @@ public static class AppCompositionRoot
         Automation.Changed += step => LOL_GameAssistant.Helper.RuntimeDiagnostics.Report("自动化 · " + step.Name, step.State, step.Detail);
         if (LcuRequestSender is LcuHttpRequestSender requests) requests.RequestCompleted += ClientCapabilities.Observe;
     }
+
     public static LOL_GameAssistant.Application.Skins.ISkinCoreService SkinCoreService { get; } =
         new LOL_GameAssistant.Infrastructure.Skins.NativeSkinCoreService(
             new LOL_GameAssistant.Infrastructure.Skins.SelectableSkinCoreTransport(
@@ -93,30 +99,41 @@ public static class AppCompositionRoot
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "SkinCore", "events.jsonl"),
             loggingEnabled: () => RuntimeDiagnostics.Enabled,
             memoryAllowed: () => ApplicationSettingsStore.Load().SkinEngineMode == LOL_GameAssistant.Domain.Skins.SkinEngineMode.Memory && CslolSkins?.IsRunning != true);
+
     public static ICslolSkinService CslolSkins { get; } = new LOL_GameAssistant.Infrastructure.Skins.OptionalCslolSkinService(
         AppContext.BaseDirectory,
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "FileSkinResources"),
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "Cslol"),
         Path.Combine(AppContext.BaseDirectory, "update-source.json"),
         memoryEnabled: () => SkinCoreService.Enabled || ApplicationSettingsStore.Load().SkinEngineMode != LOL_GameAssistant.Domain.Skins.SkinEngineMode.File);
+
     private static readonly ILcuRequestSender LcuRequestSender = new LcuHttpRequestSender();
+
     public static IResourceSkinLoader ResourceSkinLoader { get; } = new LOL_GameAssistant.Infrastructure.Skins.ResourceSkinLoader(
         Path.Combine(AppContext.BaseDirectory, "Tools", "ResourceSkins", "HID.dll"), LOL_GameAssistant.Infrastructure.Skins.CslolSkinService.IsGameRunning);
+
     public static IResourceSkinRepository ResourceSkinRepository { get; } = new LOL_GameAssistant.Infrastructure.Skins.GiteeResourceSkinRepository(
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "ResourceSkins", "downloads"));
+
     public static IResourceSkinService ResourceSkins { get; } = new LOL_GameAssistant.Infrastructure.Skins.ResourceSkinService(
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "ResourceSkins", "mounts.json"),
         LOL_GameAssistant.Infrastructure.Skins.CslolSkinService.IsGameRunning,
         () => !SkinCoreService.Enabled && !CslolSkins.IsRunning && ApplicationSettingsStore.Load().SkinEngineMode == LOL_GameAssistant.Domain.Skins.SkinEngineMode.Resource);
+
     public static ISkinEngineCoordinator SkinEngines { get; } = new SkinEngineCoordinator(SkinCoreService, CslolSkins,
         ApplicationSettingsStore, LOL_GameAssistant.Infrastructure.Skins.CslolSkinService.IsGameRunning, ResourceSkins, ResourceSkinLoader);
+
     public static IFileSkinPreferencesStore FileSkinPreferences { get; } = new LOL_GameAssistant.Infrastructure.Skins.FileSkinPreferencesStore(
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "Cslol", "browser.json"));
+
     public static IFileSkinArtworkService FileSkinArtwork { get; } = new LOL_GameAssistant.Infrastructure.Skins.FileSkinArtworkService(
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "Cslol", "artwork"));
+
     public static IClientRegaliaService ClientRegaliaService { get; } = new LcuClientRegaliaService(LcuRequestSender);
+
     public static IClientIdentityService ClientIdentityService { get; } = new LcuClientIdentityService(LcuRequestSender,
         detail => LOL_GameAssistant.Helper.RuntimeDiagnostics.Report("身份装饰", "诊断", detail));
+
     private static readonly Infrastructure.Sgp.SgpClient Sgp = new(LcuRequestSender);
     private static readonly PlayerDataCacheScope PlayerCacheScope = new(LcuRequestSender);
     public static IClientCapabilityService ClientCapabilities { get; } = new LcuClientCapabilityService(LcuRequestSender);
@@ -141,6 +158,7 @@ public static class AppCompositionRoot
 
     /// <summary>用户明确选择的文本导出服务。</summary>
     public static ITextExportService TextExportService { get; } = new TextExportService();
+
     public static ICompanionExperienceStore CompanionExperienceStore { get; } = new CompanionExperienceStore();
 
     private static readonly LeagueClientConnection LeagueClientConnectionImplementation = new();
@@ -175,6 +193,7 @@ public static class AppCompositionRoot
     public static IFavoritePlayerStore FavoritePlayerStore { get; } = new LegacyFavoritePlayerStore();
 
     public static ISettingsSecretProtector SettingsSecretProtector { get; } = new DpapiSettingsSecretProtector();
+
     public static RankBorderLoadingCoordinator RankBorderLoading { get; } = new(SkinCoreService,
         () => ApplicationSettingsStore.Load(), () =>
         {
@@ -182,7 +201,9 @@ public static class AppCompositionRoot
             try { return processes.Length == 1 ? processes[0].Id : null; }
             finally { foreach (var process in processes) process.Dispose(); }
         });
+
     public static ITclsAccountStore TclsAccounts { get; } = new LocalTclsAccountStore();
+
     public static TclsAutomaticClientLauncher TclsLoginLauncher { get; } = new(new LocalGameClientLauncher(),
         () => ApplicationSettingsStore.Load(), TclsAccounts);
 
@@ -207,8 +228,10 @@ public static class AppCompositionRoot
         new LegacyGameAssetService(), () => LOL_GameAssistant.LoLApi.Game_Api.gameversion);
 
     public static IGameOverlayBridge GameOverlay { get; } = new NativeGameOverlayBridge();
+
     private static readonly AugmentReviewScanner ReviewedAugments = new(new LocalAugmentScanner(GameOverlay),
         () => AugmentCatalog.GetAll().Where(c => c.Id >= 1000).Select(c => new AugmentCatalogChoice(c.Id, c.Name, AugmentCatalog.GetDescription(c.Id))).ToArray());
+
     public static IAugmentScanner AugmentScanner { get; } = ReviewedAugments;
     public static IAugmentReviewService AugmentReview { get; } = ReviewedAugments;
     public static IAugmentInfoService AugmentInfoService { get; } = new AugmentInfoService();
@@ -241,9 +264,22 @@ public static class AppCompositionRoot
         new LcuClientFeatureService(LcuRequestSender, ClientCapabilities);
 
     /// <summary>OP.GG 公开推荐到本机 LCU 符文页和自定义物品集的一键配置。</summary>
-    public static IOpggBuildApplyService OpggBuildApplyService { get; } =
-        new VerifiedBuildApplyService(new CachedOpggBuildApplyService(new OpggBuildApplyService(LcuRequestSender, ChampionCatalog, RememberAppliedRune),
-            () => LOL_GameAssistant.LoLApi.Game_Api.gameversion), LcuRequestSender);
+    public static IOpggBuildApplyService OpggBuildApplyService { get; } = CreateBuildApplyService();
+
+    private static IOpggBuildApplyService CreateBuildApplyService()
+    {
+        var itemSetCache = new GameItemSetCache(LcuRequestSender, () =>
+        {
+            var settings = ApplicationSettingsStore.Load();
+            return Infrastructure.Skins.CslolSkinService.ResolveGameDirectory(settings.GameClientPath)
+                ?? Infrastructure.Skins.CslolSkinService.ResolveGameDirectory(settings.CslolGamePath)
+                ?? Infrastructure.Skins.CslolSkinService.ResolveGameDirectory(
+                    LocalGameClientLauncher.ResolveExecutable(settings.GameClientPath) ?? "");
+        });
+        var apply = new OpggBuildApplyService(LcuRequestSender, ChampionCatalog, RememberAppliedRune, itemSetCache);
+        return new VerifiedBuildApplyService(new CachedOpggBuildApplyService(apply,
+            () => LOL_GameAssistant.LoLApi.Game_Api.gameversion), LcuRequestSender, itemSetCache: itemSetCache);
+    }
 
     private static void RememberAppliedRune(LOL_GameAssistant.Domain.Builds.PersonalRunePreset applied)
     {
@@ -279,6 +315,7 @@ public static class AppCompositionRoot
 
     /// <summary>近期同队关系的开黑检测服务。</summary>
     public static IPremadeDetectionService PremadeDetectionService { get; } = new LegacyPremadeDetectionService(MatchHistoryService);
+
     public static IRegionalPlayerQueryFactory RegionalPlayerQueries { get; } = new Infrastructure.Sgp.SgpRegionalPlayerQueryFactory(
         LcuRequestSender, new(PlayerProfileService, MatchHistoryService, RankedStatsService, PremadeDetectionService));
 
@@ -299,5 +336,6 @@ public static class AppCompositionRoot
     /// <summary>独立于页面生命周期的局内建议调度器。</summary>
     public static IRecommendationCoordinator RecommendationCoordinator { get; } =
         new RecommendationCoordinator(AiCoachingService, AiRecommendationProvider, laneKnowledge: LaneKnowledgeService);
+
     public static Application.Automation.PostGameAutomation Automation { get; } = new(ClientFeatureService, PartyService);
 }

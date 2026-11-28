@@ -10,6 +10,7 @@ internal static class AppUpdateChecker
     private static bool _checking;
     private static UpdateAvailableForm? _notification;
     internal static UpdateRelease? AvailableRelease { get; private set; }
+
     internal static event EventHandler? AvailabilityChanged;
 
     internal static void SetAvailableRelease(UpdateRelease? release)

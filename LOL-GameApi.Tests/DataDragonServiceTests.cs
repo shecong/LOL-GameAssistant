@@ -1,10 +1,10 @@
-using System.Net;
-using System.Text;
 using LOL_GameApi.Controllers;
 using LOL_GameApi.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using System.Net;
+using System.Text;
 using Xunit;
 
 namespace LOL_GameApi.Tests;
@@ -14,12 +14,14 @@ public sealed class DataDragonServiceTests
     private sealed class Clock : TimeProvider
     {
         public DateTimeOffset Now = new(2026, 10, 7, 0, 0, 0, TimeSpan.Zero);
+
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
     private sealed class Handler(Func<CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {
         public int Calls;
+
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
             Interlocked.Increment(ref Calls);
@@ -28,6 +30,7 @@ public sealed class DataDragonServiceTests
     }
 
     private static HttpResponseMessage Good() => new(HttpStatusCode.OK) { Content = new StringContent("[\"16.20.1\"]") };
+
     private sealed class NonSeekableStream(byte[] bytes, bool block = false) : Stream
     {
         private readonly MemoryStream _inner = new(bytes);
@@ -37,18 +40,27 @@ public sealed class DataDragonServiceTests
         public override bool CanWrite => false;
         public override long Length => throw new NotSupportedException();
         public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
         public override int Read(byte[] buffer, int offset, int count) => _inner.Read(buffer, offset, count);
+
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
         {
             if (block) await Task.Delay(Timeout.InfiniteTimeSpan, token);
             return await _inner.ReadAsync(buffer, token);
         }
+
         public override void Flush() => throw new NotSupportedException();
+
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
         public override void SetLength(long value) => throw new NotSupportedException();
+
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        protected override void Dispose(bool disposing) { if (disposing) _inner.Dispose(); base.Dispose(disposing); }
+
+        protected override void Dispose(bool disposing)
+        { if (disposing) _inner.Dispose(); base.Dispose(disposing); }
     }
+
     private static DataDragonService Service(Handler handler, Clock clock, DataDragonOptions? options = null) =>
         new(new HttpClient(handler), NullLogger<DataDragonService>.Instance, clock, Options.Create(options ?? new()));
 
@@ -154,7 +166,7 @@ public sealed class DataDragonServiceTests
     public async Task TimeoutAlsoCoversHangingResponseBody()
     {
         var handler = new Handler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-            { Content = new StreamContent(new NonSeekableStream([], block: true)) }));
+        { Content = new StreamContent(new NonSeekableStream([], block: true)) }));
         var service = Service(handler, new(), new() { RequestTimeout = TimeSpan.FromMilliseconds(100) });
         Assert.Null(await service.GetLatestVersionAsync(default).WaitAsync(TimeSpan.FromSeconds(3)));
         Assert.Equal(1, service.GetStatus().ConsecutiveFailures);

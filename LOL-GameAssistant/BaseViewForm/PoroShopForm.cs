@@ -8,15 +8,30 @@ internal sealed class PoroShopForm : BorderlessAntdWindow, IThemeAware
     private readonly IClientFeatureService _features;
     private readonly PoroShopExchangeCoordinator _exchanges;
     private readonly UiRequestScope _requests = new();
-    private readonly FlowLayoutPanel _items = new() { Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown,
-        WrapContents = false, Padding = new Padding(16) };
+
+    private readonly FlowLayoutPanel _items = new()
+    {
+        Dock = DockStyle.Fill,
+        AutoScroll = true,
+        FlowDirection = FlowDirection.TopDown,
+        WrapContents = false,
+        Padding = new Padding(16)
+    };
+
     private readonly AntdUI.Label _balance = new() { Dock = DockStyle.Top, Height = 38, Padding = new Padding(16, 0, 16, 0) };
     private readonly AntdUI.Label _total = new() { Dock = DockStyle.Top, Height = 38, Padding = new Padding(16, 0, 16, 0) };
     private readonly AntdUI.Input _results = new() { Dock = DockStyle.Bottom, Height = 110, Multiline = true, ReadOnly = true, AutoScroll = true };
     private readonly AntdUI.Button _exchange = new() { Text = "兑换所选物品", AutoSize = true, Enabled = false };
     private readonly AntdUI.Checkbox _allQuantities = new() { Name = "exchangeAllQuantities", Text = "兑换全部数量", Checked = true, AutoSize = true };
-    private readonly FlowLayoutPanel _categories = new() { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-        Padding = new Padding(16, 4, 16, 4) };
+
+    private readonly FlowLayoutPanel _categories = new()
+    {
+        Dock = DockStyle.Top,
+        AutoSize = true,
+        AutoSizeMode = AutoSizeMode.GrowAndShrink,
+        Padding = new Padding(16, 4, 16, 4)
+    };
+
     private readonly Dictionary<string, AntdUI.Checkbox> _categoryChecks = [];
     private readonly List<(PoroShopItem Item, AntdUI.Checkbox Check, AntdUI.InputNumber Quantity)> _rows = [];
     private PoroShopSnapshot? _preview;
@@ -38,8 +53,13 @@ internal sealed class PoroShopForm : BorderlessAntdWindow, IThemeAware
         _allQuantities.CheckedChanged += (_, _) => UpdateTotals();
         _exchange.Click += (_, _) => StartExchange();
         actions.Controls.AddRange([refresh, all, clear, _exchange, _allQuantities]);
-        var note = new AntdUI.Label { Dock = DockStyle.Top, Height = 38, Padding = new Padding(16, 0, 16, 0),
-            Text = "全部数量按限购及余额计算；取消勾选可自填数量。提交后可关闭窗口，完成时会通知。" };
+        var note = new AntdUI.Label
+        {
+            Dock = DockStyle.Top,
+            Height = 38,
+            Padding = new Padding(16, 0, 16, 0),
+            Text = "全部数量按限购及余额计算；取消勾选可自填数量。提交后可关闭窗口，完成时会通知。"
+        };
         Controls.Add(_items); Controls.Add(_results); Controls.Add(_total); Controls.Add(_balance);
         Controls.Add(_categories); Controls.Add(note); Controls.Add(actions);
         AntdWindowChrome.AddHeader(this); UiTheme.Apply(this);
@@ -60,13 +80,30 @@ internal sealed class PoroShopForm : BorderlessAntdWindow, IThemeAware
             _preview = preview; _needsRefresh = false; _rows.Clear(); ControlLifetime.ClearAndDispose(_items);
             foreach (var item in preview.Items)
             {
-                var row = new FlowLayoutPanel { Width = 760, Height = 88, FlowDirection = FlowDirection.TopDown, WrapContents = false,
-                    Padding = new Padding(6), Margin = new Padding(0, 0, 0, 8) };
+                var row = new FlowLayoutPanel
+                {
+                    Width = 760,
+                    Height = 88,
+                    FlowDirection = FlowDirection.TopDown,
+                    WrapContents = false,
+                    Padding = new Padding(6),
+                    Margin = new Padding(0, 0, 0, 8)
+                };
                 var check = new AntdUI.Checkbox { Name = "item_" + item.Id, Text = item.Name, Width = 720, Height = 30, Enabled = item.CanExchange };
                 var detail = new FlowLayoutPanel { Width = 720, Height = 40, WrapContents = false };
                 detail.Controls.Add(new AntdUI.Label { Text = $"{item.UnitPrice} {Currency(item.Currency)} / 份 · 剩余 {item.Remaining} 次 · {item.Availability}", Width = 570, Height = 30 });
-                var quantity = new AntdUI.InputNumber { Name = "quantity_" + item.Id, Minimum = 0, Maximum = Math.Max(1, item.Remaining), Value = 1,
-                    DecimalPlaces = 0, Increment = 1, Width = 110, Height = 36, Enabled = false };
+                var quantity = new AntdUI.InputNumber
+                {
+                    Name = "quantity_" + item.Id,
+                    Minimum = 0,
+                    Maximum = Math.Max(1, item.Remaining),
+                    Value = 1,
+                    DecimalPlaces = 0,
+                    Increment = 1,
+                    Width = 110,
+                    Height = 36,
+                    Enabled = false
+                };
                 detail.Controls.Add(quantity); row.Controls.Add(check); row.Controls.Add(detail); _items.Controls.Add(row);
                 _rows.Add((item, check, quantity));
                 check.CheckedChanged += (_, _) => UpdateTotals(); quantity.ValueChanged += (_, _) => UpdateTotals();

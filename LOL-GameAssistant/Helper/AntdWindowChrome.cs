@@ -38,10 +38,15 @@ internal static class AntdWindowChrome
         window.Icon ??= AppIcon.Shared;
         var header = new AntdUI.PageHeader
         {
-            Text = window.Text, Dock = DockStyle.Top, Height = 42, ShowButton = true,
-            MinimizeBox = window.MinimizeBox, MaximizeBox = window.MaximizeBox,
+            Text = window.Text,
+            Dock = DockStyle.Top,
+            Height = 42,
+            ShowButton = true,
+            MinimizeBox = window.MinimizeBox,
+            MaximizeBox = window.MaximizeBox,
             EnableDoubleClickMaximize = window.MaximizeBox,
-            UseSystemStyleColor = false, UseForeColorDrawIcons = true,
+            UseSystemStyleColor = false,
+            UseForeColorDrawIcons = true,
             Padding = new Padding(12, 0, 0, 0)
         };
         window.Controls.Add(header);
@@ -133,6 +138,7 @@ internal static class AntdWindowChrome
             if (!_window.IsDisposed && _window.IsHandleCreated)
                 _window.BeginInvoke(() => WindowLayout.FitToWorkingArea(_window));
         }
+
         private void DpiChanged(object? sender, DpiChangedEventArgs args)
         {
             if (!_window.IsDisposed && _window.IsHandleCreated)
@@ -157,6 +163,7 @@ internal static class AntdWindowChrome
                 case 0x0006: // WM_ACTIVATE
                     if (_window.IsHandleCreated) ApplyStyles();
                     break;
+
                 case 0x02E0: // WM_DPICHANGED
                     if (_window.IsHandleCreated) ApplyStyles(forceFrameRefresh: true);
                     break;
@@ -191,12 +198,15 @@ internal static class AntdWindowChrome
         /// <summary>读取窗口的指定原生属性或样式。</summary>
         [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
         private static extern int GetWindowLong(nint handle, int index);
+
         /// <summary>更新窗口的指定原生属性或样式。</summary>
         [DllImport("user32.dll", EntryPoint = "SetWindowLongW")]
         private static extern int SetWindowLong(nint handle, int index, int value);
+
         /// <summary>调整窗口位置、层级或触发非客户区重绘。</summary>
         [DllImport("user32.dll")]
         private static extern bool SetWindowPos(nint handle, nint insertAfter, int x, int y, int width, int height, uint flags);
+
         /// <summary>按指定范围刷新窗口边框和客户区。</summary>
         [DllImport("user32.dll")]
         private static extern bool RedrawWindow(nint handle, nint updateRect, nint updateRegion, uint flags);

@@ -1,6 +1,5 @@
 using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Definitions;
-using FlaUI.UIA3;
 
 namespace LOL_GameAssistant.Infrastructure.LeagueClient;
 
@@ -15,7 +14,9 @@ internal sealed record TclsLoginStep(string Message, bool Pause = false);
 internal static class TclsLoginAutomation
 {
     private static readonly string[] Verification = ["请输入验证码", "安全验证", "短信验证码", "滑动验证", "账号或密码错误", "账号或密码不正确", "密码错误", "登录失败", "账号被冻结"];
+
     internal static bool HasVerification(string text) => Verification.Any(value => text.Contains(value, StringComparison.Ordinal));
+
     internal static TclsLoginStep Step(AutomationElement[] roots, TclsLoginSession session,
         string username, string password, string region, CancellationToken token)
     {
@@ -54,7 +55,7 @@ internal static class TclsLoginAutomation
             var switchLogin = UniqueAction(elements, ["账号密码登录", "帐号密码登录", "密码登录", "使用账号密码登录"]);
             if (switchLogin != null && !session.Switched)
             {
-                session.Switched = true;token.ThrowIfCancellationRequested();switchLogin.Patterns.Invoke.Pattern.Invoke();
+                session.Switched = true; token.ThrowIfCancellationRequested(); switchLogin.Patterns.Invoke.Pattern.Invoke();
                 return new("已切换到账号密码登录，等待登录控件就绪。");
             }
             return new("等待 TCLS 账号密码控件；暂未识别到唯一、可填写的登录表单。");
@@ -83,7 +84,7 @@ internal static class TclsLoginAutomation
                 }
                 if (combos.Length == 1 && !session.ExpandedRegion && combos[0].Patterns.ExpandCollapse.TryGetPattern(out var expand))
                 {
-                    session.ExpandedRegion = true;token.ThrowIfCancellationRequested();expand.Expand();
+                    session.ExpandedRegion = true; token.ThrowIfCancellationRequested(); expand.Expand();
                     return new("已展开大区列表，等待目标大区出现。");
                 }
                 return new("等待默认大区选项；未确认目标大区前不会启动游戏。");
@@ -91,7 +92,7 @@ internal static class TclsLoginAutomation
         }
         var start = UniqueAction(elements, ["进入游戏", "开始游戏", "启动游戏", "进入英雄联盟"]);
         if (start == null) return new("已确认默认大区，等待可识别的进入游戏按钮。");
-        token.ThrowIfCancellationRequested();session.Launched = true;start.Patterns.Invoke.Pattern.Invoke();
+        token.ThrowIfCancellationRequested(); session.Launched = true; start.Patterns.Invoke.Pattern.Invoke();
         return new("已选择大区并请求进入游戏，等待客户端连接。");
     }
 
@@ -101,6 +102,7 @@ internal static class TclsLoginAutomation
             names.Contains(element.Name?.Trim(), StringComparer.Ordinal) && element.Patterns.Invoke.IsSupported).ToArray();
         return matches.Length == 1 ? matches[0] : null;
     }
+
     internal static bool RegionMatches(string? name, string region) =>
         string.Equals(name?.Trim(), region.Trim(), StringComparison.Ordinal);
 }

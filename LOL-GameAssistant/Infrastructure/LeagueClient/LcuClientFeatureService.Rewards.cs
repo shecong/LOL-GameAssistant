@@ -1,5 +1,5 @@
-using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Application.ClientFeatures;
+using LOL_GameAssistant.Helper;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -10,6 +10,7 @@ public sealed partial class LcuClientFeatureService
     // 禁用自动重定向和持久 Cookie；登录态只在本次请求内发送至固定的腾讯服务。
     private static readonly HttpClient RewardHttp = new(NetworkTrafficService.Handler(NetworkModule.Rewards, new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }))
     { Timeout = TimeSpan.FromSeconds(15) };
+
     private readonly HttpClient _rewardHttp;
     private const string DailyGoodsId = "338943";
     private const string MallApi = "https://apps.game.qq.com/daoju/igw/main";
@@ -64,8 +65,12 @@ public sealed partial class LcuClientFeatureService
                 sources.Add(new(name, $"当前 {progress["level"]}/{progress["totalLevels"]} 级，可领取 {count} 项\n{detail}"));
                 if (count <= 0) continue;
                 rewards.Add(new("event:" + id, name + $" · {count} 项已解锁奖励", 0, [])
-                { Source = "战令", RequiresSelection = false, MinimumSelections = 0,
-                    Description = "领取该战令所有已解锁奖励；需要自选的奖励会进入待选奖励。" });
+                {
+                    Source = "战令",
+                    RequiresSelection = false,
+                    MinimumSelections = 0,
+                    Description = "领取该战令所有已解锁奖励；需要自选的奖励会进入待选奖励。"
+                });
             }
             return "已扫描各活动的等级进度和逐级奖励";
         });
@@ -75,8 +80,12 @@ public sealed partial class LcuClientFeatureService
             int remaining = await GetDailyRemaining(session, cancellationToken).ConfigureAwait(false);
             if (remaining > 0)
                 rewards.Add(new("mall:daily-essence", "商城每日免费精粹箱", 0, [])
-                { Source = "商城每日精粹箱", RequiresSelection = false, MinimumSelections = 0,
-                    Description = "领取 1 个每日免费箱，不消耗点券、精粹或魄罗币。" });
+                {
+                    Source = "商城每日精粹箱",
+                    RequiresSelection = false,
+                    MinimumSelections = 0,
+                    Description = "领取 1 个每日免费箱，不消耗点券、精粹或魄罗币。"
+                });
             return remaining > 0 ? "今日可领取" : "今日无可领取次数";
         });
         await Scan("好运魄罗", async () =>
@@ -105,8 +114,11 @@ public sealed partial class LcuClientFeatureService
 
         async Task Scan(string source, Func<Task<string>> read)
         {
-            try { sources.Add(new(source, await read().ConfigureAwait(false))
-                { OfficialUrl = source == "掌盟活动目录" ? PalmActivityCenter : PalmEvents.FirstOrDefault(e => e.Name == source) is { } activity ? PalmEventUrl(activity) : null }); }
+            try
+            {
+                sources.Add(new(source, await read().ConfigureAwait(false))
+                { OfficialUrl = source == "掌盟活动目录" ? PalmActivityCenter : PalmEvents.FirstOrDefault(e => e.Name == source) is { } activity ? PalmEventUrl(activity) : null });
+            }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
             catch (Exception e) when (e is HttpRequestException or JsonException or InvalidOperationException or OperationCanceledException
                 or System.Net.WebSockets.WebSocketException or FormatException or ArgumentException or OverflowException)
@@ -116,12 +128,15 @@ public sealed partial class LcuClientFeatureService
 
     private static string RewardState(string? state) => state switch
     { "Selected" => "已领取", "Unlocked" or "Unselected" => "已解锁", "Locked" => "未解锁", _ => "状态待确认" };
+
     private static string EventRewardPath(string id) => $"/lol-event-hub/v1/events/{Uri.EscapeDataString(id)}/reward-track";
+
     private static JToken? ParseRewardJson(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return null;
         try { return JToken.Parse(raw); } catch (JsonException) { return null; }
     }
+
     private async Task<JToken?> ReadRewardJson(string route, CancellationToken token) =>
         ParseRewardJson(await _lcu.GetStringAsync(route, token).ConfigureAwait(false));
 
@@ -143,6 +158,7 @@ public sealed partial class LcuClientFeatureService
     }
 
     private sealed record MallSession(string Cookie, string Uin, int Area, string Platform);
+
     private async Task<MallSession> GetMallSession(CancellationToken token)
     {
         var authorization = await ReadRewardJson("/lol-rso-auth/v1/authorization", token) as JObject;
@@ -150,12 +166,36 @@ public sealed partial class LcuClientFeatureService
         // 腾讯官网 lol_zone_area.js 的 areaid；未知或测试区不猜测、不向其它区提交。
         int area = platform switch
         {
-            "HN1" => 1, "HN2" => 3, "HN3" => 4, "HN4" => 5, "HN5" => 7, "HN6" => 8,
-            "HN7" => 10, "HN8" => 11, "HN9" => 13, "HN10" => 14, "HN11" => 15,
-            "HN12" => 17, "HN13" => 18, "HN14" => 19, "HN15" => 22, "HN16" => 23,
-            "HN17" => 24, "HN18" => 25, "HN19" => 27, "WT1" => 2, "WT2" => 6,
-            "WT3" => 9, "WT4" => 12, "WT5" => 16, "WT6" => 20, "WT7" => 26,
-            "EDU1" => 21, "BGP1" => 30, "BGP2" => 31, _ => 0
+            "HN1" => 1,
+            "HN2" => 3,
+            "HN3" => 4,
+            "HN4" => 5,
+            "HN5" => 7,
+            "HN6" => 8,
+            "HN7" => 10,
+            "HN8" => 11,
+            "HN9" => 13,
+            "HN10" => 14,
+            "HN11" => 15,
+            "HN12" => 17,
+            "HN13" => 18,
+            "HN14" => 19,
+            "HN15" => 22,
+            "HN16" => 23,
+            "HN17" => 24,
+            "HN18" => 25,
+            "HN19" => 27,
+            "WT1" => 2,
+            "WT2" => 6,
+            "WT3" => 9,
+            "WT4" => 12,
+            "WT5" => 16,
+            "WT6" => 20,
+            "WT7" => 26,
+            "EDU1" => 21,
+            "BGP1" => 30,
+            "BGP2" => 31,
+            _ => 0
         };
         var relay = await ReadRewardJson("/lol-tencent-cookie-relay/v1/tft-cookies", token) as JObject;
         var cookies = relay?["https://apps.game.qq.com"] as JObject;
@@ -179,14 +219,22 @@ public sealed partial class LcuClientFeatureService
         if (!response.IsSuccessStatusCode) throw new InvalidOperationException("商城接口暂不可用");
         return JObject.Parse(await response.Content.ReadAsStringAsync(token).ConfigureAwait(false));
     }
+
     private async Task<int> GetDailyRemaining(MallSession session, CancellationToken token)
     {
-        var data = await MallRequest(session, new() { ["_service"] = "goods.hs.items", ["_act_id"] = "22565",
-            ["propid"] = DailyGoodsId, ["fields"] = "userLeft", ["set"] = "2" }, token).ConfigureAwait(false);
+        var data = await MallRequest(session, new()
+        {
+            ["_service"] = "goods.hs.items",
+            ["_act_id"] = "22565",
+            ["propid"] = DailyGoodsId,
+            ["fields"] = "userLeft",
+            ["set"] = "2"
+        }, token).ConfigureAwait(false);
         if (data["result"]?.ToString() != "0" || !int.TryParse(data.SelectToken("data.goods[0].userLeft")?.ToString(), out int count) || count < 0)
             throw new InvalidOperationException("未取得每日免费次数");
         return count;
     }
+
     private async Task<ClientFeatureResult> ClaimDailyEssenceAsync(CancellationToken token)
     {
         try
@@ -199,9 +247,16 @@ public sealed partial class LcuClientFeatureService
             if (string.IsNullOrWhiteSpace(md5)) return ClientFeatureResult.Failure("商城道具版本未确认，请重新扫描后重试");
             if (session != await GetMallSession(token).ConfigureAwait(false))
                 return ClientFeatureResult.Failure("客户端账号或区服已变化，请重新扫描");
-            var result = await MallRequest(session, new() { ["_service"] = "buy.plug.svr.sysc_ext", ["paytype"] = "8",
-                ["iActionId"] = "22565", ["propid"] = DailyGoodsId, ["buyNum"] = "1", ["_plug_id"] = "72007",
-                ["appext"] = JsonConvert.SerializeObject(new { sfileMD5 = md5, user_price = 0 }) }, token).ConfigureAwait(false);
+            var result = await MallRequest(session, new()
+            {
+                ["_service"] = "buy.plug.svr.sysc_ext",
+                ["paytype"] = "8",
+                ["iActionId"] = "22565",
+                ["propid"] = DailyGoodsId,
+                ["buyNum"] = "1",
+                ["_plug_id"] = "72007",
+                ["appext"] = JsonConvert.SerializeObject(new { sfileMD5 = md5, user_price = 0 })
+            }, token).ConfigureAwait(false);
             if (result["ret"]?.ToString() != "0") return ClientFeatureResult.Failure("商城未确认免费箱领取成功，请在客户端核对后重试");
             int remaining = await GetDailyRemaining(session, token).ConfigureAwait(false);
             return ClientFeatureResult.Success(remaining == 0 ? "已核对商城每日精粹箱领取完成" : "免费箱请求已提交，剩余次数尚未更新，请重新扫描");

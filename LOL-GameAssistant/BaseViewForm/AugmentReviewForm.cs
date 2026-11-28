@@ -6,6 +6,7 @@ namespace LOL_GameAssistant.BaseViewForm;
 internal sealed class AugmentReviewForm : BorderlessAntdWindow
 {
     private readonly UiRequestScope _requests = new();
+
     internal AugmentReviewForm(IAugmentScanner scanner, IAugmentReviewService review)
     {
         Text = "增幅识别校正"; Size = new Size(850, 620); MinimumSize = new Size(640, 470); StartPosition = FormStartPosition.CenterParent;
@@ -29,6 +30,7 @@ internal sealed class AugmentReviewForm : BorderlessAntdWindow
         correct.Click += async (_, _) => { if (busy || name.SelectedValue is not Choice c) return; busy = true; try { var result = await review.CorrectAsync(position.SelectedIndex, c.Id, _requests.Token); if (!IsDisposed) { status.Text = result.Message; Render(); } } catch (OperationCanceledException) { } catch (Exception e) { if (!IsDisposed) status.Text = e.Message; } finally { busy = false; } };
         Controls.Add(table); Controls.Add(bar); Controls.Add(status); AntdWindowChrome.AddHeader(this); Render(); Disposed += (_, _) => _requests.Dispose(); UiTheme.Apply(this);
     }
+
     private sealed record Choice(int Id, string Name) { public override string ToString() => Name; }
     private sealed record Row(string Position, string Name, string Score, string Text);
 }

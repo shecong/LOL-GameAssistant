@@ -8,6 +8,7 @@ internal static class RuneStatShards
         internal string IconPath => "perk-images/StatMods/StatMods" + Icon + "Icon.png";
         internal string Details => Name + "\n" + Description;
     }
+
     internal static Shard? Find(int id) => id switch
     {
         5001 => new("成长生命值", "生命", "HealthScaling", "生命值随等级成长。"),

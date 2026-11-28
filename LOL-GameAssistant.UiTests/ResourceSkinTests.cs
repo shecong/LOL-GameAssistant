@@ -1,11 +1,11 @@
-using System.Buffers.Binary;
-using System.IO.Compression;
 using LOL_GameAssistant.Application.Settings;
 using LOL_GameAssistant.Application.Skins;
 using LOL_GameAssistant.BaseViewForm;
 using LOL_GameAssistant.Domain.Settings;
 using LOL_GameAssistant.Domain.Skins;
 using LOL_GameAssistant.Infrastructure.Skins;
+using System.Buffers.Binary;
+using System.IO.Compression;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;
@@ -16,11 +16,13 @@ public sealed class ResourceSkinTests : IDisposable
     private string Game => Path.Combine(_root, "Game");
     private string Journal => Path.Combine(_root, "state", "mounts.json");
     private string Mount => Path.Combine(Game, "DATA", "FINAL", "jinju2");
+
     public ResourceSkinTests()
     {
         Directory.CreateDirectory(Game); File.WriteAllText(Path.Combine(Game, "League of Legends.exe"), "");
         File.WriteAllText(Path.Combine(Game, "HID.dll"), "test fixture, never executed");
     }
+
     private static byte[] Wad(byte payload = 42)
     {
         var bytes = new byte[305]; bytes[0] = (byte)'R'; bytes[1] = (byte)'W'; bytes[2] = 3;
@@ -30,7 +32,9 @@ public sealed class ResourceSkinTests : IDisposable
         BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(288), 1);
         bytes[304] = payload; return bytes;
     }
-    private string Package(string name, byte[]? bytes = null) { string path = Path.Combine(_root, name); File.WriteAllBytes(path, bytes ?? Wad()); return path; }
+
+    private string Package(string name, byte[]? bytes = null)
+    { string path = Path.Combine(_root, name); File.WriteAllBytes(path, bytes ?? Wad()); return path; }
 
     [Fact]
     public async Task ReferenceSampleCanBeStagedAndClearedInIsolatedGameDirectory()
@@ -57,6 +61,7 @@ public sealed class ResourceSkinTests : IDisposable
         Assert.Single(restored.State.Files); await restored.ClearAsync(); Assert.Empty(restored.State.Files);
         Assert.Equal([foreign], Directory.GetFiles(Mount)); Assert.True(File.Exists(Path.Combine(Game, "HID.dll")));
     }
+
     [Fact]
     public async Task ArchiveEntryNamesNeverBecomePathsAndReplacementRemovesPreviousSet()
     {
@@ -71,6 +76,7 @@ public sealed class ResourceSkinTests : IDisposable
         Assert.False(File.Exists(Path.Combine(Mount, first))); Assert.Single(Directory.GetFiles(Mount));
         Assert.Single(service.State.Files); Assert.False(File.Exists(Path.Combine(_root, "escape.wad.client")));
     }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -92,6 +98,7 @@ public sealed class ResourceSkinTests : IDisposable
         Assert.Null(restored.CleanupError); Assert.Equal(name, Assert.Single(restored.State.Files).Name);
         await restored.ClearAsync(); Assert.Equal([foreign], Directory.GetFiles(Mount));
     }
+
     [Fact]
     public async Task ArchivePreservesReaderSuffixForEachPackage()
     {
@@ -108,6 +115,7 @@ public sealed class ResourceSkinTests : IDisposable
         Assert.Contains(service.State.Files, f => f.Name.EndsWith(".riftmod.client") && f.Entries == 0);
         await service.ClearAsync(); Assert.Empty(Directory.GetFiles(Mount));
     }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -120,6 +128,7 @@ public sealed class ResourceSkinTests : IDisposable
             [Package("broken.riftmod.client", empty ? [] : [(byte)'R', (byte)'W', 3])]));
         Assert.Equal(previous, Assert.Single(service.State.Files)); Assert.Single(Directory.GetFiles(Mount));
     }
+
     [Fact]
     public async Task CorruptArchiveFailsBeforeChangingExistingMount()
     {
@@ -129,6 +138,7 @@ public sealed class ResourceSkinTests : IDisposable
         await Assert.ThrowsAsync<InvalidDataException>(() => service.ApplyAsync(Game, [Package("bad.wad.client", corrupt)]));
         Assert.Equal(first, Assert.Single(service.State.Files)); Assert.Single(Directory.GetFiles(Mount));
     }
+
     private sealed class DirectorySymlinkFactAttribute : FactAttribute
     {
         public DirectorySymlinkFactAttribute()
@@ -162,6 +172,7 @@ public sealed class ResourceSkinTests : IDisposable
         await Assert.ThrowsAsync<IOException>(() => service.ApplyAsync(alias, [Package("second.wad.client")]));
         Assert.Empty(Directory.GetFiles(outside)); Assert.Empty(service.State.Files);
     }
+
     [Fact]
     public async Task ModifiedOwnedFileIsPreservedAndRetainsOwnership()
     {
@@ -170,6 +181,7 @@ public sealed class ResourceSkinTests : IDisposable
         File.WriteAllBytes(path, Wad(99)); await Assert.ThrowsAsync<IOException>(() => service.ClearAsync());
         Assert.True(File.Exists(path)); Assert.Single(service.State.Files);
     }
+
     [Fact]
     public async Task ActiveGameMissingLoaderAndWrongEngineBlockWrites()
     {
@@ -182,6 +194,7 @@ public sealed class ResourceSkinTests : IDisposable
         await Assert.ThrowsAsync<InvalidOperationException>(() => denied.ApplyAsync(Game, [package]));
         Assert.False(Directory.Exists(Mount));
     }
+
     [Fact]
     public async Task TamperedJournalCannotDeleteAnotherFileOrBeOverwritten()
     {
@@ -193,6 +206,7 @@ public sealed class ResourceSkinTests : IDisposable
         await Assert.ThrowsAsync<InvalidDataException>(() => service.ApplyAsync(Game, [Package("test.wad.client")]));
         Assert.Contains("foreign", File.ReadAllText(Journal));
     }
+
     [Fact]
     public async Task SwitchingEnginesClearsResourcesAndStopsOverlay()
     {
@@ -206,6 +220,7 @@ public sealed class ResourceSkinTests : IDisposable
         await engines.SelectAsync(SkinEngineMode.Resource);
         Assert.False(files.Running); Assert.False(memory.Enabled); Assert.Equal(SkinEngineMode.Resource, settings.Value.SkinEngineMode);
     }
+
     [Fact]
     public async Task GameExitMonitorCleansOwnedFiles()
     {
@@ -217,48 +232,78 @@ public sealed class ResourceSkinTests : IDisposable
         while (service.State.Files.Count > 0) await Task.Delay(50, timeout.Token);
         Assert.Empty(Directory.GetFiles(Mount));
     }
+
     [Fact]
     public void ResourcePageFitsAtNarrowWidthAndDoesNotSwitchModeWhileBrowsing() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        var engines = new Engines(); using var service = new ResourceSkinService(Journal, () => false, monitor: false);
-        using var host = new Form { Width = 800, Height = 650 };
-        using var page = new ResourceSkinForm(service, engines, new Settings()); host.Controls.Add(page); host.Show();
-        System.Windows.Forms.Application.DoEvents(); Assert.Equal(0, engines.Switches);
-        var button = page.Controls.Find("ResourceApply", true).Single();
-        Assert.True(page.ClientRectangle.Contains(page.PointToClient(button.PointToScreen(new Point(button.Width / 2, button.Height / 2)))));
-        Assert.False(page.Controls.Find("ResourceInstallLoader", true).Single().Enabled);
-        engines.SelectAsync(SkinEngineMode.Resource).GetAwaiter().GetResult();
-        Assert.True(page.Controls.Find("ResourceInstallLoader", true).Single().Enabled);
-    });
+            {
+                var engines = new Engines(); using var service = new ResourceSkinService(Journal, () => false, monitor: false);
+                using var host = new Form { Width = 800, Height = 650 };
+                using var page = new ResourceSkinForm(service, engines, new Settings()); host.Controls.Add(page); host.Show();
+                System.Windows.Forms.Application.DoEvents(); Assert.Equal(0, engines.Switches);
+                var button = page.Controls.Find("ResourceApply", true).Single();
+                Assert.True(page.ClientRectangle.Contains(page.PointToClient(button.PointToScreen(new Point(button.Width / 2, button.Height / 2)))));
+                Assert.False(page.Controls.Find("ResourceInstallLoader", true).Single().Enabled);
+                engines.SelectAsync(SkinEngineMode.Resource).GetAwaiter().GetResult();
+                Assert.True(page.Controls.Find("ResourceInstallLoader", true).Single().Enabled);
+            });
+
     private sealed class Engines : ISkinEngineCoordinator
     {
         public int Switches; private SkinEngineMode _mode = SkinEngineMode.None;
+
         public event Action? Changed;
+
         public bool IsEnabled(SkinEngineMode mode) => _mode == mode;
+
         public Task SetEnabledAsync(SkinEngineMode mode, bool enabled, CancellationToken token = default) => SelectAsync(enabled ? mode : SkinEngineMode.None, token);
-        public Task SelectAsync(SkinEngineMode mode, CancellationToken token = default) { Switches++; _mode = mode; Changed?.Invoke(); return Task.CompletedTask; }
+
+        public Task SelectAsync(SkinEngineMode mode, CancellationToken token = default)
+        { Switches++; _mode = mode; Changed?.Invoke(); return Task.CompletedTask; }
     }
+
     private sealed class Settings : IApplicationSettingsStore
     {
         public AssistantSettings Value = new(); public AssistantSettings Load() => Value;
+
         public void Save(AssistantSettings value) => Value = value; public string GetStoragePath() => "";
     }
+
     private sealed class Memory : ISkinCoreService
     {
-        public bool Enabled { get; private set; } public void SetEnabled(bool enabled) => Enabled = enabled;
-        public void InvalidateSession() { } public Task SuspendAsync(CancellationToken token = default) { Enabled = false; return Task.CompletedTask; }
+        public bool Enabled { get; private set; }
+
+        public void SetEnabled(bool enabled) => Enabled = enabled;
+
+        public void InvalidateSession()
+        { }
+
+        public Task SuspendAsync(CancellationToken token = default)
+        { Enabled = false; return Task.CompletedTask; }
+
         public Task<SkinCoreReply> GetCatalogAsync(CancellationToken token = default) => throw new NotImplementedException();
+
         public Task<SkinCoreReply> ApplyAsync(string session, string entry, CancellationToken token = default) => throw new NotImplementedException();
+
         public Task<SkinCoreReply> RestoreAsync(string session, CancellationToken token = default) => throw new NotImplementedException();
+
         public Task<SkinCoreReply> StopAsync(string session, CancellationToken token = default) => throw new NotImplementedException();
     }
+
     private sealed class Files : ICslolSkinService
     {
         public bool Running; public bool IsAvailable => true; public bool IsRunning => Running;
-        public IReadOnlyList<CslolSkinEntry> Catalog => []; public event Action<string>? StatusChanged { add { } remove { } }
+
+        public IReadOnlyList<CslolSkinEntry> Catalog => []; public event Action<string>? StatusChanged
+        { add { } remove { } }
+
         public Task<IReadOnlyList<CslolSkinEntry>> LoadCatalogAsync(CancellationToken token = default) => Task.FromResult(Catalog);
+
         public Task<CslolApplyResult> ApplyAsync(string gamePath, IReadOnlyList<CslolSkinEntry> entries, bool ignoreConflict = false, CancellationToken cancellationToken = default) => throw new NotImplementedException();
-        public Task<CslolApplyResult> StopAsync() { Running = false; return Task.FromResult(new CslolApplyResult { Ok = true }); }
+
+        public Task<CslolApplyResult> StopAsync()
+        { Running = false; return Task.FromResult(new CslolApplyResult { Ok = true }); }
     }
-    public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
+
+    public void Dispose()
+    { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
 }

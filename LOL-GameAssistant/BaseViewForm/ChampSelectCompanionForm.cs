@@ -1,8 +1,3 @@
-using Button = AntdUI.Button;
-using Label = AntdUI.Label;
-using Panel = AntdUI.Panel;
-using System.Diagnostics;
-using System.Runtime.InteropServices;
 using LOL_GameAssistant.Application.ChampionSelect;
 using LOL_GameAssistant.Application.ClientFeatures;
 using LOL_GameAssistant.Application.GameData;
@@ -14,10 +9,15 @@ using LOL_GameAssistant.Application.Settings;
 using LOL_GameAssistant.Bootstrap;
 using LOL_GameAssistant.Domain.ChampionSelect;
 using LOL_GameAssistant.Domain.LeagueClient;
-using LOL_GameAssistant.Domain.Matches;
 using LOL_GameAssistant.Domain.MatchAnalysis;
+using LOL_GameAssistant.Domain.Matches;
 using LOL_GameAssistant.Domain.Ranked;
 using LOL_GameAssistant.Helper;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Button = AntdUI.Button;
+using Label = AntdUI.Label;
+using Panel = AntdUI.Panel;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -39,21 +39,35 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
     private IntPtr _clientWindow;
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 150 };
     private readonly CancellationTokenSource _lifetime = new();
+
     private readonly FlowLayoutPanel _cards = new()
     {
-        Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown,
-        WrapContents = false, AutoScroll = true, Padding = new Padding(9)
+        Dock = DockStyle.Fill,
+        FlowDirection = FlowDirection.TopDown,
+        WrapContents = false,
+        AutoScroll = true,
+        Padding = new Padding(9)
     };
+
     private readonly Button _chooseBuild = new()
     {
-        Dock = DockStyle.Right, Width = 132, Text = "一键选择符文装备",
-        BackColor = Color.FromArgb(53, 66, 90), ForeColor = Color.White
+        Dock = DockStyle.Right,
+        Width = 132,
+        Text = "一键选择符文装备",
+        BackColor = Color.FromArgb(53, 66, 90),
+        ForeColor = Color.White
     };
+
     private readonly Label _buildStatus = new()
     {
-        Dock = DockStyle.Bottom, Height = 36, Visible = false,
-        ForeColor = Color.LightGray, AutoEllipsis = true, Padding = new Padding(7, 3, 7, 0)
+        Dock = DockStyle.Bottom,
+        Height = 36,
+        Visible = false,
+        ForeColor = Color.LightGray,
+        AutoEllipsis = true,
+        Padding = new Padding(7, 3, 7, 0)
     };
+
     private readonly AntdUI.Label _automation = new() { Dock = DockStyle.Bottom, Height = 44, TextMultiLine = true, ForeColor = Color.LightGray };
     private readonly Panel _mayhemBench = new() { Dock = DockStyle.Bottom, Height = 150, Visible = false, Padding = new Padding(7, 4, 7, 4) };
     private readonly Label _benchStatus = new() { Dock = DockStyle.Top, Height = 38, ForeColor = Color.White };
@@ -128,8 +142,10 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
         var header = new Panel { Dock = DockStyle.Top, Height = 34, BackColor = Color.FromArgb(31, 39, 56) };
         header.Controls.Add(new AntdUI.Label
         {
-            Text = "队友 · 近 20 场", Dock = DockStyle.Fill,
-            ForeColor = Color.White, TextAlign = ContentAlignment.MiddleCenter,
+            Text = "队友 · 近 20 场",
+            Dock = DockStyle.Fill,
+            ForeColor = Color.White,
+            TextAlign = ContentAlignment.MiddleCenter,
             Font = new Font(Font, FontStyle.Bold)
         });
         header.Controls.Add(_chooseBuild);
@@ -155,6 +171,7 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
 
     /// <summary>显示浮窗时不抢占游戏或客户端的输入焦点。</summary>
     protected override bool ShowWithoutActivation => true;
+
     /// <summary>保留无激活或分层透明等浮窗需要的原生窗口标志。</summary>
     protected override CreateParams CreateParams
     {
@@ -307,10 +324,15 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
                 {
                     var card = new AntdUI.Label
                     {
-                        Text = UiLanguage.T("队友资料加载中…"), Width = Math.Max(200, _cards.ClientSize.Width - 20),
-                        Height = 106, Padding = new Padding(8), Margin = new Padding(0, 0, 0, 5),
-                        BackColor = UiTheme.Palette.SurfaceRaised, ForeColor = UiTheme.Palette.TextPrimary,
-                        TextMultiLine = true, TextAlign = ContentAlignment.TopLeft
+                        Text = UiLanguage.T("队友资料加载中…"),
+                        Width = Math.Max(200, _cards.ClientSize.Width - 20),
+                        Height = 106,
+                        Padding = new Padding(8),
+                        Margin = new Padding(0, 0, 0, 5),
+                        BackColor = UiTheme.Palette.SurfaceRaised,
+                        ForeColor = UiTheme.Palette.TextPrimary,
+                        TextMultiLine = true,
+                        TextAlign = ContentAlignment.TopLeft
                     };
                     cards.Add(card);
                     _cards.Controls.Add(card);
@@ -397,7 +419,8 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
             {
                 _benchChoices.Controls.Add(new Label
                 {
-                    AutoSize = true, ForeColor = UiTheme.Palette.TextSecondary,
+                    AutoSize = true,
+                    ForeColor = UiTheme.Palette.TextSecondary,
                     Text = UiLanguage.IsEnglish ? "No bench champions available" : "当前没有可交换的备战英雄"
                 });
             }
@@ -408,8 +431,10 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
                 {
                     AutoSize = true,
                     Text = string.IsNullOrWhiteSpace(name) ? id.ToString() : name,
-                    Tag = id, Margin = new Padding(2),
-                    BackColor = UiTheme.Palette.SurfaceMuted, ForeColor = UiTheme.Palette.TextPrimary
+                    Tag = id,
+                    Margin = new Padding(2),
+                    BackColor = UiTheme.Palette.SurfaceMuted,
+                    ForeColor = UiTheme.Palette.TextPrimary
                 };
                 button.Click += async (_, _) => await SwapBenchChampionAsync(id);
                 _benchChoices.Controls.Add(button);
@@ -629,9 +654,11 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
     }
 
     private delegate bool EnumWindowsCallback(IntPtr window, IntPtr parameter);
+
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool EnumWindows(EnumWindowsCallback callback, IntPtr parameter);
+
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
 
@@ -676,24 +703,31 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
 
     /// <summary>与 Windows 原生矩形布局对应的坐标结构。</summary>
     [StructLayout(LayoutKind.Sequential)]
-    private struct Rect { public int Left, Top, Right, Bottom; }
+    private struct Rect
+    { public int Left, Top, Right, Bottom; }
+
     /// <summary>调用 Windows API 读取窗口在屏幕上的边界。</summary>
     [DllImport("user32.dll")]
     private static extern bool GetWindowRect(IntPtr window, out Rect bounds);
+
     /// <summary>调用 Windows API 判断窗口是否处于最小化状态。</summary>
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsIconic(IntPtr window);
+
     /// <summary>调用 Windows API 判断窗口当前是否可见。</summary>
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsWindowVisible(IntPtr window);
+
     /// <summary>调用 Windows API 验证窗口句柄是否仍然有效。</summary>
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool IsWindow(IntPtr window);
+
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
+
     /// <summary>读取 DWM 管理的窗口属性。</summary>
     [DllImport("dwmapi.dll")]
     private static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);

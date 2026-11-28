@@ -1,8 +1,8 @@
-using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
-using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
 using LOL_GameAssistant.Domain.Coaching;
 using LOL_GameAssistant.Helper;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -56,6 +56,7 @@ internal sealed class JungleRouteMap : Control
 
     private RectangleF Viewport => new(12, 58, Math.Max(1, Width - 24), Math.Max(1, Height - 99));
     private PointF ViewCenter => new(Viewport.Left + Viewport.Width / 2, Viewport.Top + Viewport.Height / 2);
+
     internal RectangleF MapBounds
     {
         get
@@ -64,6 +65,7 @@ internal sealed class JungleRouteMap : Control
             return new(ViewCenter.X - size / 2 + _pan.X, ViewCenter.Y - size / 2 + _pan.Y, size, size);
         }
     }
+
     internal PointF Project(RiftPoint point) => new(MapBounds.Left + (float)(point.X / 15000 * MapBounds.Width),
         MapBounds.Bottom - (float)(point.Y / 15000 * MapBounds.Height));
 
@@ -79,13 +81,17 @@ internal sealed class JungleRouteMap : Control
         ClampPan();
         Invalidate();
     }
-    internal void ResetView() { _zoom = 1; _pan = PointF.Empty; Invalidate(); }
+
+    internal void ResetView()
+    { _zoom = 1; _pan = PointF.Empty; Invalidate(); }
+
     private void ClampPan()
     {
         float limitX = Math.Max(0, (MapBounds.Width - Viewport.Width) / 2);
         float limitY = Math.Max(0, (MapBounds.Height - Viewport.Height) / 2);
         _pan = new(Math.Clamp(_pan.X, -limitX, limitX), Math.Clamp(_pan.Y, -limitY, limitY));
     }
+
     protected override void OnResize(EventArgs e)
     {
         base.OnResize(e);
@@ -95,23 +101,29 @@ internal sealed class JungleRouteMap : Control
         _zoomOut.Location = new(Math.Max(0, Width - 122), 10);
         ClampPan();
     }
+
     protected override void OnMouseWheel(MouseEventArgs e)
     { base.OnMouseWheel(e); if (Viewport.Contains(e.Location)) ZoomAt(e.Location, e.Delta > 0 ? 1.2f : 1 / 1.2f); }
+
     protected override void OnMouseDown(MouseEventArgs e)
     {
         base.OnMouseDown(e);
         if (e.Button != MouseButtons.Left || !Viewport.Contains(e.Location)) return;
         Focus(); _dragging = true; _lastMouse = e.Location; Capture = true; Cursor = Cursors.SizeAll;
     }
+
     protected override void OnMouseUp(MouseEventArgs e)
     { base.OnMouseUp(e); _dragging = false; Capture = false; Cursor = Cursors.Default; }
+
     protected override void OnMouseCaptureChanged(EventArgs e)
     {
         base.OnMouseCaptureChanged(e);
         if (!Capture) { _dragging = false; Cursor = Cursors.Default; }
     }
+
     protected override void OnMouseDoubleClick(MouseEventArgs e)
     { base.OnMouseDoubleClick(e); if (Viewport.Contains(e.Location)) ResetView(); }
+
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
@@ -133,9 +145,11 @@ internal sealed class JungleRouteMap : Control
         }
         if (_hoverText != hover) { _hoverText = hover; _tip.SetToolTip(this, hover); }
     }
+
     private static double Distance(PointF a, PointF b) => Math.Sqrt(Math.Pow(a.X - b.X, 2) + Math.Pow(a.Y - b.Y, 2));
 
     private bool _renderingOverlay;
+
     internal void RenderOverlay(Graphics graphics)
     {
         _renderingOverlay = true;

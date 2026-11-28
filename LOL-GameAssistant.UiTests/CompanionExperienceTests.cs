@@ -1,12 +1,9 @@
-using System.Net;
 using LOL_GameAssistant.Application.Builds;
 using LOL_GameAssistant.Application.GameData;
-using LOL_GameAssistant.Application.Matches;
 using LOL_GameAssistant.BaseViewForm;
 using LOL_GameAssistant.Domain.MatchAnalysis;
 using LOL_GameAssistant.Domain.Settings;
 using LOL_GameAssistant.Infrastructure.Files;
-using LOL_GameAssistant.Infrastructure.GameData;
 using Xunit;
 using static LOL_GameAssistant.UiTests.SecondPhaseRegressionTests;
 
@@ -17,8 +14,11 @@ public sealed class CompanionExperienceTests
     private sealed class Folder : IDisposable
     {
         internal string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "companion-experience-tests", Guid.NewGuid().ToString("N"));
-        public void Dispose() { if (Directory.Exists(Path)) Directory.Delete(Path, true); }
+
+        public void Dispose()
+        { if (Directory.Exists(Path)) Directory.Delete(Path, true); }
     }
+
     [Fact]
     public async Task StorePersistsPerPlayerAndMergesConcurrentChangesAcrossInstances()
     {
@@ -50,8 +50,15 @@ public sealed class CompanionExperienceTests
     [InlineData(AssistantPreset.Quiet)]
     public void PresetsKeepSecretsPersonalSelectionsAndNeverEnableAutoLockOrChat(AssistantPreset preset)
     {
-        var settings = new AssistantSettings { GameClientPath = "D:/LOL", SkinCoreEnabled = true, PickChampions = ["安妮"], AutoPick = true, AutoMatch = true,
-            Ai = new() { EncryptedApiKey = "protected", Model = "my-model", RecommendationEnabled = true } };
+        var settings = new AssistantSettings
+        {
+            GameClientPath = "D:/LOL",
+            SkinCoreEnabled = true,
+            PickChampions = ["安妮"],
+            AutoPick = true,
+            AutoMatch = true,
+            Ai = new() { EncryptedApiKey = "protected", Model = "my-model", RecommendationEnabled = true }
+        };
         AssistantPresetPolicy.Apply(settings, preset);
         Assert.Equal("protected", settings.Ai.EncryptedApiKey); Assert.Equal("my-model", settings.Ai.Model);
         Assert.Equal("D:/LOL", settings.GameClientPath); Assert.True(settings.SkinCoreEnabled); Assert.Equal("安妮", Assert.Single(settings.PickChampions));

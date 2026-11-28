@@ -1,5 +1,4 @@
 using LOL_GameAssistant.Domain.Settings;
-using LOL_GameAssistant.Helper;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -18,6 +17,7 @@ public partial class SettingForm
         }
         return bar;
     }
+
     internal void ApplyPreset(AssistantPreset preset)
     {
         try

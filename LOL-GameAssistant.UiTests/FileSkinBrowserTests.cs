@@ -1,10 +1,11 @@
-using LOL_GameAssistant.Application.Skins;
 using LOL_GameAssistant.Application.Settings;
+using LOL_GameAssistant.Application.Skins;
 using LOL_GameAssistant.Domain.Settings;
 using LOL_GameAssistant.Domain.Skins;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;
+
 public sealed class FileSkinBrowserTests
 {
     [Fact]
@@ -22,9 +23,11 @@ public sealed class FileSkinBrowserTests
         }
         finally { if (File.Exists(path)) File.Delete(path); if (Directory.Exists(root)) Directory.Delete(root); }
     }
+
     private static readonly CslolSkinEntry First = new() { ChampionKey = "Annie", SkinName = "one", FileName = "Annie/one" };
     private static readonly CslolSkinEntry Second = new() { ChampionKey = "Annie", SkinName = "two", FileName = "Annie/two" };
     private static readonly CslolSkinEntry Vayne = new() { ChampionKey = "Vayne", SkinName = "one", FileName = "Vayne/one" };
+
     [Fact]
     public void SelectionReplacesSameHeroAndCanBeToggledOff()
     {
@@ -34,6 +37,7 @@ public sealed class FileSkinBrowserTests
         model.Toggle(Second); Assert.Equal(Vayne, Assert.Single(model.Selected));
         Assert.Throws<InvalidOperationException>(() => model.Toggle(First with { FileName = "foreign" }));
     }
+
     [Fact]
     public void PresetsDropUnavailableEntriesAndCatalogChangesRefreshSelections()
     {
@@ -43,6 +47,7 @@ public sealed class FileSkinBrowserTests
         var renamed = Second with { SkinName = "new name" }; model.SetCatalog([renamed]);
         Assert.Equal(renamed, Assert.Single(model.Selected));
     }
+
     [Fact]
     public void FilteringUsesPackageIdentityForFavoritesAndSelections()
     {
@@ -52,6 +57,7 @@ public sealed class FileSkinBrowserTests
         Assert.Equal(Second, Assert.Single(model.Filter("ANNIE", _ => true, favorites, false, true, true)));
         Assert.Empty(model.Filter("Annie", _ => true, favorites, true, false, true));
     }
+
     [Fact]
     public async Task FileSwitchDrainsMemoryBeforeSavingOwnership()
     {
@@ -65,6 +71,7 @@ public sealed class FileSkinBrowserTests
         finish.SetResult(); await switching;
         Assert.False(memory.Enabled); Assert.Equal(SkinEngineMode.File, settings.Value.SkinEngineMode);
     }
+
     [Fact]
     public async Task ActiveGameBlocksSwitchAndStopFailureRetainsFileOwnership()
     {
@@ -79,6 +86,7 @@ public sealed class FileSkinBrowserTests
         files.StopOk = true; await coordinator.SelectAsync(SkinEngineMode.Memory);
         Assert.False(files.IsRunning); Assert.Equal(SkinEngineMode.Memory, settings.Value.SkinEngineMode);
     }
+
     [Fact]
     public async Task ThreeSwitchesAreExclusiveAndCanAllBeOff()
     {
@@ -98,6 +106,7 @@ public sealed class FileSkinBrowserTests
         await coordinator.SetEnabledAsync(SkinEngineMode.Resource, false); AssertOnly(SkinEngineMode.None); Assert.False(resources.Mounted);
         Assert.Equal(SkinEngineMode.None, settings.Value.SkinEngineMode);
     }
+
     [Fact]
     public async Task CleanupFailureRetainsExistingSwitchAndPreventsNewEngine()
     {
@@ -109,6 +118,7 @@ public sealed class FileSkinBrowserTests
         await Assert.ThrowsAsync<IOException>(() => coordinator.SetEnabledAsync(SkinEngineMode.Resource, false));
         Assert.True(coordinator.IsEnabled(SkinEngineMode.Resource));
     }
+
     [Fact]
     public async Task ConcurrentSwitchesWaitForCleanupAndNeverEnableTwoEngines()
     {
@@ -126,6 +136,7 @@ public sealed class FileSkinBrowserTests
         release.SetResult(); await Task.WhenAll(first, second);
         Assert.True(coordinator.IsEnabled(SkinEngineMode.File)); Assert.False(memory.Enabled); Assert.False(resources.Mounted); Assert.Equal(0, violations);
     }
+
     [Fact]
     public async Task NativeSwitchCanBeReenabledAndFileOverlayCanBeStoppedDuringMatch()
     {
@@ -139,6 +150,7 @@ public sealed class FileSkinBrowserTests
         Assert.False(coordinator.IsEnabled(SkinEngineMode.File)); Assert.False(files.Running);
         Assert.Equal(SkinEngineMode.None, settings.Value.SkinEngineMode);
     }
+
     [Theory]
     [InlineData(SkinEngineMode.None)]
     [InlineData(SkinEngineMode.Memory)]
@@ -178,7 +190,9 @@ public sealed class FileSkinBrowserTests
     private sealed class Loader : IResourceSkinLoader
     {
         public List<string> Disabled = []; public Action? BeforeDisable;
+
         public Task EnsureInstalledAsync(string gameDirectory, CancellationToken token = default) => throw new NotImplementedException();
+
         public Task DisableAsync(string gameDirectory, CancellationToken token = default)
         {
             Disabled.Add(gameDirectory); BeforeDisable?.Invoke(); return Task.CompletedTask;
@@ -191,36 +205,57 @@ public sealed class FileSkinBrowserTests
         private readonly ResourceSkinState _emptyState = new("test", []);
         private readonly ResourceSkinState _mountedState = new("test", [new("owned.wad.client", "test", "", 305, 1)]);
         public ResourceSkinState State => Mounted ? _mountedState : _emptyState;
+
         public Task ApplyAsync(string gameDirectory, IReadOnlyList<string> packages, CancellationToken token = default) => throw new NotImplementedException();
+
         public async Task ClearAsync(CancellationToken token = default)
         {
             if (FailClear) throw new IOException("资源占用");
             if (BeforeClear != null) await BeforeClear(); Mounted = false;
         }
     }
+
     private sealed class Settings : IApplicationSettingsStore
     {
         public AssistantSettings Value = new(); public AssistantSettings Load() => Value;
+
         public void Save(AssistantSettings config) => Value = config; public string GetStoragePath() => "";
     }
+
     private sealed class Memory : ISkinCoreService
     {
-        public bool Enabled { get; set; } public int Suspends; public Func<Task>? Suspend;
-        public void SetEnabled(bool enabled) => Enabled = enabled; public void InvalidateSession() { }
-        public async Task SuspendAsync(CancellationToken token = default) { Suspends++; if (Suspend != null) await Suspend(); else Enabled = false; }
+        public bool Enabled { get; set; }
+        public int Suspends; public Func<Task>? Suspend;
+
+        public void SetEnabled(bool enabled) => Enabled = enabled; public void InvalidateSession()
+
+        { }
+
+        public async Task SuspendAsync(CancellationToken token = default)
+        { Suspends++; if (Suspend != null) await Suspend(); else Enabled = false; }
+
         public Task<SkinCoreReply> GetCatalogAsync(CancellationToken token = default) => throw new NotImplementedException();
+
         public Task<SkinCoreReply> ApplyAsync(string session, string entry, CancellationToken token = default) => throw new NotImplementedException();
+
         public Task<SkinCoreReply> RestoreAsync(string session, CancellationToken token = default) => throw new NotImplementedException();
+
         public Task<SkinCoreReply> StopAsync(string session, CancellationToken token = default) => throw new NotImplementedException();
     }
+
     private sealed class Files : ICslolSkinService
     {
         public bool Running, StopOk = true; public bool IsAvailable => true; public bool IsRunning => Running;
         public IReadOnlyList<CslolSkinEntry> Catalog => [];
-        public event Action<string>? StatusChanged { add { } remove { } }
+
+        public event Action<string>? StatusChanged
+        { add { } remove { } }
+
         public Task<IReadOnlyList<CslolSkinEntry>> LoadCatalogAsync(CancellationToken token = default) => Task.FromResult(Catalog);
+
         public Task<CslolApplyResult> ApplyAsync(string gamePath, IReadOnlyList<CslolSkinEntry> entries, bool ignoreConflict = false, CancellationToken cancellationToken = default) => throw new NotImplementedException();
-        public Task<CslolApplyResult> StopAsync() { if (StopOk) Running = false; return Task.FromResult(new CslolApplyResult { Ok = StopOk }); }
+
+        public Task<CslolApplyResult> StopAsync()
+        { if (StopOk) Running = false; return Task.FromResult(new CslolApplyResult { Ok = StopOk }); }
     }
 }
-

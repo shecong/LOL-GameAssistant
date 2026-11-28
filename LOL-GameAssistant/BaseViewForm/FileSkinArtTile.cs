@@ -1,5 +1,5 @@
-using System.Drawing.Drawing2D;
 using LOL_GameAssistant.Helper;
+using System.Drawing.Drawing2D;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -13,31 +13,40 @@ internal sealed class FileSkinArtTile : Control, IThemeAware
     [System.ComponentModel.DefaultValue(false)] public bool Selected { get; set; }
     [System.ComponentModel.DefaultValue(false)] public bool Favorite { get; set; }
     [System.ComponentModel.DefaultValue(false)] public bool Compact { get; init; }
+
     public event Action? SelectedByUser;
+
     public event Action? FavoriteByUser;
+
     public FileSkinArtTile()
     {
         DoubleBuffered = true; TabStop = true; Cursor = Cursors.Hand;
         SetStyle(ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
         AccessibleRole = AccessibleRole.CheckButton;
     }
+
     public void SetArtwork(Image image)
     {
         if (IsDisposed) { image.Dispose(); return; }
         _image?.Dispose(); _image = image; Invalidate();
     }
-    public void ApplyTheme(ThemePalette palette) { _palette = palette; BackColor = palette.Surface; Invalidate(); }
+
+    public void ApplyTheme(ThemePalette palette)
+    { _palette = palette; BackColor = palette.Surface; Invalidate(); }
+
     protected override void OnMouseClick(MouseEventArgs e)
     {
         base.OnMouseClick(e); Focus();
         if (!Compact && e.X > Width - 40 && e.Y < 40) FavoriteByUser?.Invoke(); else SelectedByUser?.Invoke();
     }
+
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
         if (e.KeyCode is Keys.Space or Keys.Enter) { e.Handled = true; SelectedByUser?.Invoke(); }
         if (!Compact && e.KeyCode == Keys.F) { e.Handled = true; FavoriteByUser?.Invoke(); }
     }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -75,6 +84,7 @@ internal sealed class FileSkinArtTile : Control, IThemeAware
         }
         if (Selected || Focused) g.DrawPath(border, shape);
     }
+
     private void DrawArt(Graphics g, Rectangle bounds)
     {
         using var gradient = new LinearGradientBrush(bounds, _palette.SurfaceMuted, Color.FromArgb(65, 77, 104), 70);
@@ -93,11 +103,14 @@ internal sealed class FileSkinArtTile : Control, IThemeAware
         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
         g.DrawImage(_image, new Rectangle(bounds.X + (bounds.Width - width) / 2, bounds.Y + (bounds.Height - height) / 2, width, height));
     }
+
     private static GraphicsPath Rounded(Rectangle r, int radius)
     {
         var path = new GraphicsPath(); int d = radius * 2;
         path.AddArc(r.X, r.Y, d, d, 180, 90); path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
         path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); path.AddArc(r.X, r.Bottom - d, d, d, 90, 90); path.CloseFigure(); return path;
     }
-    protected override void Dispose(bool disposing) { if (disposing) _image?.Dispose(); base.Dispose(disposing); }
+
+    protected override void Dispose(bool disposing)
+    { if (disposing) _image?.Dispose(); base.Dispose(disposing); }
 }

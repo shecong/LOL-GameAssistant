@@ -67,5 +67,6 @@ public sealed class PenguFirstRunSetupTests : IDisposable
         Assert.Contains("use_devtools = true", File.ReadAllText(Path.Combine(_root, "config")));
     }
 
-    public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
+    public void Dispose()
+    { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
 }

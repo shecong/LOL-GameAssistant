@@ -1,15 +1,15 @@
-using System.Net;
-using System.Text;
 using LOL_GameAssistant.Application.LeagueClient;
 using LOL_GameAssistant.Application.Matches;
 using LOL_GameAssistant.Application.Players;
-using LOL_GameAssistant.Domain.Players;
 using LOL_GameAssistant.Domain.Matches;
+using LOL_GameAssistant.Domain.Players;
 using LOL_GameAssistant.Infrastructure.GameData;
 using LOL_GameAssistant.Infrastructure.LeagueClient;
 using LOL_GameAssistant.Infrastructure.Lounge;
 using LOL_GameAssistant.Infrastructure.Sgp;
 using Newtonsoft.Json.Linq;
+using System.Net;
+using System.Text;
 using Xunit;
 using static LOL_GameAssistant.UiTests.SecondPhaseRegressionTests;
 
@@ -72,8 +72,11 @@ public sealed class SgpDataSourceTests
         var row = MissingGame(id);
         row["json"] = new JObject
         {
-            ["endOfGameResult"] = "Abort_Unexpected", ["gameId"] = 0,
-            ["gameCreation"] = 0, ["gameDuration"] = 0, ["platformId"] = "",
+            ["endOfGameResult"] = "Abort_Unexpected",
+            ["gameId"] = 0,
+            ["gameCreation"] = 0,
+            ["gameDuration"] = 0,
+            ["platformId"] = "",
             ["participants"] = new JArray()
         };
         return row;
@@ -126,9 +129,12 @@ public sealed class SgpDataSourceTests
             var query = System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query);
             int offset = int.Parse(query["startIndex"]!); offsets.Add(offset);
             Assert.Equal("10", query["count"]);
-            return Task.FromResult(Json(new JObject { ["games"] = offset == 0
+            return Task.FromResult(Json(new JObject
+            {
+                ["games"] = offset == 0
                 ? new JArray(Enumerable.Range(1, 10).Select(i => i == 2 ? Game(i) : MissingGame(i)))
-                : new JArray(Game(11)) }));
+                : new JArray(Game(11))
+            }));
         }));
         var service = new SgpMatchHistoryService(new(Lcu(), http));
         var first = (await service.GetPageAsync("player", 0, 9))!.Games!;
@@ -181,6 +187,7 @@ public sealed class SgpDataSourceTests
         var game = SgpMatchMapper.Map(envelope, "HN1");
         Assert.Equal(4, game.Summary.Participants[0].Spell1Id); Assert.Equal(6, game.Detail.participants[0].Spell2Id);
     }
+
     [Fact]
     public async Task CrossRegionUsesTargetServerAndNeverUsesCurrentRealmAddress()
     {
@@ -224,7 +231,8 @@ public sealed class SgpDataSourceTests
             return Task.FromResult<string?>((string)args[0]! switch
             {
                 "/lol-chat/v1/me" => new JObject { ["platformId"] = login }.ToString(),
-                "/entitlements/v1/token" => "{\"accessToken\":\"test\"}", _ => null
+                "/entitlements/v1/token" => "{\"accessToken\":\"test\"}",
+                _ => null
             });
         });
         using var http = new HttpClient(new Handler((request, _) =>
@@ -238,12 +246,15 @@ public sealed class SgpDataSourceTests
         login = "HN1";
         Assert.True((await service.GetDetailAsync(42))!.IsCrossRegion); Assert.Equal(2, calls);
     }
+
     private sealed class Handler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => send(request, token);
     }
+
     private static HttpResponseMessage Json(JToken json, HttpStatusCode status = HttpStatusCode.OK) => new(status)
-        { Content = new StringContent(json.ToString(), Encoding.UTF8, "application/json") };
+    { Content = new StringContent(json.ToString(), Encoding.UTF8, "application/json") };
+
     private static ILcuRequestSender Lcu(string platform = "HN1", string? address = null, List<string>? calls = null) => Service<ILcuRequestSender>((method, args) =>
     {
         Assert.Equal("GetStringAsync", method.Name);
@@ -257,19 +268,40 @@ public sealed class SgpDataSourceTests
             _ => null
         });
     });
+
     private static JObject Game(long id, string puuid = "player", string platform = "HN1") => new()
     {
         ["json"] = new JObject
         {
-            ["gameId"] = id, ["platformId"] = platform, ["gameCreation"] = 1700000000000,
-            ["gameDuration"] = 1800, ["gameMode"] = "CLASSIC", ["queueId"] = 420, ["gameType"] = "MATCHED_GAME", ["endOfGameResult"] = "GameComplete",
+            ["gameId"] = id,
+            ["platformId"] = platform,
+            ["gameCreation"] = 1700000000000,
+            ["gameDuration"] = 1800,
+            ["gameMode"] = "CLASSIC",
+            ["queueId"] = 420,
+            ["gameType"] = "MATCHED_GAME",
+            ["endOfGameResult"] = "GameComplete",
             ["participants"] = new JArray(new JObject
             {
-                ["puuid"] = puuid, ["participantId"] = 1, ["championId"] = 22, ["teamId"] = 100,
-                ["riotIdGameName"] = "测试", ["riotIdTagline"] = "123", ["win"] = true,
-                ["kills"] = 8, ["deaths"] = 2, ["assists"] = 9, ["summoner1Id"] = 4, ["summoner2Id"] = 7,
-                ["totalMinionsKilled"] = 120, ["neutralMinionsKilled"] = 10, ["totalDamageDealtToChampions"] = 20000,
-                ["visionScore"] = 20, ["item0"] = 3006, ["playerAugment1"] = 1234, ["largestKillingSpree"] = 8,
+                ["puuid"] = puuid,
+                ["participantId"] = 1,
+                ["championId"] = 22,
+                ["teamId"] = 100,
+                ["riotIdGameName"] = "测试",
+                ["riotIdTagline"] = "123",
+                ["win"] = true,
+                ["kills"] = 8,
+                ["deaths"] = 2,
+                ["assists"] = 9,
+                ["summoner1Id"] = 4,
+                ["summoner2Id"] = 7,
+                ["totalMinionsKilled"] = 120,
+                ["neutralMinionsKilled"] = 10,
+                ["totalDamageDealtToChampions"] = 20000,
+                ["visionScore"] = 20,
+                ["item0"] = 3006,
+                ["playerAugment1"] = 1234,
+                ["largestKillingSpree"] = 8,
                 ["perks"] = JObject.Parse("{\"styles\":[{\"selections\":[{\"perk\":8005}]}]}")
             }),
             ["teams"] = new JArray(new JObject { ["teamId"] = 100, ["bans"] = new JArray(new JObject { ["pickTurn"] = 1, ["championId"] = 11 }) })
@@ -479,11 +511,16 @@ public sealed class SgpDataSourceTests
     [Fact]
     public void LegacyUnknownIndexesNeverRelabelFirstWindowAsAnotherPage()
     {
-        var legacy = new LOL_GameAssistant.Entity.GameHeadModel.MatchHistoryResponse { Games = new()
+        var legacy = new LOL_GameAssistant.Entity.GameHeadModel.MatchHistoryResponse
         {
-            GameCount = 1, GameIndexBegin = 0, GameIndexEnd = 0,
-            Games = [new() { GameId = 42 }]
-        } };
+            Games = new()
+            {
+                GameCount = 1,
+                GameIndexBegin = 0,
+                GameIndexEnd = 0,
+                Games = [new() { GameId = 42 }]
+            }
+        };
         Assert.Empty(LegacyMatchReadModelMapper.ToDomainPage(legacy, 10, 19)!.Games!.Games);
     }
 
@@ -496,7 +533,7 @@ public sealed class SgpDataSourceTests
         {
             var envelope = Game(id);
             ((JArray)envelope["json"]!["participants"]!).Add(new JObject
-                { ["participantId"] = 2, ["puuid"] = "friend", ["teamId"] = 100 });
+            { ["participantId"] = 2, ["puuid"] = "friend", ["teamId"] = 100 });
             summaries.Add(SgpMatchMapper.Map(envelope, "HN1").Summary);
         }
         var history = Service<IMatchHistoryService>((method, args) =>

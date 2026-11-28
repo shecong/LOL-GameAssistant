@@ -1,4 +1,3 @@
-using System.Reflection;
 using LOL_GameAssistant.Application.LiveGame;
 using LOL_GameAssistant.Application.Matches;
 using LOL_GameAssistant.Application.Players;
@@ -9,6 +8,7 @@ using LOL_GameAssistant.Domain.LiveGame;
 using LOL_GameAssistant.Domain.Matches;
 using LOL_GameAssistant.Domain.Players;
 using LOL_GameAssistant.Domain.Ranked;
+using System.Reflection;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;
@@ -182,7 +182,8 @@ public sealed class BattleOverlayRefactorTests
         Assert.Equal("暂无样本", BattleOverlayController.RecentRecordText(player, false));
         Assert.Equal("暂无样本 · 待核验", BattleOverlayController.RecentRecordText(player with { HistoryComplete = false }, false));
         var partial = BattleOverlayPlayer.Create(Member, "me", null, [Sample(1, true)], 450, "ARAM")
-            with { HistoryComplete = false };
+            with
+        { HistoryComplete = false };
         Assert.Equal("待核验 · 1胜0负", BattleOverlayController.RecentRecordText(partial, false));
         Assert.Equal("钻石一 55LP", BattleOverlayController.RankText(new() { Tier = "DIAMOND", Division = "I", LeaguePoints = 55 }, false));
     }
@@ -254,11 +255,17 @@ public sealed class BattleOverlayRefactorTests
 
     private static MatchHistoryGame Sample(long id, bool win, int kills = 3, int deaths = 1, int assists = 2) => new()
     {
-        GameId = id, GameCreation = DateTimeOffset.UtcNow.AddMinutes(-id).ToUnixTimeMilliseconds(), QueueId = 450, GameMode = "ARAM", GameDuration = 1200,
+        GameId = id,
+        GameCreation = DateTimeOffset.UtcNow.AddMinutes(-id).ToUnixTimeMilliseconds(),
+        QueueId = 450,
+        GameMode = "ARAM",
+        GameDuration = 1200,
         Participants = [new() { participantId = 1, championId = 22,
             stats = new() { kills = kills, deaths = deaths, assists = assists, Win = win } }]
     };
+
     private static MatchHistoryResponse Page(params MatchHistoryGame[] games) => new() { Games = new() { Games = games.ToList() } };
+
     private static MatchDetail Detail() => new()
     {
         participantIdentities = [new() { participantId = 1, player = new() { Puuid = "me" } },
@@ -266,9 +273,11 @@ public sealed class BattleOverlayRefactorTests
         participants = [new() { participantId = 1, championId = 22, stats = new() { kills = 8, deaths = 2, assists = 4, Win = true } },
             new() { participantId = 2, championId = 22, stats = new() { kills = 2, deaths = 8, assists = 4, Win = false } }]
     };
+
     private static BattleOverlayService Service(Func<MethodInfo, object?[], object?> history) => new(
         Proxy<IPlayerProfileService>((_, args) => Task.FromResult<PlayerProfile?>(new((string)args[0]!, "me", "A", 0, 1, 0, 0))),
         Proxy<IRankedStatsService>((_, _) => Task.FromResult<RankedOverview?>(new())), Proxy<IMatchHistoryService>(history));
+
     private static T Proxy<T>(Func<MethodInfo, object?[], object?> handler) where T : class
     {
         T proxy = DispatchProxy.Create<T, BattleOverlayTests.ServiceProxy>();

@@ -1,5 +1,4 @@
 using LOL_GameAssistant.Infrastructure.LiveGame;
-using LOL_GameAssistant.Domain.Coaching;
 using Newtonsoft.Json.Linq;
 using Xunit;
 

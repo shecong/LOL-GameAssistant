@@ -8,6 +8,7 @@ public sealed class RecommendationPolicyTests
 {
     private static readonly DateTimeOffset Now = new(2026, 10, 21, 0, 0, 0, TimeSpan.Zero);
     private static AiGameContext Context => new() { Phase = "InProgress", MyChampionId = 1, MyChampion = "安妮", HasLiveClientData = true, CurrentItems = ["鞋子"], EnemyChampions = ["盖伦"], AlliedChampions = ["安妮"] };
+
     private const string Card = """
         {"recommendations":[{"opportunityId":"fight.plan","priority":"attention","title":"先拉开盖伦的进场距离","steps":["安妮先站在队友侧后方，留住控制应对盖伦进场。","等盖伦交出加速且队友能跟进，再交控制反打。"],"conditions":"确认队友能跟进且自己控制技能可用时","why":"安妮需要靠控制创造输出时间，先拉开盖伦距离能避免被近身沉默。","expectedOutcome":"保住控制并争取一轮安全输出","fallback":"队友无法跟进就继续后撤，不追击盖伦。","invalidWhen":"盖伦撤离或自身控制技能已交时停止","actionKey":"teamfight:position","factIds":["champion","allies","enemies","items"]}]}
         """;

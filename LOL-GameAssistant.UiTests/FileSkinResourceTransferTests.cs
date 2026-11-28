@@ -1,8 +1,8 @@
+using LOL_GameAssistant.Application.Skins;
+using LOL_GameAssistant.Infrastructure.Skins;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
-using LOL_GameAssistant.Application.Skins;
-using LOL_GameAssistant.Infrastructure.Skins;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;
@@ -13,6 +13,7 @@ public sealed class FileSkinResourceTransferTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) => Task.FromResult(respond(request));
     }
+
     private sealed class InterruptedStream(byte[] prefix, bool stall = false) : MemoryStream(prefix)
     {
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
@@ -22,15 +23,20 @@ public sealed class FileSkinResourceTransferTests
             throw new IOException("connection interrupted");
         }
     }
+
     private sealed class Fixture : IDisposable
     {
         internal string Root = Path.Combine(Path.GetTempPath(), "skin-transfer-" + Guid.NewGuid().ToString("N"));
         internal byte[] Bytes = Enumerable.Range(0, 2048).Select(i => (byte)(i % 251)).ToArray();
         internal string File => Path.Combine(Root, "package.download");
+
         internal FileSkinResourceRelease Release() => new("26.1115", "16.22", Convert.ToHexString(SHA256.HashData(Bytes)), ["https://server.test/skin.zip"], Bytes.Length);
+
         internal Fixture() => Directory.CreateDirectory(Root);
+
         public void Dispose() => Directory.Delete(Root, true);
     }
+
     private static HttpResponseMessage Partial(byte[] bytes, int offset, int total) => new(HttpStatusCode.PartialContent)
     {
         Content = new ByteArrayContent(bytes) { Headers = { ContentRange = new ContentRangeHeaderValue(offset, offset + bytes.Length - 1, total) } }
@@ -55,6 +61,7 @@ public sealed class FileSkinResourceTransferTests
         await new FileSkinResourceTransfer(resumed, false, _ => { }).DownloadAsync(fixture.Release(), fixture.File, false, default);
         Assert.Equal(fixture.Bytes, await System.IO.File.ReadAllBytesAsync(fixture.File));
     }
+
     [Fact]
     public async Task ServerIgnoringRangeReplacesPartialInsteadOfAppending()
     {
@@ -67,6 +74,7 @@ public sealed class FileSkinResourceTransferTests
         await new FileSkinResourceTransfer(http, false, _ => { }).DownloadAsync(fixture.Release(), fixture.File, false, default);
         Assert.Equal(fixture.Bytes.Length, new FileInfo(fixture.File).Length);
     }
+
     [Fact]
     public async Task WrongRangeOrCorruptPackageCannotBeAccepted()
     {
@@ -75,6 +83,7 @@ public sealed class FileSkinResourceTransferTests
         await Assert.ThrowsAsync<IOException>(() => new FileSkinResourceTransfer(http, false, _ => { }).DownloadAsync(fixture.Release(), fixture.File, false, default));
         Assert.False(System.IO.File.Exists(fixture.File));
     }
+
     [Fact]
     public async Task StalledBodyTimesOutAndFallsBackWithRetainedRange()
     {
@@ -94,6 +103,7 @@ public sealed class FileSkinResourceTransferTests
         await new FileSkinResourceTransfer(http, false, _ => { }, TimeSpan.FromMilliseconds(100)).DownloadAsync(release, fixture.File, false, default).WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(2, stalls); Assert.Equal(fixture.Bytes, await System.IO.File.ReadAllBytesAsync(fixture.File));
     }
+
     [Fact]
     public async Task ExplicitCancelPreservesPartialForLaterResume()
     {
@@ -130,6 +140,7 @@ public sealed class FileSkinResourceTransferTests
         Assert.Contains("MB", updates.Last().Description);
         Assert.Contains("100", updates.Last().Description);
     }
+
     [Fact]
     public async Task OversizedManifestAndArchiveAreRejectedBeforeInstallation()
     {

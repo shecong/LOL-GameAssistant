@@ -1,4 +1,3 @@
-using Button = AntdUI.Button;
 using LOL_GameAssistant.Bootstrap;
 
 namespace LOL_GameAssistant.BaseViewForm;
@@ -11,6 +10,7 @@ public sealed partial class ClientToolsForm
         body.Controls.Add(Button("查看三张卡片与校正名称", (_, _) => { using var form = new AugmentReviewForm(AppCompositionRoot.AugmentScanner, AppCompositionRoot.AugmentReview); form.ShowDialog(FindForm()); }));
         return card;
     }
+
     private Control CreatePartyCard()
     {
         var card = Card("开黑大厅", 110, out FlowLayoutPanel body);

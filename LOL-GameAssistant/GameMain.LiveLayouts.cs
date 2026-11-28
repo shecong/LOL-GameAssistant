@@ -8,10 +8,14 @@ public partial class GameMain
 {
     private readonly AntdUI.Select _liveLayoutSelector = new()
     {
-        Name = "liveLayoutSelector", List = true, DropDownArrow = true,
-        AccessibleName = "对局布局", Radius = 6,
+        Name = "liveLayoutSelector",
+        List = true,
+        DropDownArrow = true,
+        AccessibleName = "对局布局",
+        Radius = 6,
         Font = new Font(UiMetrics.FontFamily, 9)
     };
+
     private bool _restoringLiveLayout;
 
     private void ConfigureLiveLayoutSelector()
@@ -24,8 +28,12 @@ public partial class GameMain
         liveGameForm.SetDisplayLayout((LiveGameLayout)_liveLayoutSelector.SelectedIndex);
         var settingsButton = new AntdUI.Button
         {
-            Name = "liveGameSettings", Text = "设置", AccessibleName = "对局设置",
-            Width = 76, Dock = DockStyle.Right, Radius = 6
+            Name = "liveGameSettings",
+            Text = "设置",
+            AccessibleName = "对局设置",
+            Width = 76,
+            Dock = DockStyle.Right,
+            Radius = 6
         };
         settingsButton.Click += (_, _) =>
         {

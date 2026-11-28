@@ -1,9 +1,9 @@
+using LOL_GameAssistant.Domain.Matches;
+using LOL_GameAssistant.Helper;
+using System.Drawing.Drawing2D;
 using Label = AntdUI.Label;
 using Panel = AntdUI.Panel;
 using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
-using System.Drawing.Drawing2D;
-using LOL_GameAssistant.Domain.Matches;
-using LOL_GameAssistant.Helper;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -28,6 +28,7 @@ internal sealed partial class LiveGameWorkspace
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
         }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             Canvas = e.Graphics;
@@ -39,7 +40,9 @@ internal sealed partial class LiveGameWorkspace
             Render();
             Canvas.Restore(state);
         }
+
         protected abstract void Render();
+
         protected void TextAt(string? text, Font font, Color color, float x, float y, float width, float height,
             bool right = false, bool center = false)
         {
@@ -48,11 +51,13 @@ internal sealed partial class LiveGameWorkspace
             using var format = new StringFormat
             {
                 Alignment = center ? StringAlignment.Center : right ? StringAlignment.Far : StringAlignment.Near,
-                LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter,
+                LineAlignment = StringAlignment.Center,
+                Trimming = StringTrimming.EllipsisCharacter,
                 FormatFlags = StringFormatFlags.NoWrap
             };
             Canvas.DrawString(text ?? "", font, brush, new RectangleF(x, y, width, height), format);
         }
+
         protected void Box(float x, float y, float width, float height, Color fill, Color? stroke = null, float radius = 6)
         {
             if (width <= 0 || height <= 0) return;
@@ -65,7 +70,9 @@ internal sealed partial class LiveGameWorkspace
             Canvas.FillPath(brush, path);
             if (stroke.HasValue) { using var pen = new Pen(stroke.Value); Canvas.DrawPath(pen, path); }
         }
+
         protected Color TeamColor(bool red) => red ? Color.FromArgb(240, 108, 133) : Color.FromArgb(55, 178, 248);
+
         protected void Portrait(LivePlayerForm player, float x, float y, float size, bool red)
         {
             using var circle = new GraphicsPath(); circle.AddEllipse(x, y, size, size);
@@ -79,6 +86,7 @@ internal sealed partial class LiveGameWorkspace
             Canvas.Restore(state);
             using var pen = new Pen(TeamColor(red), 1.5f); Canvas.DrawEllipse(pen, x, y, size, size);
         }
+
         protected void Rank(LivePlayerForm player, float x, float y, float width, bool right = false)
         {
             var emblem = player.LayoutRankEmblem;
@@ -87,6 +95,7 @@ internal sealed partial class LiveGameWorkspace
             TextAt(player.LayoutRank, Small, Palette.IsDark ? Color.FromArgb(151, 211, 249) : Palette.TextPrimary,
                 right ? x : x + size + 3, y, Math.Max(0, width - size - 3), 32, right);
         }
+
         protected void Outcomes(LivePlayerForm player, float x, float y, float available)
         {
             float step = Math.Min(26, available / 5), size = Math.Max(12, step - 4);
@@ -100,11 +109,15 @@ internal sealed partial class LiveGameWorkspace
                 TextAt(known ? won ? "胜" : "负" : "·", Small, Color.White, x + step * i, y, size, 22, center: true);
             }
         }
+
         protected void Line(float y)
         {
             using var pen = new Pen(Palette.Border); Canvas.DrawLine(pen, 12, y, W - 12, y);
         }
-        public virtual void ApplyTheme(ThemePalette palette) { BackColor = palette.Surface; ForeColor = palette.TextPrimary; Invalidate(); }
+
+        public virtual void ApplyTheme(ThemePalette palette)
+        { BackColor = palette.Surface; ForeColor = palette.TextPrimary; Invalidate(); }
+
         protected override void Dispose(bool disposing)
         {
             if (disposing) { Small.Dispose(); Body.Dispose(); Bold.Dispose(); Large.Dispose(); }
@@ -115,6 +128,7 @@ internal sealed partial class LiveGameWorkspace
     private sealed class TeamBanner(bool red) : PaintedPanel
     {
         internal LivePlayerForm[] Players = [];
+
         protected override void Render()
         {
             var accent = TeamColor(red);
@@ -168,6 +182,7 @@ internal sealed partial class LiveGameWorkspace
         private readonly bool _red, _compact, _roster, _roles;
         private readonly ToolTip _tip = new();
         private bool _hover;
+
         internal PlayerTile(LivePlayerForm player, bool red, bool compact, bool roster, bool roles)
         {
             Player = player; _red = red; _compact = compact; _roster = roster; _roles = roles;
@@ -177,6 +192,7 @@ internal sealed partial class LiveGameWorkspace
             MouseLeave += (_, _) => { _hover = false; Invalidate(); };
             RefreshData();
         }
+
         internal void RefreshData()
         {
             AccessibleName = $"{Player.LayoutName}，{Player.LayoutPosition}，{Player.LayoutRank}，胜率{Player.LayoutWinRate}，KDA {Player.LayoutKda}";
@@ -184,11 +200,13 @@ internal sealed partial class LiveGameWorkspace
             _tip.SetToolTip(this, $"{AccessibleName}\n{Player.LayoutAssessment} · {Player.LayoutNote}\n点击查看最近十场完整战绩；对位视图中右键可指定位置");
             Invalidate();
         }
+
         protected override void OnKeyDown(KeyEventArgs e)
         {
             base.OnKeyDown(e);
             if (e.KeyCode is Keys.Enter or Keys.Space) { OnClick(EventArgs.Empty); e.Handled = true; }
         }
+
         protected override void Render()
         {
             if (Player.IsDisposed) return;
@@ -236,6 +254,7 @@ internal sealed partial class LiveGameWorkspace
             }
             if (Focused) Box(4, 4, W - 8, H - 8, Color.Transparent, accent, 4);
         }
+
         private void RenderRole()
         {
             var p = Palette; float y = Math.Max(4, (H - 70) / 2);
@@ -251,12 +270,15 @@ internal sealed partial class LiveGameWorkspace
             TextAt(Player.LayoutAssessment, Small, p.TextSecondary, 12, y + 56, W - 24, 18, _red);
             Line(H - 1);
         }
-        protected override void Dispose(bool disposing) { if (disposing) _tip.Dispose(); base.Dispose(disposing); }
+
+        protected override void Dispose(bool disposing)
+        { if (disposing) _tip.Dispose(); base.Dispose(disposing); }
     }
 
     private sealed class PlayerProfile : PaintedPanel
     {
         internal LivePlayerForm? Player;
+
         protected override void Render()
         {
             Box(.5f, .5f, W - 1, H - 1, Palette.SurfaceRaised, Palette.Border);
@@ -289,6 +311,7 @@ internal sealed partial class LiveGameWorkspace
         private LivePlayerForm? _player;
         private string? _historyKey;
         private bool _arrangingRows;
+
         internal PlayerDetailPane()
         {
             Controls.Add(_matches); Controls.Add(_columns); Controls.Add(_heading); Controls.Add(_profile);
@@ -296,6 +319,7 @@ internal sealed partial class LiveGameWorkspace
             _matches.Layout += (_, _) => ArrangeRows();
             _matches.VisibleChanged += (_, _) => ArrangeRows();
         }
+
         private void ArrangeRows()
         {
             if (_arrangingRows) return;
@@ -307,7 +331,9 @@ internal sealed partial class LiveGameWorkspace
             }
             finally { _arrangingRows = false; }
         }
+
         internal void ScrollToTop() => _matches.AutoScrollPosition = Point.Empty;
+
         internal void SetPlayer(LivePlayerForm player)
         {
             _profile.Player = player; _profile.Invalidate();
@@ -322,6 +348,7 @@ internal sealed partial class LiveGameWorkspace
             if (games.Count == 0) _matches.Controls.Add(new Label { Text = player.LayoutHistoryStatus, Height = 64, Padding = new Padding(8), ForeColor = UiTheme.Palette.TextSecondary });
             ArrangeRows();
         }
+
         public void ApplyTheme(ThemePalette palette)
         {
             BackColor = _heading.BackColor = palette.SurfaceRaised;
@@ -348,7 +375,10 @@ internal sealed partial class LiveGameWorkspace
     private sealed class TeamSummary : PaintedPanel
     {
         private LivePlayerForm[] _blue = [], _red = [];
-        internal void SetTeams(LivePlayerForm[] blue, LivePlayerForm[] red) { _blue = blue; _red = red; Invalidate(); }
+
+        internal void SetTeams(LivePlayerForm[] blue, LivePlayerForm[] red)
+        { _blue = blue; _red = red; Invalidate(); }
+
         protected override void Render()
         {
             Box(.5f, .5f, W - 1, H - 1, Palette.SurfaceRaised, Palette.Border);
@@ -367,6 +397,7 @@ internal sealed partial class LiveGameWorkspace
             TextAt("基于已获取的有效战绩统计", Small, Palette.TextSecondary, 24, foot + 9, W - 48, 24);
             TextAt("缺少数据时显示 —，仅供参考", Small, Palette.TextSecondary, 24, foot + 34, W - 48, 24);
         }
+
         private void Comparison(string label, double? blue, double? red, string suffix, float y, bool compact = false)
         {
             TextAt(label, Small, Palette.TextSecondary, 16, y, W - 32, 22, center: true);
@@ -382,9 +413,12 @@ internal sealed partial class LiveGameWorkspace
                 Box(16 + width * split, barY, width * (1 - split), 7, TeamColor(true), radius: 2);
             }
         }
+
         private static double? Rate(LivePlayerForm[] players) => players.Sum(p => p.RecentSampleSize) is > 0 and var size
             ? 100d * players.Sum(p => p.RecentWins) / size : null;
+
         private static double? Level(LivePlayerForm[] players) => players.Where(p => p.PlayerLevel.HasValue).Select(p => (double?)p.PlayerLevel).Average();
+
         private static double? Kda(LivePlayerForm[] players) => players.Where(p => p.LayoutKdaValue.HasValue).Select(p => p.LayoutKdaValue).Average();
     }
 }

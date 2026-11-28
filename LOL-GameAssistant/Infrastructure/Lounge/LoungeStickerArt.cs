@@ -1,12 +1,11 @@
-using System.Drawing.Drawing2D;
 using LOL.Lounge;
+using System.Drawing.Drawing2D;
 
 namespace LOL_GameAssistant.Infrastructure.Lounge;
 
 // Built-in vector faces. No URLs, uploaded bytes or clipboard images are accepted.
 internal static class LoungeStickerArt
 {
-
     public static Bitmap Create(LoungeSticker sticker)
     {
         var bitmap = new Bitmap(156, 132);
@@ -38,5 +37,4 @@ internal static class LoungeStickerArt
         g.DrawString(sticker.Caption, caption, Brushes.White, new RectangleF(0, 88, 156, 38), align);
         return bitmap;
     }
-
 }

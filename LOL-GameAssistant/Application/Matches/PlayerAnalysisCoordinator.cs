@@ -19,6 +19,7 @@ public sealed class PlayerAnalysisCoordinator(IMatchHistoryService matches)
         if (!snapshot.Available) throw new IOException(snapshot.Error ?? "战绩摘要暂不可用");
         return (snapshot, Analyze(snapshot.Data!, puuid, queueId, mode, modeText, championId));
     }
+
     public static PlayerMatchStatistics Analyze(MatchHistoryResponse history, string puuid,
         int queueId, string? mode, string modeText, int championId = 0, MatchAnalysisPolicy? policy = null) =>
         MatchStatisticsCalculator.Calculate(history.Games?.Games ?? [], puuid, queueId, mode, modeText,

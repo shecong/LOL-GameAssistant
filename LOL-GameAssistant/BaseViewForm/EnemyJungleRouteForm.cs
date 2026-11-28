@@ -1,8 +1,8 @@
-using Label = AntdUI.Label;
-using Panel = AntdUI.Panel;
-using ComboBox = AntdUI.Select;
 using LOL_GameAssistant.Domain.Coaching;
 using LOL_GameAssistant.Helper;
+using ComboBox = AntdUI.Select;
+using Label = AntdUI.Label;
+using Panel = AntdUI.Panel;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -102,15 +102,15 @@ internal sealed class EnemyJungleRouteForm : BorderlessAntdWindow, IThemeAware
         _explanation.Text = sample != null ? $"历史对局 {sample.GameId}\n已映射到本局敌方阵营。下表为历史采样及事件依据。\n连线仅连接离散位置，不是精确行走轨迹。"
             : prediction == null ? "暂无可靠路线。可确认敌方打野后重试。\n仅使用已结束对局的时间线，不展示本局隐藏位置。"
             : $"常见起始采样区：{prediction.OpeningRegion}\n开局区域一致 {prediction.SupportingGames}/{prediction.TotalGames} 场；后续走向相近 {prediction.RouteAgreementGames}/{prediction.TotalGames} 场 · {(prediction.SameChampion ? "同英雄样本" : "跨英雄参考")}\n{prediction.ActivityHint}\n代表路线：对局 {prediction.RepresentativeGameId}；另 {analysis.UnavailableGames} 场数据不足。\n数字对应下表节点，连线不是精确清野顺序。";
-            var entries = points.Select((point, index) => (point.Seconds, Node: (index + 1).ToString(), Region: JungleRoutePredictor.Region(point.Position), Evidence: point.Evidence)).ToList();
-            // 事件地点与角色站位分开列出，远程击杀/助攻不能用于绘制精确路线。
-            foreach (var ev in sample?.Events ?? [])
-            {
-                var position = ev.Position == null || sample!.TeamId == analysis.TeamId ? ev.Position : ev.Position.Mirror();
-                entries.Add((ev.Seconds, "—", position == null ? "位置未知" : JungleRoutePredictor.Region(position), ev.Description));
-            }
-            _events.DataSource = entries.OrderBy(e => e.Seconds)
-                .Select(entry => new EvidenceRow(entry.Node, $"{entry.Seconds / 60}:{entry.Seconds % 60:D2}", entry.Region, entry.Evidence)).ToArray();
+        var entries = points.Select((point, index) => (point.Seconds, Node: (index + 1).ToString(), Region: JungleRoutePredictor.Region(point.Position), Evidence: point.Evidence)).ToList();
+        // 事件地点与角色站位分开列出，远程击杀/助攻不能用于绘制精确路线。
+        foreach (var ev in sample?.Events ?? [])
+        {
+            var position = ev.Position == null || sample!.TeamId == analysis.TeamId ? ev.Position : ev.Position.Mirror();
+            entries.Add((ev.Seconds, "—", position == null ? "位置未知" : JungleRoutePredictor.Region(position), ev.Description));
+        }
+        _events.DataSource = entries.OrderBy(e => e.Seconds)
+            .Select(entry => new EvidenceRow(entry.Node, $"{entry.Seconds / 60}:{entry.Seconds % 60:D2}", entry.Region, entry.Evidence)).ToArray();
     }
 
     public void ApplyTheme(ThemePalette palette)

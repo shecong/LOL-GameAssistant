@@ -6,8 +6,10 @@ namespace LOL_GameAssistant.Application.Builds;
 public interface IOpggBuildApplyService
 {
     void ResetClientContext() { }
+
     Task<OpggBuildApplyResult> RestoreLastConfigurationAsync(CancellationToken token = default) =>
         Task.FromResult(OpggBuildApplyResult.Failure("没有可恢复的配置快照"));
+
     /// <summary>读取本机客户端现有符文页，供符文库浏览。</summary>
     Task<IReadOnlyList<PersonalRunePreset>> GetLocalRunePagesAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<PersonalRunePreset>>(Array.Empty<PersonalRunePreset>());
@@ -20,6 +22,7 @@ public interface IOpggBuildApplyService
     Task<OpggBuildApplyResult> ApplyPersonalRunePresetAsync(
         PersonalRunePreset preset, CancellationToken cancellationToken = default,
         bool allowReplaceCurrentRunePage = false);
+
     /// <summary>读取当前英雄、分路下可供用户选择的 OP.GG 出装路线，不会写入客户端。</summary>
     Task<OpggBuildChoices> GetBuildChoicesAsync(
         int championId,

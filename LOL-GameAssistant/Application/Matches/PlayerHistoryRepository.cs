@@ -1,6 +1,6 @@
+using LOL_GameAssistant.Domain.Matches;
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
-using LOL_GameAssistant.Domain.Matches;
 
 namespace LOL_GameAssistant.Application.Matches;
 
@@ -8,13 +8,18 @@ namespace LOL_GameAssistant.Application.Matches;
 public sealed class PlayerHistoryRepository
 {
     private static readonly ConditionalWeakTable<IMatchHistoryService, PlayerHistoryRepository> Instances = new();
+
     public static PlayerHistoryRepository For(IMatchHistoryService source) => Instances.GetValue(source, value => new(value));
-    public static void ClearAll() { foreach (var instance in Instances) instance.Value.Clear(); }
+
+    public static void ClearAll()
+    { foreach (var instance in Instances) instance.Value.Clear(); }
+
     public static (int Entries, long Bytes) MeasureAll()
     {
         var sizes = Instances.Select(instance => instance.Value.Measure()).ToArray();
         return (sizes.Sum(size => size.Entries), sizes.Sum(size => size.Bytes));
     }
+
     private readonly IMatchHistoryService _source;
     private readonly TimeProvider _clock;
     private readonly Func<string> _context;
@@ -25,12 +30,16 @@ public sealed class PlayerHistoryRepository
     private long _generation;
     private readonly object _cacheGate = new();
     private readonly Dictionary<(string Context, long Id), MatchDetail> _completedSelections = new();
+
     public PlayerHistoryRepository(IMatchHistoryService source, TimeProvider? clock = null, Func<string>? context = null)
     { _source = source; _clock = clock ?? TimeProvider.System; _context = context ?? (() => PlayerHistorySession.Key); }
+
     public event Action<string>? Diagnostic;
+
     public int AvailableDetailSlots => _detailGate.CurrentCount;
 
     public PlayerHistorySnapshot? Peek(string puuid) => _snapshots.GetValueOrDefault((_context(), puuid));
+
     public async Task<PlayerHistorySnapshot> GetBatchAsync(string puuid, CancellationToken token = default, bool refresh = false)
     {
         token.ThrowIfCancellationRequested();
@@ -142,6 +151,7 @@ public sealed class PlayerHistoryRepository
         candidate = new(() => ReadDetailAsync(key, candidate!, requestTimeout ?? MatchDataPolicy.DetailTimeout));
         return await _details.GetOrAdd(key, candidate).Value.WaitAsync(token).ConfigureAwait(false);
     }
+
     private async Task<MatchDetail?> ReadDetailAsync((string Context, long Id) key, Lazy<Task<MatchDetail?>> request, TimeSpan timeout)
     {
         var elapsed = System.Diagnostics.Stopwatch.StartNew();
@@ -164,6 +174,7 @@ public sealed class PlayerHistoryRepository
             _details.TryRemove(new KeyValuePair<(string, long), Lazy<Task<MatchDetail?>>>(key, request));
         }
     }
+
     public (int Entries, long Bytes) Measure()
     {
         object[] entries;

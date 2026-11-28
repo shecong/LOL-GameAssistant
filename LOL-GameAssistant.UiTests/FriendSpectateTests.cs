@@ -82,7 +82,9 @@ public sealed class FriendSpectateTests
 
     private static string FriendJson(string availability, string? gameStatus, string? gameId) => new JArray(new JObject
     {
-        ["puuid"] = "friend-puuid", ["gameName"] = "好友", ["availability"] = availability,
+        ["puuid"] = "friend-puuid",
+        ["gameName"] = "好友",
+        ["availability"] = availability,
         ["lol"] = new JObject { ["gameStatus"] = gameStatus, ["gameId"] = gameId }
     }).ToString();
 }

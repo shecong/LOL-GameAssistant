@@ -1,6 +1,5 @@
 ﻿using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
-using System.Text;
 
 namespace LOL_GameAssistant.Entity
 {
@@ -489,6 +488,6 @@ namespace LOL_GameAssistant.Entity
             return null;
         }
 
-        #endregion 辅助类
+        #endregion 核心分析方法
     }
 }

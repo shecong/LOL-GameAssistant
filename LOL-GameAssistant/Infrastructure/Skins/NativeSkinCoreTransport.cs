@@ -1,10 +1,10 @@
-using System.Diagnostics;
-using System.Text;
-using System.Text.Json;
-using System.Runtime.InteropServices;
-using System.IO.MemoryMappedFiles;
 using LOL_GameAssistant.Application.Skins;
 using LOL_GameAssistant.Domain.Skins;
+using System.Diagnostics;
+using System.IO.MemoryMappedFiles;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
 
 namespace LOL_GameAssistant.Infrastructure.Skins;
 
@@ -12,6 +12,7 @@ public sealed class NativeSkinCoreTransport(string directory, bool kernelRelay =
     Action<SkinCoreException>? diagnostic = null, Func<bool>? diagnosticsEnabled = null) : ISkinCoreTransport
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
+
     // Keep validated locator RVAs alive while host processes come and go.
     // Failure to create the optional cache never prevents a normal scan.
     private static readonly Lazy<MemoryMappedFile?> ProfileCache = new(() =>
@@ -21,19 +22,35 @@ public sealed class NativeSkinCoreTransport(string directory, bool kernelRelay =
         catch (IOException) { return null; }
         catch (UnauthorizedAccessException) { return null; }
     });
+
     internal static SkinCoreReply ParseReply(string json, bool outcomeUnknown = false) => JsonSerializer.Deserialize<SkinCoreReply>(json, JsonOptions)
         ?? throw new SkinCoreException("invalid_bridge_reply", outcomeUnknown,
             new SkinCoreFailureDetails { Stage = "reply_parse" });
+
     internal static SkinCoreException ReplyFailure(SkinCoreReply reply, int exitCode) => new(
         string.IsNullOrEmpty(reply.Error) ? "core_failed" : reply.Error,
         reply.Error == "request_outcome_unknown" || reply.Invoked,
-        new SkinCoreFailureDetails { Stage = reply.Stage, ProfileResolution = reply.ProfileResolution, Win32 = reply.Win32, RequestId = reply.RequestId,
-            Phase = reply.Phase, Pid = reply.Pid, ThreadId = reply.ThreadId, HostArchitecture = reply.HostArchitecture,
-            HookTraceAvailable = reply.HookTraceAvailable, HookCallbacks = reply.HookCallbacks,
-            HookMessages = reply.HookMessages, HookStage = reply.HookStage, HookWin32 = reply.HookWin32,
+        new SkinCoreFailureDetails
+        {
+            Stage = reply.Stage,
+            ProfileResolution = reply.ProfileResolution,
+            Win32 = reply.Win32,
+            RequestId = reply.RequestId,
+            Phase = reply.Phase,
+            Pid = reply.Pid,
+            ThreadId = reply.ThreadId,
+            HostArchitecture = reply.HostArchitecture,
+            HookTraceAvailable = reply.HookTraceAvailable,
+            HookCallbacks = reply.HookCallbacks,
+            HookMessages = reply.HookMessages,
+            HookStage = reply.HookStage,
+            HookWin32 = reply.HookWin32,
             WindowDiscovery = reply.WindowDiscovery,
             MessageRoute = reply.MessageRoute,
-            NativeElapsedMs = reply.ElapsedMs, ExitCode = exitCode });
+            NativeElapsedMs = reply.ElapsedMs,
+            ExitCode = exitCode
+        });
+
     public async Task<SkinCoreReply> InvokeAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken)
     {
         var clock = Stopwatch.StartNew();
@@ -43,7 +60,7 @@ public sealed class NativeSkinCoreTransport(string directory, bool kernelRelay =
         catch (System.ComponentModel.Win32Exception error)
         {
             var failure = new SkinCoreException("host_start_failed", details: new SkinCoreFailureDetails
-                { Stage = "host_start", Win32 = error.NativeErrorCode });
+            { Stage = "host_start", Win32 = error.NativeErrorCode });
             RecordFailure(failure, arguments, clock.ElapsedMilliseconds);
             throw failure;
         }
@@ -56,11 +73,16 @@ public sealed class NativeSkinCoreTransport(string directory, bool kernelRelay =
 
     private void RecordFailure(SkinCoreException error, IReadOnlyList<string> arguments, long elapsedMs)
     {
-        error.Details = (error.Details ?? new SkinCoreFailureDetails()) with {
-            Command = arguments.Count > 0 ? arguments[0] : "", Backend = kernelRelay ? "kernel_relay" : "classic",
+        error.Details = (error.Details ?? new SkinCoreFailureDetails()) with
+        {
+            Command = arguments.Count > 0 ? arguments[0] : "",
+            Backend = kernelRelay ? "kernel_relay" : "classic",
             HostPath = Path.Combine(directory, kernelRelay ? "league-skin-hybrid-host.exe" : "league-skin-core-host.exe"),
-            ElapsedMs = elapsedMs, ProcessArchitecture = RuntimeInformation.ProcessArchitecture.ToString(),
-            OsArchitecture = RuntimeInformation.OSArchitecture.ToString(), OsDescription = RuntimeInformation.OSDescription };
+            ElapsedMs = elapsedMs,
+            ProcessArchitecture = RuntimeInformation.ProcessArchitecture.ToString(),
+            OsArchitecture = RuntimeInformation.OSArchitecture.ToString(),
+            OsDescription = RuntimeInformation.OSDescription
+        };
         if (diagnosticsEnabled?.Invoke() == false) return;
         if (error.Code is "core_response_timeout" or "request_expired" or "request_outcome_unknown")
         {
@@ -83,9 +105,16 @@ public sealed class NativeSkinCoreTransport(string directory, bool kernelRelay =
             (arguments[0] == "driver-status" && !kernelRelay))
             throw new SkinCoreException("invalid_request");
         bool write = arguments[0] is "entry" or "restore" or "objects" or "objects-restore" or "camera" or "camera-view" or "rank-border" or "rank-border-auto";
-        var info = new ProcessStartInfo(host) { UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = true, RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8, WorkingDirectory = directory };
+        var info = new ProcessStartInfo(host)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
+            WorkingDirectory = directory
+        };
         foreach (string argument in arguments) info.ArgumentList.Add(argument);
         cancellationToken.ThrowIfCancellationRequested();
         _ = ProfileCache.Value;
@@ -115,8 +144,11 @@ public sealed class NativeSkinCoreTransport(string directory, bool kernelRelay =
             if (cancellationToken.IsCancellationRequested) throw;
             throw new SkinCoreException("host_response_timeout", details: new SkinCoreFailureDetails { Stage = "host_wait" });
         }
-        catch (JsonException) { throw new SkinCoreException("invalid_bridge_reply", write,
-            new SkinCoreFailureDetails { Stage = "reply_parse", ExitCode = process.HasExited ? process.ExitCode : null }); }
+        catch (JsonException)
+        {
+            throw new SkinCoreException("invalid_bridge_reply", write,
+            new SkinCoreFailureDetails { Stage = "reply_parse", ExitCode = process.HasExited ? process.ExitCode : null });
+        }
         finally { TryKill(process); }
     }
 
@@ -130,6 +162,7 @@ public sealed class NativeSkinCoreTransport(string directory, bool kernelRelay =
         }
         return result.ToString();
     }
+
     private static void TryKill(Process process)
     {
         try { if (!process.HasExited) process.Kill(); } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { }

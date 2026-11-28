@@ -6,6 +6,7 @@ namespace LOL_GameAssistant.Application.Matches;
 public interface ICompletePlayerHistoryStore
 {
     Task<CompletePlayerHistorySnapshot?> ReadCompleteHistoryAsync(string puuid, CancellationToken token);
+
     Task SaveCompleteHistoryAsync(string puuid, CompletePlayerHistorySnapshot snapshot, CancellationToken token);
 }
 

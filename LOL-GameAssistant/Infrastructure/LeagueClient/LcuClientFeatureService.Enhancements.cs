@@ -9,12 +9,14 @@ public sealed partial class LcuClientFeatureService
 {
     private readonly SemaphoreSlim _settingsGate = new(1, 1);
     private readonly SemaphoreSlim _rewardGate = new(1, 1);
+
     public async Task<ClientReplayState> GetReplayStateAsync(long gameId, CancellationToken cancellationToken = default)
     {
         if (gameId <= 0) return new(gameId, ReplayAvailability.Unavailable, null, "无效对局 ID");
         string? json = await _lcu.GetStringAsync($"/lol-replays/v1/metadata/{gameId}", cancellationToken).ConfigureAwait(false);
         return ParseReplay(gameId, json);
     }
+
     internal static ClientReplayState ParseReplay(long gameId, string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return new(gameId, ReplayAvailability.Unknown, null, "未取得回放元数据，无法确认下载状态");
@@ -39,6 +41,7 @@ public sealed partial class LcuClientFeatureService
         }
         catch (JsonException) { return new(gameId, ReplayAvailability.Unknown, null, "回放元数据格式变化，未假定完成"); }
     }
+
     public async Task<ClientFeatureResult> ClaimRewardAsync(string grantId, IReadOnlyList<string> selections, CancellationToken cancellationToken = default)
     {
         await _rewardGate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -68,12 +71,14 @@ public sealed partial class LcuClientFeatureService
         }
         finally { _rewardGate.Release(); }
     }
+
     private async Task<JObject?> ReadSettings(string category, CancellationToken token)
     {
         string? json = await _lcu.GetStringAsync($"/lol-game-settings/v1/{category}", token).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(json)) return null;
         try { return JObject.Parse(json); } catch (JsonException) { return null; }
     }
+
     private async Task<JObject?> ReadBackup(string name, CancellationToken token)
     {
         string file = Path.Combine(await GetAccountBackupDirectoryAsync(token).ConfigureAwait(false), NormalizeBackupName(name) + ".json");
@@ -82,12 +87,14 @@ public sealed partial class LcuClientFeatureService
         if (data.Value<int?>("formatVersion") is { } version && version != 2) throw new InvalidOperationException("该备份结构版本不受支持");
         return data["formatVersion"] == null ? new JObject { ["formatVersion"] = 1, ["gameSettings"] = data } : data;
     }
+
     private static IEnumerable<ClientBackupDifference> Differences(string category, JObject? current, JObject? saved)
     {
         if (saved == null) yield break;
         foreach (var property in saved.Properties()) if (!JToken.DeepEquals(current?[property.Name], property.Value))
             yield return new(category, property.Name, current?[property.Name]?.ToString(Formatting.None) ?? "—", property.Value.ToString(Formatting.None));
     }
+
     public async Task<ClientBackupPreview> PreviewBackupAsync(string name, CancellationToken cancellationToken = default)
     {
         var saved = await ReadBackup(name, cancellationToken).ConfigureAwait(false);
@@ -98,11 +105,13 @@ public sealed partial class LcuClientFeatureService
         return new(name, saved["gameSettings"] is JObject, saved["inputSettings"] is JObject, changes,
             $"备份版本 {saved["formatVersion"]} · 客户端 {saved["clientVersion"] ?? "未记录"} · {changes.Length} 个顶层设置组有差异；仅展示并恢复当前账号目录中的备份");
     }
+
     private static bool ContainsSettings(JToken? actual, JToken expected)
     {
         if (expected is JObject obj) return actual is JObject target && obj.Properties().All(p => target[p.Name] is { } value && ContainsSettings(value, p.Value));
         return JToken.DeepEquals(actual, expected);
     }
+
     private async Task<bool> WriteAndVerify(string category, JObject data, CancellationToken token)
     {
         string endpoint = $"/lol-game-settings/v1/{category}";
@@ -113,6 +122,7 @@ public sealed partial class LcuClientFeatureService
         if (!ok) return false;
         var current = await ReadSettings(category, token).ConfigureAwait(false); return current != null && ContainsSettings(current, data);
     }
+
     public async Task<ClientFeatureResult> RestoreBackupSelectionAsync(string name, bool gameSettings, bool inputSettings, CancellationToken cancellationToken = default)
     {
         if (!gameSettings && !inputSettings) return ClientFeatureResult.Failure("请至少选择一类设置");

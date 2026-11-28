@@ -18,6 +18,7 @@ public sealed class LcuCurrentRegionService(ILcuRequestSender lcu) : ICurrentReg
         var me = await ReadObject("/lol-chat/v1/me", token).ConfigureAwait(false);
         return LoungeLcuReader.RegionName(me?.Value<string>("platformId") ?? platform);
     }
+
     private async Task<JObject?> ReadObject(string route, CancellationToken token)
     {
         string? json = await lcu.GetStringAsync(route, token).ConfigureAwait(false);

@@ -1,6 +1,6 @@
+using LOL_GameAssistant.Helper;
 using System.Security.Cryptography;
 using System.Text.Json;
-using LOL_GameAssistant.Helper;
 
 namespace LOL_GameAssistant.Infrastructure.Lounge;
 
@@ -22,8 +22,11 @@ public sealed record LoungeSettings(string ServerUrl = "", bool ShareActivity = 
             if (string.IsNullOrWhiteSpace(settings.ServerUrl))
             {
                 string deployment = Path.Combine(AppContext.BaseDirectory, "lounge-server.txt");
-                settings = settings with { ServerUrl = Environment.GetEnvironmentVariable("LOL_LOUNGE_SERVER") ??
-                    (File.Exists(deployment) ? File.ReadAllText(deployment).Trim() : "") };
+                settings = settings with
+                {
+                    ServerUrl = Environment.GetEnvironmentVariable("LOL_LOUNGE_SERVER") ??
+                    (File.Exists(deployment) ? File.ReadAllText(deployment).Trim() : "")
+                };
             }
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)

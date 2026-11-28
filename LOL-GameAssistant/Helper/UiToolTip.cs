@@ -14,6 +14,7 @@ internal sealed class UiToolTip : IDisposable
     public int AutoPopDelay { get; set; } = 10000;
     public bool ShowAlways { get; set; }
     public int CustomWidth { get; set; } = 380;
+
     public event PopupEventHandler? Popup;
 
     public UiToolTip()
@@ -21,7 +22,9 @@ internal sealed class UiToolTip : IDisposable
         _delay.Tick += (_, _) => ShowPending();
         _dismiss.Tick += (_, _) => ClosePopup();
     }
+
     public string GetToolTip(Control control) => _texts.GetValueOrDefault(control, "");
+
     public void SetToolTip(Control control, string? text)
     {
         if (_disposed || control.IsDisposed) return;
@@ -36,20 +39,29 @@ internal sealed class UiToolTip : IDisposable
         else if (control.IsHandleCreated && control.Visible && control.ClientRectangle.Contains(control.PointToClient(Control.MousePosition)))
             Schedule(control, InitialDelay);
     }
-    private void Enter(object? sender, EventArgs e) { if (sender is Control c) Schedule(c, InitialDelay); }
-    private void Leave(object? sender, EventArgs e) { if (sender == _active) Hide(_active!); }
-    private void MouseDown(object? sender, MouseEventArgs e) { if (sender is Control c) Hide(c); }
+
+    private void Enter(object? sender, EventArgs e)
+    { if (sender is Control c) Schedule(c, InitialDelay); }
+
+    private void Leave(object? sender, EventArgs e)
+    { if (sender == _active) Hide(_active!); }
+
+    private void MouseDown(object? sender, MouseEventArgs e)
+    { if (sender is Control c) Hide(c); }
+
     private void Removed(object? sender, EventArgs e)
     {
         if (sender is not Control c) return;
         Hide(c); Unhook(c); _texts.Remove(c);
     }
+
     private void Schedule(Control control, int delay)
     {
         _delay.Stop(); _active = control;
         if (string.IsNullOrEmpty(GetToolTip(control))) return;
         _delay.Interval = Math.Max(1, delay); _delay.Start();
     }
+
     private void ShowPending()
     {
         _delay.Stop();
@@ -65,14 +77,19 @@ internal sealed class UiToolTip : IDisposable
         { CustomWidth = CustomWidth, Back = palette.SurfaceRaised, Fore = palette.TextPrimary });
         _dismiss.Interval = Math.Max(1, AutoPopDelay); _dismiss.Start();
     }
+
     public void Hide(Control control)
     {
         if (_active != control) return;
         _delay.Stop(); ClosePopup(); _active = null;
     }
-    private void ClosePopup() { _dismiss.Stop(); _popup?.Close(); _popup?.Dispose(); _popup = null; }
+
+    private void ClosePopup()
+    { _dismiss.Stop(); _popup?.Close(); _popup?.Dispose(); _popup = null; }
+
     private void Unhook(Control c)
     { c.MouseEnter -= Enter; c.MouseLeave -= Leave; c.MouseDown -= MouseDown; c.Disposed -= Removed; }
+
     public void Dispose()
     {
         if (_disposed) return;

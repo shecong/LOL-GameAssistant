@@ -1,6 +1,6 @@
 using LOL.Lounge;
-using LOL_GameAssistant.Domain.LeagueClient;
 using LOL_GameAssistant.Application.LeagueClient;
+using LOL_GameAssistant.Domain.LeagueClient;
 using Newtonsoft.Json.Linq;
 
 namespace LOL_GameAssistant.Infrastructure.Lounge;
@@ -65,8 +65,11 @@ public sealed class LoungeLcuReader(ILcuRequestSender lcu,
             else
             {
                 var overview = await rankedService.GetAsync(puuid, true, token);
-                ranked = overview == null || overview.IsCached ? null : new JObject { ["queueMap"] = new JObject(overview.Queues.Select(pair =>
-                    new JProperty(pair.Key, new JObject { ["tier"] = pair.Value.Tier, ["division"] = pair.Value.Division, ["leaguePoints"] = pair.Value.LeaguePoints }))) };
+                ranked = overview == null || overview.IsCached ? null : new JObject
+                {
+                    ["queueMap"] = new JObject(overview.Queues.Select(pair =>
+                    new JProperty(pair.Key, new JObject { ["tier"] = pair.Value.Tier, ["division"] = pair.Value.Division, ["leaguePoints"] = pair.Value.LeaguePoints })))
+                };
             }
             _rank = ReadRank(ranked);
             _rankScores = ReadRankScores(ranked);
@@ -128,9 +131,19 @@ public sealed class LoungeLcuReader(ILcuRequestSender lcu,
 
     public static string ReadRank(JObject? data)
     {
-        var labels = new Dictionary<string, string> { ["IRON"] = "黑铁", ["BRONZE"] = "青铜", ["SILVER"] = "白银",
-            ["GOLD"] = "黄金", ["PLATINUM"] = "铂金", ["EMERALD"] = "翡翠", ["DIAMOND"] = "钻石",
-            ["MASTER"] = "大师", ["GRANDMASTER"] = "宗师", ["CHALLENGER"] = "王者" };
+        var labels = new Dictionary<string, string>
+        {
+            ["IRON"] = "黑铁",
+            ["BRONZE"] = "青铜",
+            ["SILVER"] = "白银",
+            ["GOLD"] = "黄金",
+            ["PLATINUM"] = "铂金",
+            ["EMERALD"] = "翡翠",
+            ["DIAMOND"] = "钻石",
+            ["MASTER"] = "大师",
+            ["GRANDMASTER"] = "宗师",
+            ["CHALLENGER"] = "王者"
+        };
         var result = new List<string>();
         foreach (var (queue, name) in new[] { ("RANKED_SOLO_5x5", "单双排"), ("RANKED_FLEX_SR", "灵活") })
         {
@@ -168,9 +181,17 @@ public sealed class LoungeLcuReader(ILcuRequestSender lcu,
         if (detail == null) return null;
         var json = JObject.FromObject(detail);
         json["gameId"] = detail.GameId;
-        json["participantIdentities"] = new JArray(detail.participantIdentities.Select(p => new JObject { ["participantId"] = p.participantId,
-            ["player"] = p.player == null ? null : new JObject { ["puuid"] = p.player.Puuid, ["gameName"] = p.player.GameName,
-                ["summonerName"] = p.player.SummonerName, ["tagLine"] = p.player.TagLine } }));
+        json["participantIdentities"] = new JArray(detail.participantIdentities.Select(p => new JObject
+        {
+            ["participantId"] = p.participantId,
+            ["player"] = p.player == null ? null : new JObject
+            {
+                ["puuid"] = p.player.Puuid,
+                ["gameName"] = p.player.GameName,
+                ["summonerName"] = p.player.SummonerName,
+                ["tagLine"] = p.player.TagLine
+            }
+        }));
         foreach (var participant in (JArray)json["participants"]!)
             if (participant["stats"] is JObject stats) stats["win"] = stats["Win"]?.DeepClone();
         return json;
@@ -210,10 +231,14 @@ public sealed class LoungeLcuReader(ILcuRequestSender lcu,
         if (availability == "dnd") return "忙碌";
         return phase switch
         {
-            "Matchmaking" => "匹配中", "ReadyCheck" => "确认对局", "ChampSelect" => "选人中",
+            "Matchmaking" => "匹配中",
+            "ReadyCheck" => "确认对局",
+            "ChampSelect" => "选人中",
             "InProgress" or "GameStart" or "Reconnect" => "游戏中",
             "WaitingForStats" or "PreEndOfGame" or "EndOfGame" => "结算中",
-            "Lobby" => "大厅中", "None" => "在线", _ => "状态未知"
+            "Lobby" => "大厅中",
+            "None" => "在线",
+            _ => "状态未知"
         };
     }
 

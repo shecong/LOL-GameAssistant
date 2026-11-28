@@ -8,11 +8,17 @@ internal sealed record PoroShopExchangeStatus(string AccountKey, bool IsRunning,
 internal sealed class PoroShopExchangeCoordinator(IClientFeatureService features)
 {
     private static readonly ConditionalWeakTable<IClientFeatureService, PoroShopExchangeCoordinator> Instances = new();
+
     internal static PoroShopExchangeCoordinator For(IClientFeatureService features) => Instances.GetValue(features, service => new(service));
+
     private readonly object _gate = new();
     private PoroShopExchangeStatus? _current;
-    internal PoroShopExchangeStatus? Current { get { lock (_gate) return _current; } }
+
+    internal PoroShopExchangeStatus? Current
+    { get { lock (_gate) return _current; } }
+
     internal event Action<PoroShopExchangeStatus>? Changed;
+
     internal Task Completion { get; private set; } = Task.CompletedTask;
 
     internal bool TryStart(PoroShopSnapshot preview, IReadOnlyList<PoroShopSelection> selections)

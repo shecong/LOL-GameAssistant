@@ -1,8 +1,8 @@
+using LOL_GameAssistant.Application.Skins;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text.Json;
-using LOL_GameAssistant.Application.Skins;
 
 namespace LOL_GameAssistant.Infrastructure.Skins;
 
@@ -23,6 +23,7 @@ internal sealed class FileSkinResourceTransfer(HttpClient http, bool allowHttp, 
 
     internal static bool ValidUri(Uri uri, bool allowHttp) => uri.IsAbsoluteUri && string.IsNullOrEmpty(uri.UserInfo)
         && string.IsNullOrEmpty(uri.Fragment) && (uri.Scheme == "https" || allowHttp && uri.Scheme == "http");
+
     internal static FileSkinResourceRelease Validate(FileSkinResourceRelease release, bool allowHttp)
     {
         if (release is null || string.IsNullOrWhiteSpace(release.Version) || release.Version.Length > 64 || release.Version != "legacy" && !Version.TryParse(release.Version, out _) || release.GamePatch is null || release.GamePatch.Length > 32
@@ -32,6 +33,7 @@ internal sealed class FileSkinResourceTransfer(HttpClient http, bool allowHttp, 
             throw new InvalidDataException("换肤资源版本清单无效。");
         return release;
     }
+
     private async Task<HttpResponseMessage> SendAsync(Uri uri, long offset, CancellationToken token)
     {
         for (int redirect = 0; ; redirect++)
@@ -55,6 +57,7 @@ internal sealed class FileSkinResourceTransfer(HttpClient http, bool allowHttp, 
             return response;
         }
     }
+
     private async Task<int> ReadAsync(Stream input, Memory<byte> buffer, CancellationToken token)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -62,6 +65,7 @@ internal sealed class FileSkinResourceTransfer(HttpClient http, bool allowHttp, 
         try { return await input.ReadAsync(buffer, timeout.Token).ConfigureAwait(false); }
         catch (OperationCanceledException) when (!token.IsCancellationRequested) { throw new IOException("资源下载长时间无数据，正在尝试重连或备用源。"); }
     }
+
     internal async Task<FileSkinResourceRelease> ReadManifestAsync(string url, CancellationToken token)
     {
         using var total = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -80,12 +84,14 @@ internal sealed class FileSkinResourceTransfer(HttpClient http, bool allowHttp, 
         return Validate(JsonSerializer.Deserialize<FileSkinResourceRelease>(output.ToArray(), Json)
             ?? throw new InvalidDataException("资源版本清单为空。"), allowHttp);
     }
+
     private static async Task<bool> VerifyAsync(string file, FileSkinResourceRelease release, CancellationToken token)
     {
         if (!File.Exists(file) || new FileInfo(file).Length > MaxBytes || release.Size > 0 && new FileInfo(file).Length != release.Size) return false;
         await using var stream = File.OpenRead(file);
         return Convert.ToHexString(await SHA256.HashDataAsync(stream, token).ConfigureAwait(false)).Equals(release.Sha256, StringComparison.OrdinalIgnoreCase);
     }
+
     internal async Task DownloadAsync(FileSkinResourceRelease release, string file, bool preferGitHub, CancellationToken token)
     {
         Validate(release, allowHttp);

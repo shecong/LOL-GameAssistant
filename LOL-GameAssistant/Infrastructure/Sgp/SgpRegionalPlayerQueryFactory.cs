@@ -1,8 +1,8 @@
-using System.Collections.Concurrent;
 using LOL_GameAssistant.Application.LeagueClient;
 using LOL_GameAssistant.Application.Matches;
-using LOL_GameAssistant.Infrastructure.LeagueClient;
 using LOL_GameAssistant.Domain.LeagueClient;
+using LOL_GameAssistant.Infrastructure.LeagueClient;
+using System.Collections.Concurrent;
 
 namespace LOL_GameAssistant.Infrastructure.Sgp;
 
@@ -12,6 +12,7 @@ internal sealed class SgpRegionalPlayerQueryFactory(ILcuRequestSender lcu, Playe
         new[] { "HN1", "HN10", "CQ100" }.Select(code => new PlayerQueryRegion(code,
             $"{(LeagueRegionNames.TryGetName(code, out var name) ? name : code)} · {code}"))
             .Prepend(new("", "当前大区（自动）")).ToArray();
+
     private readonly ConcurrentDictionary<string, PlayerQueryServices> _services = new(StringComparer.OrdinalIgnoreCase);
 
     public PlayerQueryServices Create(string? platform)

@@ -222,5 +222,4 @@ namespace LOL_GameAssistant.Helper
             return champion;
         }
     }
-
 }

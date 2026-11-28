@@ -1,10 +1,7 @@
-using Panel = AntdUI.Panel;
-using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
 using LOL_GameAssistant.Application.ChampionSelect;
 using LOL_GameAssistant.Application.Lobby;
-using LOL_GameAssistant.Application.Players;
 using LOL_GameAssistant.Application.Matches;
-using LOL_GameAssistant.Application.Teams;
+using LOL_GameAssistant.Application.Players;
 using LOL_GameAssistant.Bootstrap;
 using LOL_GameAssistant.Domain.ChampionSelect;
 using LOL_GameAssistant.Domain.LeagueClient;
@@ -15,6 +12,8 @@ using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Infrastructure.LiveGame;
 using LOL_GameAssistant.Infrastructure.Pengu;
 using GameFlowPhase = LOL_GameAssistant.Domain.LeagueClient.GameFlowPhase;
+using Panel = AntdUI.Panel;
+using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
 
 namespace LOL_GameAssistant.BaseViewForm
 {
@@ -73,6 +72,7 @@ namespace LOL_GameAssistant.BaseViewForm
         private readonly AntdUI.Label _teamQueueTag1;
         private readonly AntdUI.Label _teamQueueTag2;
         private readonly ToolTip _teamQueueTip = new();
+
         private readonly AntdUI.Label _dataFetchNotice = new()
         {
             Name = "dataFetchNotice",
@@ -85,6 +85,7 @@ namespace LOL_GameAssistant.BaseViewForm
             TextAlign = ContentAlignment.MiddleLeft,
             Text = "提示"
         };
+
         private const int PlayerCardHeight = 440;
         private const int PlayerCardPreferredWidth = 560;
         private const int PlayerCardSingleColumnMaxWidth = 640;
@@ -183,8 +184,14 @@ namespace LOL_GameAssistant.BaseViewForm
 
         internal void AttachLayoutSelector(Control selector, Control settingsButton)
         {
-            var holder = new Panel { Name = "liveLayoutToolbar", Dock = DockStyle.Right, Width = 264,
-                Padding = new Padding(4, 5, 4, 5), BackColor = Color.Transparent };
+            var holder = new Panel
+            {
+                Name = "liveLayoutToolbar",
+                Dock = DockStyle.Right,
+                Width = 264,
+                Padding = new Padding(4, 5, 4, 5),
+                BackColor = Color.Transparent
+            };
             selector.Dock = DockStyle.Fill;
             holder.Controls.Add(selector);
             holder.Controls.Add(settingsButton);

@@ -1,4 +1,3 @@
-using System.Reflection;
 using LOL_GameAssistant.Application.ClientFeatures;
 using LOL_GameAssistant.Application.Files;
 using LOL_GameAssistant.Application.LeagueClient;
@@ -7,6 +6,7 @@ using LOL_GameAssistant.BaseViewForm;
 using LOL_GameAssistant.Domain.Settings;
 using LOL_GameAssistant.Infrastructure.Files;
 using LOL_GameAssistant.Infrastructure.GameData;
+using System.Reflection;
 using Xunit;
 using static LOL_GameAssistant.UiTests.SecondPhaseRegressionTests;
 
@@ -23,9 +23,11 @@ public sealed class SettingsAutoSaveAndCacheTests
         try
         {
             var store = new LOL_GameAssistant.Infrastructure.Settings.LegacyApplicationSettingsStore(path);
+            Assert.Equal(0, store.Load().QuickShoutTypingDelayMilliseconds);
             await Task.WhenAll(
                 Task.Run(() => store.Update(settings => settings.WindowOpacityPercent = 75)),
-                Task.Run(() => store.Update(settings => settings.Ai.Model = "test-model")));
+                Task.Run(() => store.Update(settings => settings.Ai.Model = "test-model")),
+                Task.Run(() => store.Update(settings => settings.QuickShoutTypingDelayMilliseconds = 35)));
             Assert.Equal(75, store.Load().WindowOpacityPercent);
             var copy = store.Load();
             Assert.Equal("test-model", copy.Ai.Model);
@@ -42,6 +44,7 @@ public sealed class SettingsAutoSaveAndCacheTests
             var reloaded = new LOL_GameAssistant.Infrastructure.Settings.LegacyApplicationSettingsStore(path).Load();
             Assert.Equal("test-model", reloaded.Ai.Model);
             Assert.Equal(75, reloaded.WindowOpacityPercent);
+            Assert.Equal(35, reloaded.QuickShoutTypingDelayMilliseconds);
         }
         finally
         {
@@ -67,30 +70,31 @@ public sealed class SettingsAutoSaveAndCacheTests
 
     [Fact]
     public void EverySettingsCheckboxAndAutomationSwitchSavesOnlyItsValueWithoutAiDrafts() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        var latest = new AssistantSettings();
-        int saves = 0;
-        var store = Service<IApplicationSettingsStore>((method, args) => method.Name switch
-        {
-            "Load" => Newtonsoft.Json.JsonConvert.DeserializeObject<AssistantSettings>(Newtonsoft.Json.JsonConvert.SerializeObject(latest)),
-            "GetStoragePath" => "test-settings.json",
-            "Save" => Save((AssistantSettings)args[0]!), _ => null
-        });
-        object? Save(AssistantSettings value) { latest = value; saves++; return null; }
-        using var form = new SettingForm(Service<IGameClientLauncher>((_, _) => ""), store,
-            Service<ISettingsSecretProtector>((_, _) => throw new InvalidOperationException("不得提交密钥草稿")),
-            Service<IClientFeatureService>((_, _) => null));
-        Task Load() => (Task)typeof(SettingForm).GetMethod("LoadCachedSettings", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(form, null)!;
-        Pump(Load()); Pump(Load());
-        Assert.Equal(0, saves);
-        typeof(SettingForm).GetField("_isLoading", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(form, false);
-        Field<AntdUI.Input>(form, "_baseUrl").Text = "http://invalid.example";
-        Field<AntdUI.Input>(form, "_apiKey").Text = "未完成的密钥草稿";
-        latest.SkinNextHotkey = "Ctrl+F8";
-        latest.SkinCoreMode = LOL_GameAssistant.Domain.Skins.SkinCoreMode.KernelRelay;
-        latest.SkinEngineMode = LOL_GameAssistant.Domain.Skins.SkinEngineMode.File;
-        latest.CslolGamePath = @"E:\Games\League\Game";
-        string[] settingsFields = ["swi_open:AutoMatch", "swi_gametrue:AutoAccept", "swi_jyyx:AutoBan", "swi_xyx:AutoPick",
+            {
+                var latest = new AssistantSettings();
+                int saves = 0;
+                var store = Service<IApplicationSettingsStore>((method, args) => method.Name switch
+                {
+                    "Load" => Newtonsoft.Json.JsonConvert.DeserializeObject<AssistantSettings>(Newtonsoft.Json.JsonConvert.SerializeObject(latest)),
+                    "GetStoragePath" => "test-settings.json",
+                    "Save" => Save((AssistantSettings)args[0]!),
+                    _ => null
+                });
+                object? Save(AssistantSettings value) { latest = value; saves++; return null; }
+                using var form = new SettingForm(Service<IGameClientLauncher>((_, _) => ""), store,
+                    Service<ISettingsSecretProtector>((_, _) => throw new InvalidOperationException("不得提交密钥草稿")),
+                    Service<IClientFeatureService>((_, _) => null));
+                Task Load() => (Task)typeof(SettingForm).GetMethod("LoadCachedSettings", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(form, null)!;
+                Pump(Load()); Pump(Load());
+                Assert.Equal(0, saves);
+                typeof(SettingForm).GetField("_isLoading", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(form, false);
+                Field<AntdUI.Input>(form, "_baseUrl").Text = "http://invalid.example";
+                Field<AntdUI.Input>(form, "_apiKey").Text = "未完成的密钥草稿";
+                latest.SkinNextHotkey = "Ctrl+F8";
+                latest.SkinCoreMode = LOL_GameAssistant.Domain.Skins.SkinCoreMode.KernelRelay;
+                latest.SkinEngineMode = LOL_GameAssistant.Domain.Skins.SkinEngineMode.File;
+                latest.CslolGamePath = @"E:\Games\League\Game";
+                string[] settingsFields = ["swi_open:AutoMatch", "swi_gametrue:AutoAccept", "swi_jyyx:AutoBan", "swi_xyx:AutoPick",
             "swi_tray:MinimizeToTray", "swi_auto_refresh:AutoRefresh", "swi_notify_end:NotifyOnGameEnd",
             "_preselectOnly:AutoPickPreselectOnly", "_skipFill:SkipAutoPickOnFill", "_autoHonor:AutoHonor",
             "_autoReturn:AutoReturnToLobby", "_returnAndSearch:AutoReturnStartMatchmaking", "_autoSwapAramBench:AutoSwapAramBench",
@@ -102,95 +106,132 @@ public sealed class SettingsAutoSaveAndCacheTests
             "_gameKdaPremadeAnnouncementEnabled:GameKdaPremadeAnnouncementEnabled",
             "_recommendationEnabled:Ai.RecommendationEnabled", "_dynamicRefresh:Ai.DynamicRefreshEnabled", "_showPopup:Ai.ShowRecommendationPopup",
             "_overlayEnabled:Ai.RecommendationOverlayEnabled"];
-        foreach (string mapping in settingsFields)
-        {
-            string[] parts = mapping.Split(':');
-            var control = Field<Control>(form, parts[0]);
-            var checkedProperty = control.GetType().GetProperty("Checked")!;
-            bool original = (bool)checkedProperty.GetValue(control)!;
-            int before = saves;
-            checkedProperty.SetValue(control, !original);
-            Assert.Equal(before + 1, saves);
-            object target = latest;
-            string property = parts[1];
-            if (property.StartsWith("Ai.")) { target = latest.Ai; property = property[3..]; }
-            Assert.Equal(!original, (bool)target.GetType().GetProperty(property)!.GetValue(target)!);
-            Assert.Equal("", latest.Ai.BaseUrl);
-            Assert.Equal("", latest.Ai.EncryptedApiKey);
-            Assert.Equal("Ctrl+F8", latest.SkinNextHotkey);
-            Assert.Equal(LOL_GameAssistant.Domain.Skins.SkinCoreMode.KernelRelay, latest.SkinCoreMode);
-            Assert.Equal(LOL_GameAssistant.Domain.Skins.SkinEngineMode.File, latest.SkinEngineMode);
-            Assert.Equal(@"E:\Games\League\Game", latest.CslolGamePath);
-            checkedProperty.SetValue(control, original);
-            Assert.Equal(before + 2, saves);
-        }
-        var minimum = Field<AntdUI.InputNumber>(form, "_ratingMinimumGames");
-        Assert.Equal(10, minimum.Value);
-        int beforeMinimum = saves;
-        minimum.Value = 15;
-        Assert.Equal(beforeMinimum + 1, saves);
-        Assert.Equal(15, latest.RecentPerformanceMinimumGames);
-        Field<AntdUI.InputNumber>(form, "_aiBudget").Value = 42;
-        Field<AntdUI.InputNumber>(form, "_aiMinimumSeconds").Value = 45;
-        Assert.Equal(42, latest.Ai.MatchRequestBudget);
-        Assert.Equal(45, latest.Ai.MinimumRequestSeconds);
-        form.ShowAiRecommendationSettings();
-        var jungleHotkey = Field<AntdUI.Input>(form, "_enemyJungleRouteHotkey");
-        typeof(Control).GetMethod("OnKeyDown", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .Invoke(jungleHotkey, [new KeyEventArgs(Keys.Control | Keys.F10)]);
-        Assert.Equal("Ctrl+F10", latest.EnemyJungleRouteHotkey);
-        Assert.Equal("Ctrl+F10", jungleHotkey.Text);
-        Assert.Equal("", latest.Ai.BaseUrl);
-        // 不在测试中改变 Windows 登录启动注册表；启动开关使用同一个保存绑定。
-        Assert.DoesNotContain(Children(form).OfType<AntdUI.Button>(), button => button.Text is "保存客户端设置" or "保存窗口设置");
-    });
+                foreach (string mapping in settingsFields)
+                {
+                    string[] parts = mapping.Split(':');
+                    var control = Field<Control>(form, parts[0]);
+                    var checkedProperty = control.GetType().GetProperty("Checked")!;
+                    bool original = (bool)checkedProperty.GetValue(control)!;
+                    int before = saves;
+                    checkedProperty.SetValue(control, !original);
+                    Assert.Equal(before + 1, saves);
+                    object target = latest;
+                    string property = parts[1];
+                    if (property.StartsWith("Ai.")) { target = latest.Ai; property = property[3..]; }
+                    Assert.Equal(!original, (bool)target.GetType().GetProperty(property)!.GetValue(target)!);
+                    Assert.Equal("", latest.Ai.BaseUrl);
+                    Assert.Equal("", latest.Ai.EncryptedApiKey);
+                    Assert.Equal("Ctrl+F8", latest.SkinNextHotkey);
+                    Assert.Equal(LOL_GameAssistant.Domain.Skins.SkinCoreMode.KernelRelay, latest.SkinCoreMode);
+                    Assert.Equal(LOL_GameAssistant.Domain.Skins.SkinEngineMode.File, latest.SkinEngineMode);
+                    Assert.Equal(@"E:\Games\League\Game", latest.CslolGamePath);
+                    checkedProperty.SetValue(control, original);
+                    Assert.Equal(before + 2, saves);
+                }
+                var minimum = Field<AntdUI.InputNumber>(form, "_ratingMinimumGames");
+                Assert.Equal(10, minimum.Value);
+                int beforeMinimum = saves;
+                minimum.Value = 15;
+                Assert.Equal(beforeMinimum + 1, saves);
+                Assert.Equal(15, latest.RecentPerformanceMinimumGames);
+                Field<AntdUI.InputNumber>(form, "_aiBudget").Value = 42;
+                Field<AntdUI.InputNumber>(form, "_aiMinimumSeconds").Value = 45;
+                Assert.Equal(42, latest.Ai.MatchRequestBudget);
+                Assert.Equal(45, latest.Ai.MinimumRequestSeconds);
+                form.ShowAiRecommendationSettings();
+                var jungleHotkey = Field<AntdUI.Input>(form, "_enemyJungleRouteHotkey");
+                typeof(Control).GetMethod("OnKeyDown", BindingFlags.NonPublic | BindingFlags.Instance)!
+                    .Invoke(jungleHotkey, [new KeyEventArgs(Keys.Control | Keys.F10)]);
+                Assert.Equal("Ctrl+F10", latest.EnemyJungleRouteHotkey);
+                Assert.Equal("Ctrl+F10", jungleHotkey.Text);
+                Assert.Equal("", latest.Ai.BaseUrl);
+                // 不在测试中改变 Windows 登录启动注册表；启动开关使用同一个保存绑定。
+                Assert.DoesNotContain(Children(form).OfType<AntdUI.Button>(), button => button.Text is "保存客户端设置" or "保存窗口设置");
+            });
 
     [Fact]
     public void QuickShoutSwitchesSaveImmediatelyAndLoadingDoesNotSave() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        var latest = new AssistantSettings(); int saves = 0;
-        using var form = new QuickShoutForm(null!, (_, _, _, _, _) => throw new InvalidOperationException(),
-            (_, _, _, _, _) => throw new InvalidOperationException(), () => throw new InvalidOperationException(),
-            () => throw new InvalidOperationException("开关不应提交词库草稿"), update => { update(latest); saves++; return true; });
-        form.LoadSettings(latest);
-        Assert.Equal(0, saves);
-        Field<AntdUI.Input>(form, "_customPhrases").Text = new string('草', 501);
-        foreach (string name in new[] { "_perCharacter", "_sendToAll", "_useClipboard", "_hotkeysEnabled", "_kdaHotkeyEnabled", "_playerHotkeysEnabled" })
-        {
-            var checkbox = Field<AntdUI.Checkbox>(form, name);
-            int before = saves;
-            checkbox.Checked = !checkbox.Checked;
-            Assert.Equal(before + 1, saves);
-        }
-        Assert.Equal("", latest.QuickMessageCustomPhrases);
-        int beforeSelection = saves;
-        Field<AntdUI.Table>(form, "_phrases").SelectedIndex = 3;
-        Assert.Equal(beforeSelection + 1, saves);
-        Assert.Single(latest.QuickShoutSelectedPhrases);
-    });
+            {
+                var latest = new AssistantSettings(); int saves = 0;
+                using var form = new QuickShoutForm(null!, (_, _, _, _, _) => throw new InvalidOperationException(),
+                    (_, _, _, _, _) => throw new InvalidOperationException(), () => throw new InvalidOperationException(),
+                    () => throw new InvalidOperationException("开关不应提交词库草稿"), update => { update(latest); saves++; return true; });
+                form.LoadSettings(latest);
+                Assert.Equal(0, saves);
+                Field<AntdUI.Input>(form, "_customPhrases").Text = new string('草', 501);
+                foreach (string name in new[] { "_perCharacter", "_sendToAll", "_useClipboard", "_hotkeysEnabled", "_kdaHotkeyEnabled", "_playerHotkeysEnabled" })
+                {
+                    var checkbox = Field<AntdUI.Checkbox>(form, name);
+                    int before = saves;
+                    checkbox.Checked = !checkbox.Checked;
+                    Assert.Equal(before + 1, saves);
+                }
+                Assert.Equal("", latest.QuickMessageCustomPhrases);
+                int beforeSelection = saves;
+                Field<AntdUI.Table>(form, "_phrases").SelectedIndex = 3;
+                Assert.Equal(beforeSelection + 1, saves);
+                Assert.Single(latest.QuickShoutSelectedPhrases);
+            });
+
+    [Fact]
+    public void QuickShoutTypingDelayLoadsSavesAndFollowsClipboardMode() => MatchListScrollingTests.OnUiThread(() =>
+            {
+                var latest = new AssistantSettings { QuickShoutTypingDelayMilliseconds = 25, QuickShoutUseClipboard = true };
+                bool rejectSave = false;
+                int saveCount = 0;
+                using var form = new QuickShoutForm(null!, (_, _, _, _, _) => throw new InvalidOperationException(),
+                    (_, _, _, _, _) => throw new InvalidOperationException(), () => throw new InvalidOperationException(),
+                    () => throw new InvalidOperationException(), update =>
+                    {
+                        if (rejectSave) return false;
+                        update(latest);
+                        saveCount++;
+                        return true;
+                    });
+                form.LoadSettings(latest);
+                var delay = Field<AntdUI.InputNumber>(form, "_typingDelay");
+                Assert.Equal(25, delay.Value);
+                Assert.False(delay.Enabled);
+                Assert.Equal(0, saveCount);
+
+                Field<AntdUI.Checkbox>(form, "_useClipboard").Checked = false;
+                Assert.True(delay.Enabled);
+                delay.Value = 55;
+                Assert.Equal(55, latest.QuickShoutTypingDelayMilliseconds);
+                Assert.Equal(2, saveCount);
+
+                rejectSave = true;
+                delay.Value = 80;
+                Assert.Equal(55, delay.Value);
+                var written = new AssistantSettings();
+                form.WriteSettings(written);
+                Assert.Equal(55, written.QuickShoutTypingDelayMilliseconds);
+            });
 
     [Fact]
     public void SavingAiConnectionDoesNotOverwriteNewerSwitchesOrWindowSettings() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        var latest = new AssistantSettings(); int saves = 0;
-        using var form = new SettingForm(Service<IGameClientLauncher>((_, _) => ""),
-            Service<IApplicationSettingsStore>((method, args) => method.Name switch
             {
-                "Load" => Newtonsoft.Json.JsonConvert.DeserializeObject<AssistantSettings>(Newtonsoft.Json.JsonConvert.SerializeObject(latest)),
-                "GetStoragePath" => "test-settings.json", "Save" => Save((AssistantSettings)args[0]!), _ => null
-            }), Service<ISettingsSecretProtector>((_, _) => "protected-test-value"), Service<IClientFeatureService>((_, _) => null));
-        object? Save(AssistantSettings value) { latest = value; saves++; return null; }
-        Pump((Task)typeof(SettingForm).GetMethod("LoadCachedSettings", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(form, null)!);
-        typeof(SettingForm).GetField("_isLoading", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(form, false);
-        latest.AutoHonor = true; latest.ThemeMode = "Dark"; latest.Ai.DynamicRefreshEnabled = false;
-        Field<AntdUI.Input>(form, "_baseUrl").Text = "https://api.example.test/v1";
-        Field<Control>(form, "_model").Text = "test-model";
-        Field<AntdUI.Input>(form, "_apiKey").Text = "test-value";
-        typeof(SettingForm).GetMethod("SaveExtendedSettings", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(form, null);
-        Assert.Equal(1, saves); Assert.True(latest.AutoHonor); Assert.Equal("Dark", latest.ThemeMode);
-        Assert.False(latest.Ai.DynamicRefreshEnabled); Assert.Equal("test-model", latest.Ai.Model);
-        Assert.Equal("protected-test-value", latest.Ai.EncryptedApiKey);
-    });
+                var latest = new AssistantSettings(); int saves = 0;
+                using var form = new SettingForm(Service<IGameClientLauncher>((_, _) => ""),
+                    Service<IApplicationSettingsStore>((method, args) => method.Name switch
+                    {
+                        "Load" => Newtonsoft.Json.JsonConvert.DeserializeObject<AssistantSettings>(Newtonsoft.Json.JsonConvert.SerializeObject(latest)),
+                        "GetStoragePath" => "test-settings.json",
+                        "Save" => Save((AssistantSettings)args[0]!),
+                        _ => null
+                    }), Service<ISettingsSecretProtector>((_, _) => "protected-test-value"), Service<IClientFeatureService>((_, _) => null));
+                object? Save(AssistantSettings value) { latest = value; saves++; return null; }
+                Pump((Task)typeof(SettingForm).GetMethod("LoadCachedSettings", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(form, null)!);
+                typeof(SettingForm).GetField("_isLoading", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(form, false);
+                latest.AutoHonor = true; latest.ThemeMode = "Dark"; latest.Ai.DynamicRefreshEnabled = false;
+                Field<AntdUI.Input>(form, "_baseUrl").Text = "https://api.example.test/v1";
+                Field<Control>(form, "_model").Text = "test-model";
+                Field<AntdUI.Input>(form, "_apiKey").Text = "test-value";
+                typeof(SettingForm).GetMethod("SaveExtendedSettings", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(form, null);
+                Assert.Equal(1, saves); Assert.True(latest.AutoHonor); Assert.Equal("Dark", latest.ThemeMode);
+                Assert.False(latest.Ai.DynamicRefreshEnabled); Assert.Equal("test-model", latest.Ai.Model);
+                Assert.Equal("protected-test-value", latest.Ai.EncryptedApiKey);
+            });
 
     [Fact]
     public async Task ClearingOneCategoryRemovesDiskAndMemoryAndPreservesOtherData()
@@ -257,123 +298,128 @@ public sealed class SettingsAutoSaveAndCacheTests
 
     [Fact]
     public void CachePanelDisplaysCategoriesAndIgnoresLateResultAfterClose() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        var pending = new TaskCompletionSource<IReadOnlyList<LocalCacheUsage>>(); CancellationToken token = default;
-        using var panel = new LocalCacheToolsControl(Service<ILocalCacheManagementService>((_, args) => { token = (CancellationToken)args[0]!; return pending.Task; }));
-        var task = panel.RefreshUsageAsync(); panel.Dispose(); Assert.True(token.IsCancellationRequested);
-        pending.SetResult([]); Pump(task);
-    });
+            {
+                var pending = new TaskCompletionSource<IReadOnlyList<LocalCacheUsage>>(); CancellationToken token = default;
+                using var panel = new LocalCacheToolsControl(Service<ILocalCacheManagementService>((_, args) => { token = (CancellationToken)args[0]!; return pending.Task; }));
+                var task = panel.RefreshUsageAsync(); panel.Dispose(); Assert.True(token.IsCancellationRequested);
+                pending.SetResult([]); Pump(task);
+            });
 
     [Fact]
     public void CachePanelCoalescesStartupRefreshAndDoesNotCancelActiveScan() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        int scans = 0;
-        CancellationToken token = default;
-        var pending = new TaskCompletionSource<IReadOnlyList<LocalCacheUsage>>();
-        using var panel = new LocalCacheToolsControl(Service<ILocalCacheManagementService>((_, args) =>
-        {
-            scans++;
-            token = (CancellationToken)args[0]!;
-            return pending.Task;
-        }));
-        using var host = new Form { ShowInTaskbar = false };
-        host.Controls.Add(panel);
-        host.Show();
-        Pump(panel.RefreshUsageAsync());
-        Assert.Equal(1, scans);
-        Assert.False(token.IsCancellationRequested);
-        pending.SetResult([]);
-        System.Windows.Forms.Application.DoEvents();
-        Pump(panel.RefreshUsageAsync());
-        Assert.Equal(2, scans);
-    });
+            {
+                int scans = 0;
+                CancellationToken token = default;
+                var pending = new TaskCompletionSource<IReadOnlyList<LocalCacheUsage>>();
+                using var panel = new LocalCacheToolsControl(Service<ILocalCacheManagementService>((_, args) =>
+                {
+                    scans++;
+                    token = (CancellationToken)args[0]!;
+                    return pending.Task;
+                }));
+                using var host = new Form { ShowInTaskbar = false };
+                host.Controls.Add(panel);
+                host.Show();
+                Pump(panel.RefreshUsageAsync());
+                Assert.Equal(1, scans);
+                Assert.False(token.IsCancellationRequested);
+                pending.SetResult([]);
+                System.Windows.Forms.Application.DoEvents();
+                Pump(panel.RefreshUsageAsync());
+                Assert.Equal(2, scans);
+            });
 
     [Fact]
     public void CachePanelHandlesCancelledScanAfterDisposal() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        var pending = new TaskCompletionSource<IReadOnlyList<LocalCacheUsage>>();
-        CancellationToken token = default;
-        using var panel = new LocalCacheToolsControl(Service<ILocalCacheManagementService>((_, args) =>
-        {
-            token = (CancellationToken)args[0]!;
-            return pending.Task;
-        }));
-        Task refresh = panel.RefreshUsageAsync();
-        panel.Dispose();
-        Assert.True(token.IsCancellationRequested);
-        pending.SetCanceled(token);
-        Pump(refresh);
-        Assert.True(refresh.IsCompletedSuccessfully);
-    });
+            {
+                var pending = new TaskCompletionSource<IReadOnlyList<LocalCacheUsage>>();
+                CancellationToken token = default;
+                using var panel = new LocalCacheToolsControl(Service<ILocalCacheManagementService>((_, args) =>
+                {
+                    token = (CancellationToken)args[0]!;
+                    return pending.Task;
+                }));
+                Task refresh = panel.RefreshUsageAsync();
+                panel.Dispose();
+                Assert.True(token.IsCancellationRequested);
+                pending.SetCanceled(token);
+                Pump(refresh);
+                Assert.True(refresh.IsCompletedSuccessfully);
+            });
 
     private static IEnumerable<Control> Children(Control root) => root.Controls.Cast<Control>().SelectMany(child => new[] { child }.Concat(Children(child)));
 
     [Fact]
     public void FailedSettingWriteRestoresSwitchAndDoesNotChangePersistedSetting() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        var persisted = new AssistantSettings { AutoLaunchGameClient = false };
-        using var form = new SettingForm(Service<IGameClientLauncher>((_, _) => ""),
-            Service<IApplicationSettingsStore>((method, _) => method.Name switch
             {
-                "Load" => Newtonsoft.Json.JsonConvert.DeserializeObject<AssistantSettings>(Newtonsoft.Json.JsonConvert.SerializeObject(persisted)),
-                "GetStoragePath" => "test-settings.json", "Save" => throw new IOException("文件已占用"), _ => null
-            }), Service<ISettingsSecretProtector>((_, _) => ""), Service<IClientFeatureService>((_, _) => null));
-        Pump((Task)typeof(SettingForm).GetMethod("LoadCachedSettings", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(form, null)!);
-        typeof(SettingForm).GetField("_isLoading", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(form, false);
-        var control = Field<AntdUI.Checkbox>(form, "_autoLaunchClient");
-        control.Checked = true;
-        Assert.False(control.Checked); Assert.False(persisted.AutoLaunchGameClient);
-        Assert.Contains("保存失败", Field<AntdUI.Label>(form, "label_cache_status").Text);
-    });
+                var persisted = new AssistantSettings { AutoLaunchGameClient = false };
+                using var form = new SettingForm(Service<IGameClientLauncher>((_, _) => ""),
+                    Service<IApplicationSettingsStore>((method, _) => method.Name switch
+                    {
+                        "Load" => Newtonsoft.Json.JsonConvert.DeserializeObject<AssistantSettings>(Newtonsoft.Json.JsonConvert.SerializeObject(persisted)),
+                        "GetStoragePath" => "test-settings.json",
+                        "Save" => throw new IOException("文件已占用"),
+                        _ => null
+                    }), Service<ISettingsSecretProtector>((_, _) => ""), Service<IClientFeatureService>((_, _) => null));
+                Pump((Task)typeof(SettingForm).GetMethod("LoadCachedSettings", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(form, null)!);
+                typeof(SettingForm).GetField("_isLoading", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(form, false);
+                var control = Field<AntdUI.Checkbox>(form, "_autoLaunchClient");
+                control.Checked = true;
+                Assert.False(control.Checked); Assert.False(persisted.AutoLaunchGameClient);
+                Assert.Contains("保存失败", Field<AntdUI.Label>(form, "label_cache_status").Text);
+            });
 
     [Fact]
     public void FailedQuickShoutWriteRestoresCheckbox() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        using var form = new QuickShoutForm(null!, (_, _, _, _, _) => throw new InvalidOperationException(),
-            (_, _, _, _, _) => throw new InvalidOperationException(), () => throw new InvalidOperationException(), () => { }, _ => false);
-        form.LoadSettings(new());
-        var checkbox = Field<AntdUI.Checkbox>(form, "_sendToAll");
-        checkbox.Checked = true;
-        Assert.False(checkbox.Checked);
-        Assert.Contains("未保存", Field<AntdUI.Label>(form, "_status").Text);
-    });
+            {
+                using var form = new QuickShoutForm(null!, (_, _, _, _, _) => throw new InvalidOperationException(),
+                    (_, _, _, _, _) => throw new InvalidOperationException(), () => throw new InvalidOperationException(), () => { }, _ => false);
+                form.LoadSettings(new());
+                var checkbox = Field<AntdUI.Checkbox>(form, "_sendToAll");
+                checkbox.Checked = true;
+                Assert.False(checkbox.Checked);
+                Assert.Contains("未保存", Field<AntdUI.Label>(form, "_status").Text);
+            });
 
     [Theory]
     [InlineData(760)]
     [InlineData(1100)]
     public void CachePanelShowsSizesAndKeepsClearButtonsInsideRows(int width) => MatchListScrollingTests.OnUiThread(() =>
-    {
-        var clears = new List<LocalCacheCategory>();
-        var usage = Enum.GetValues<LocalCacheCategory>().Select(category => new LocalCacheUsage(category, category.ToString(),
-            "C:\\Users\\测试用户\\AppData\\Local\\LOL-GameAssistant\\cache\\v1\\assets", 1024 * 1024, 5, 1024, 2)).ToArray();
-        var service = Service<ILocalCacheManagementService>((method, args) =>
-        {
-            if (method.Name == "GetUsageAsync") return Task.FromResult<IReadOnlyList<LocalCacheUsage>>(usage);
-            clears.Add((LocalCacheCategory)args[0]!);
-            return Task.FromResult(new LocalCacheClearResult(5, 0, "已清除"));
-        });
-        using var panel = new LocalCacheToolsControl(service);
-        using var host = new Form { ClientSize = new Size(width, 550), ShowInTaskbar = false };
-        host.Controls.Add(panel); host.Show();
-        Pump(panel.RefreshUsageAsync());
-        var buttons = Children(panel).OfType<AntdUI.Button>().Where(button => button.Tag is LocalCacheCategory).ToArray();
-        Assert.Equal(4, buttons.Length);
-        foreach (var button in buttons) Assert.True(button.Parent!.ClientRectangle.Contains(button.Bounds));
-        Assert.Contains(Children(panel).OfType<AntdUI.Label>(), label => (label.Text ?? "").Contains("1 MB") && (label.Text ?? "").Contains("1 KB"));
-        foreach (var category in Enum.GetValues<LocalCacheCategory>()) Pump(panel.ClearCategoryAsync(category));
-        Assert.Equal(Enum.GetValues<LocalCacheCategory>(), clears);
-        string? preview = Environment.GetEnvironmentVariable("CACHE_TOOLS_PREVIEW");
-        if (width == 1100 && !string.IsNullOrEmpty(preview))
-        {
-            using var bitmap = new Bitmap(host.Width, host.Height);
-            host.DrawToBitmap(bitmap, new Rectangle(Point.Empty, host.Size));
-            bitmap.Save(preview);
-        }
-    });
+            {
+                var clears = new List<LocalCacheCategory>();
+                var usage = Enum.GetValues<LocalCacheCategory>().Select(category => new LocalCacheUsage(category, category.ToString(),
+                    "C:\\Users\\测试用户\\AppData\\Local\\LOL-GameAssistant\\cache\\v1\\assets", 1024 * 1024, 5, 1024, 2)).ToArray();
+                var service = Service<ILocalCacheManagementService>((method, args) =>
+                {
+                    if (method.Name == "GetUsageAsync") return Task.FromResult<IReadOnlyList<LocalCacheUsage>>(usage);
+                    clears.Add((LocalCacheCategory)args[0]!);
+                    return Task.FromResult(new LocalCacheClearResult(5, 0, "已清除"));
+                });
+                using var panel = new LocalCacheToolsControl(service);
+                using var host = new Form { ClientSize = new Size(width, 550), ShowInTaskbar = false };
+                host.Controls.Add(panel); host.Show();
+                Pump(panel.RefreshUsageAsync());
+                var buttons = Children(panel).OfType<AntdUI.Button>().Where(button => button.Tag is LocalCacheCategory).ToArray();
+                Assert.Equal(4, buttons.Length);
+                foreach (var button in buttons) Assert.True(button.Parent!.ClientRectangle.Contains(button.Bounds));
+                Assert.Contains(Children(panel).OfType<AntdUI.Label>(), label => (label.Text ?? "").Contains("1 MB") && (label.Text ?? "").Contains("1 KB"));
+                foreach (var category in Enum.GetValues<LocalCacheCategory>()) Pump(panel.ClearCategoryAsync(category));
+                Assert.Equal(Enum.GetValues<LocalCacheCategory>(), clears);
+                string? preview = Environment.GetEnvironmentVariable("CACHE_TOOLS_PREVIEW");
+                if (width == 1100 && !string.IsNullOrEmpty(preview))
+                {
+                    using var bitmap = new Bitmap(host.Width, host.Height);
+                    host.DrawToBitmap(bitmap, new Rectangle(Point.Empty, host.Size));
+                    bitmap.Save(preview);
+                }
+            });
+
     private sealed class TemporaryDirectory : IDisposable
     {
         internal string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "lol-cache-tests-" + Guid.NewGuid().ToString("N"));
+
         internal TemporaryDirectory() => Directory.CreateDirectory(Path);
+
         public void Dispose()
         {
             string resolved = System.IO.Path.GetFullPath(Path);

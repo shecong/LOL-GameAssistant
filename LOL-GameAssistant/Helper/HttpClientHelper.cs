@@ -1,5 +1,5 @@
-using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Domain.LeagueClient;
+using LOL_GameAssistant.Helper;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Security;
@@ -15,6 +15,7 @@ public class HttpClientHelper : IDisposable
     public static string? Port => Credentials?.Port;
     public static string? Token => Credentials?.Token;
     internal static LeagueClientCredentials? Credentials => Volatile.Read(ref _credentials);
+
     internal static void SetCredentials(LeagueClientCredentials credentials)
     {
         var previous = Interlocked.Exchange(ref _credentials, credentials);
@@ -195,14 +196,16 @@ public class HttpClientHelper : IDisposable
                         }
                         RuntimeDiagnostics.Report("LCU HTTP", $"HTTP {(int)response.StatusCode}", $"{httpMethod} {endpoint}");
                         string serverError = "";
-                        if (!external) {
+                        if (!external)
+                        {
                             // Error messages can contain account identifiers. Retain
                             // only a known category, never their raw body or token.
                             using var errorStream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-                            byte[] errorPrefix = new byte[8192];int used = 0;
-                            while (used < errorPrefix.Length) {
+                            byte[] errorPrefix = new byte[8192]; int used = 0;
+                            while (used < errorPrefix.Length)
+                            {
                                 int read = await errorStream.ReadAsync(errorPrefix.AsMemory(used), cancellationToken).ConfigureAwait(false);
-                                if (read == 0)break;used += read;
+                                if (read == 0) break; used += read;
                             }
                             serverError = ClassifyServerError(Encoding.UTF8.GetString(errorPrefix, 0, used));
                         }
@@ -286,6 +289,7 @@ public class HttpClientHelper : IDisposable
 
     /// <summary>尝试重新读取本机客户端连接凭据。</summary>
     internal static string ClassifyServerError(string text) => text.Contains("does not own", StringComparison.OrdinalIgnoreCase) ? "not_owned" : "";
+
     private static async Task<bool> TryRefreshLcuCredentialsAsync(CancellationToken cancellationToken)
     {
         (string? port, string? token) = await LOL_GameAssistant.LoLApi.GetlolLcu.GetAuthAsync(cancellationToken).ConfigureAwait(false);

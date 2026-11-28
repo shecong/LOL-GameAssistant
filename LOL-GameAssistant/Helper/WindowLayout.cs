@@ -4,6 +4,7 @@ internal static class WindowLayout
 {
     private sealed record SizeLimits(Size Minimum, Size Maximum, int Dpi);
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Form, SizeLimits> OriginalLimits = new();
+
     internal static void ConfigureDpi(ContainerControl control)
     {
         control.SuspendLayout();
@@ -11,6 +12,7 @@ internal static class WindowLayout
         control.AutoScaleDimensions = new SizeF(96, 96);
         control.ResumeLayout(false);
     }
+
     internal static void FitToWorkingArea(Form window)
     {
         if (window.IsDisposed || window.WindowState != FormWindowState.Normal) return;

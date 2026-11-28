@@ -1,8 +1,8 @@
+using LOL_GameAssistant.Application.Skins;
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
-using LOL_GameAssistant.Application.Skins;
 
 namespace LOL_GameAssistant.Infrastructure.Skins;
 
@@ -186,6 +186,7 @@ public sealed class ResourceSkinService : IResourceSkinService, IDisposable
         }
         return retained;
     }
+
     private async Task WatchAsync(CancellationToken token)
     {
         bool seen = false;
@@ -205,6 +206,7 @@ public sealed class ResourceSkinService : IResourceSkinService, IDisposable
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
+
     public static string ResolveGame(string path)
     {
         string full = Path.GetFullPath(path);
@@ -215,6 +217,7 @@ public sealed class ResourceSkinService : IResourceSkinService, IDisposable
         if (!File.Exists(Path.Combine(full, "League of Legends.exe"))) throw new DirectoryNotFoundException("游戏路径别名的目标无效");
         return Path.TrimEndingDirectorySeparator(full);
     }
+
     private static string ResolveDirectoryAliases(string path)
     {
         // Accept Wind's ASCII Game aliases, then perform all writes and ownership
@@ -239,17 +242,26 @@ public sealed class ResourceSkinService : IResourceSkinService, IDisposable
         }
         throw new IOException("游戏路径别名层级过多，无法安全解析");
     }
-    private void CheckIdle() { if (_gameRunning()) throw new InvalidOperationException("请先退出对局，再挂载或清理资源包"); }
-    private void CheckJournal() { if (_journalError != null) throw new InvalidDataException(_journalError); }
+
+    private void CheckIdle()
+    { if (_gameRunning()) throw new InvalidOperationException("请先退出对局，再挂载或清理资源包"); }
+
+    private void CheckJournal()
+    { if (_journalError != null) throw new InvalidDataException(_journalError); }
+
     private static string Mount(string game) => Path.Combine(game, "DATA", "FINAL", "jinju2");
+
     private static bool IsWad(string path) => path.EndsWith(".wad.client", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".riftmod.client", StringComparison.OrdinalIgnoreCase);
+
     private static string PackageExtension(string path) => path.EndsWith(".riftmod.client", StringComparison.OrdinalIgnoreCase) ? ".riftmod.client" : ".wad.client";
+
     private static void ValidateOwnedName(string name)
     {
         string extension = PackageExtension(name ?? "");
         if (string.IsNullOrEmpty(name) || name.Length != Prefix.Length + 32 + extension.Length || name != Path.GetFileName(name) || !name.StartsWith(Prefix, StringComparison.Ordinal) || !name.EndsWith(extension, StringComparison.Ordinal) || !Guid.TryParseExact(name[Prefix.Length..^extension.Length], "N", out _))
             throw new InvalidDataException("挂载清单包含无效的文件名");
     }
+
     private static void EnsureNoLinks(string game, string target)
     {
         for (var dir = new DirectoryInfo(target); dir != null; dir = dir.Parent)
@@ -257,7 +269,10 @@ public sealed class ResourceSkinService : IResourceSkinService, IDisposable
             if (dir.Exists && (dir.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("挂载目录不能经过符号链接或目录联接");
         }
     }
-    private static string Hash(string path) { using var stream = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(stream)); }
+
+    private static string Hash(string path)
+    { using var stream = File.OpenRead(path); return Convert.ToHexString(SHA256.HashData(stream)); }
+
     private void Save(ResourceSkinState state)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_journal)!);
@@ -265,6 +280,7 @@ public sealed class ResourceSkinService : IResourceSkinService, IDisposable
         try { File.WriteAllText(temp, JsonSerializer.Serialize(state)); File.Move(temp, _journal, true); }
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }
+
     internal static uint ValidatePackage(string path, string packageName)
     {
         if (!packageName.EndsWith(".riftmod.client", StringComparison.OrdinalIgnoreCase)) return ValidateWad(path);
@@ -280,6 +296,7 @@ public sealed class ResourceSkinService : IResourceSkinService, IDisposable
         // A plaintext WAD carrying this suffix still has to pass normal structural checks.
         return ValidateWad(path);
     }
+
     internal static uint ValidateWad(string path)
     {
         using var stream = File.OpenRead(path);
@@ -299,5 +316,7 @@ public sealed class ResourceSkinService : IResourceSkinService, IDisposable
         }
         return count;
     }
-    public void Dispose() { _lifetime.Cancel(); }
+
+    public void Dispose()
+    { _lifetime.Cancel(); }
 }

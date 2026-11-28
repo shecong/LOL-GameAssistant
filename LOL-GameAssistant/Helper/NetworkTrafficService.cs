@@ -3,7 +3,9 @@ using System.Text.Json;
 
 namespace LOL_GameAssistant.Helper;
 
-public enum NetworkModule { Assets, Builds, Augments, Patch, Ranked, Ai, Updates, Rewards, Identity, Lounge, Other, Lcu, Matches, LiveGame, ClientEvents, ClientRpc, LocalAssets }
+public enum NetworkModule
+{ Assets, Builds, Augments, Patch, Ranked, Ai, Updates, Rewards, Identity, Lounge, Other, Lcu, Matches, LiveGame, ClientEvents, ClientRpc, LocalAssets }
+
 public sealed record NetworkModuleInfo(NetworkModule Module, string Name, string Description, bool Local = false);
 public sealed record TrafficSnapshot(NetworkModuleInfo Info, bool Enabled, long Requests, long Blocked, long Uploaded, long Downloaded);
 
@@ -11,6 +13,7 @@ public sealed record TrafficSnapshot(NetworkModuleInfo Info, bool Enabled, long 
 public sealed class NetworkTrafficService
 {
     public static NetworkTrafficService Shared { get; } = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "network-access.json"));
+
     public static IReadOnlyList<NetworkModuleInfo> Modules { get; } = new NetworkModuleInfo[]
     {
         new(NetworkModule.Assets, "图片与游戏资源", "英雄、装备、符文图片及静态数据；本地缓存仍可使用"),
@@ -31,18 +34,23 @@ public sealed class NetworkTrafficService
         new(NetworkModule.ClientEvents, "客户端事件订阅", "本机 WebSocket 事件；关闭会影响状态自动刷新", true),
         new(NetworkModule.ClientRpc, "客户端奖励通信", "本机腾讯客户端 RPC；关闭会影响奖励及商城功能", true)
     };
+
     private sealed class State
     {
         internal bool Enabled = true;
         internal long Requests, Blocked, Uploaded, Downloaded;
         internal readonly HashSet<CancellationTokenSource> Active = [];
     }
+
     private readonly object _gate = new();
     private readonly Dictionary<NetworkModule, State> _states = Enum.GetValues<NetworkModule>().ToDictionary(m => m, _ => new State());
     private readonly string? _path;
     private int _monitoringEnabled;
     public bool MonitoringEnabled => Volatile.Read(ref _monitoringEnabled) != 0;
-    public void SetMonitoringEnabled(bool enabled) { lock (_gate) Interlocked.Exchange(ref _monitoringEnabled, enabled ? 1 : 0); }
+
+    public void SetMonitoringEnabled(bool enabled)
+    { lock (_gate) Interlocked.Exchange(ref _monitoringEnabled, enabled ? 1 : 0); }
+
     public NetworkTrafficService(string? path = null, bool monitoringEnabled = false)
     {
         SetMonitoringEnabled(monitoringEnabled);
@@ -51,7 +59,10 @@ public sealed class NetworkTrafficService
         try { foreach (var module in JsonSerializer.Deserialize<NetworkModule[]>(File.ReadAllText(path)) ?? []) if (_states.TryGetValue(module, out var state)) state.Enabled = false; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { System.Diagnostics.Debug.WriteLine(ex.Message); }
     }
-    public bool IsEnabled(NetworkModule module) { lock (_gate) return _states[module].Enabled; }
+
+    public bool IsEnabled(NetworkModule module)
+    { lock (_gate) return _states[module].Enabled; }
+
     public void SetEnabled(NetworkModule module, bool enabled)
     {
         CancellationTokenSource[] active;
@@ -72,16 +83,21 @@ public sealed class NetworkTrafficService
         }
         foreach (var source in active) try { source.Cancel(); } catch (ObjectDisposedException) { }
     }
+
     public TrafficSnapshot[] Snapshot()
     {
         lock (_gate) return Modules.Select(info => { var s = _states[info.Module]; return new TrafficSnapshot(info, s.Enabled, s.Requests, s.Blocked, s.Uploaded, s.Downloaded); }).ToArray();
     }
-    public void ResetCounters() { lock (_gate) foreach (var s in _states.Values) s.Requests = s.Blocked = s.Uploaded = s.Downloaded = 0; }
+
+    public void ResetCounters()
+    { lock (_gate) foreach (var s in _states.Values) s.Requests = s.Blocked = s.Uploaded = s.Downloaded = 0; }
+
     internal void AddBytes(NetworkModule module, int count, bool upload)
     {
         if (!MonitoringEnabled) return;
         lock (_gate) { if (!MonitoringEnabled) return; if (upload) _states[module].Uploaded += count; else _states[module].Downloaded += count; }
     }
+
     internal Lease Begin(NetworkModule module, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -94,13 +110,18 @@ public sealed class NetworkTrafficService
             return new Lease(this, module, source);
         }
     }
+
     internal sealed class Lease(NetworkTrafficService owner, NetworkModule module, CancellationTokenSource source) : IDisposable
     {
         private int _disposed;
         internal CancellationToken Token => source.Token;
-        public void Dispose() { if (Interlocked.Exchange(ref _disposed, 1) != 0) return; lock (owner._gate) owner._states[module].Active.Remove(source); source.Dispose(); }
+
+        public void Dispose()
+        { if (Interlocked.Exchange(ref _disposed, 1) != 0) return; lock (owner._gate) owner._states[module].Active.Remove(source); source.Dispose(); }
     }
+
     public static HttpMessageHandler Handler(NetworkModule? module = null, HttpMessageHandler? inner = null) => new TrafficHandler(Shared, module, inner ?? new HttpClientHandler());
+
     internal static NetworkModule Classify(Uri? uri)
     {
         if (uri == null) return NetworkModule.Other;
@@ -115,6 +136,7 @@ public sealed class NetworkTrafficService
         if (uri.Host.EndsWith("dragon.leagueoflegends.com", StringComparison.OrdinalIgnoreCase) || uri.Host.EndsWith("communitydragon.org", StringComparison.OrdinalIgnoreCase)) return NetworkModule.Assets;
         return NetworkModule.Other;
     }
+
     internal sealed class TrafficHandler(NetworkTrafficService owner, NetworkModule? module, HttpMessageHandler inner) : DelegatingHandler(inner)
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -131,6 +153,7 @@ public sealed class NetworkTrafficService
             catch { lease.Dispose(); throw; }
         }
     }
+
     private sealed class TrafficContent : HttpContent
     {
         private readonly HttpContent _inner;
@@ -139,23 +162,33 @@ public sealed class NetworkTrafficService
         private readonly bool _upload;
         private readonly CancellationToken _token;
         private readonly Lease? _lease;
+
         internal TrafficContent(HttpContent inner, NetworkTrafficService owner, NetworkModule module, bool upload, CancellationToken token, Lease? lease = null)
         {
             _inner = inner; _owner = owner; _module = module; _upload = upload; _token = token; _lease = lease;
             foreach (var header in inner.Headers) Headers.TryAddWithoutValidation(header.Key, header.Value);
         }
-        protected override bool TryComputeLength(out long length) { length = _inner.Headers.ContentLength ?? -1; return length >= 0; }
+
+        protected override bool TryComputeLength(out long length)
+        { length = _inner.Headers.ContentLength ?? -1; return length >= 0; }
+
         protected override Task<Stream> CreateContentReadStreamAsync() => CreateContentReadStreamAsync(_token);
+
         protected override async Task<Stream> CreateContentReadStreamAsync(CancellationToken cancellationToken) => new TrafficStream(await _inner.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false), _owner, _module, _upload, _token);
+
         protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) => SerializeToStreamAsync(stream, context, _token);
+
         protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken)
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _token);
             var source = await CreateContentReadStreamAsync(linked.Token).ConfigureAwait(false);
             await source.CopyToAsync(stream, linked.Token).ConfigureAwait(false);
         }
-        protected override void Dispose(bool disposing) { if (disposing) { _inner.Dispose(); _lease?.Dispose(); } base.Dispose(disposing); }
+
+        protected override void Dispose(bool disposing)
+        { if (disposing) { _inner.Dispose(); _lease?.Dispose(); } base.Dispose(disposing); }
     }
+
     private sealed class TrafficStream(Stream inner, NetworkTrafficService owner, NetworkModule module, bool upload, CancellationToken token) : Stream
     {
         public override bool CanRead => inner.CanRead;
@@ -163,18 +196,28 @@ public sealed class NetworkTrafficService
         public override bool CanWrite => false;
         public override long Length => inner.Length;
         public override long Position { get => inner.Position; set => throw new NotSupportedException(); }
-        public override int Read(byte[] buffer, int offset, int count) { token.ThrowIfCancellationRequested(); int read = inner.Read(buffer, offset, count); owner.AddBytes(module, read, upload); return read; }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        { token.ThrowIfCancellationRequested(); int read = inner.Read(buffer, offset, count); owner.AddBytes(module, read, upload); return read; }
+
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, token);
             int read = await inner.ReadAsync(buffer, linked.Token).ConfigureAwait(false);
             owner.AddBytes(module, read, upload); return read;
         }
+
         public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) => ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
         public override void Flush() => throw new NotSupportedException();
+
         public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
         public override void SetLength(long value) => throw new NotSupportedException();
+
         public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        protected override void Dispose(bool disposing) { if (disposing) inner.Dispose(); base.Dispose(disposing); }
+
+        protected override void Dispose(bool disposing)
+        { if (disposing) inner.Dispose(); base.Dispose(disposing); }
     }
 }

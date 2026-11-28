@@ -35,20 +35,25 @@ public partial class SettingForm
     {
         var page = new SettingsDashboard
         {
-            Name = "aiSettingsDashboard", AutoScroll = true,
+            Name = "aiSettingsDashboard",
+            AutoScroll = true,
             Size = _settingsSegmentHost.ClientSize,
             Padding = new Padding(20, 12, 20, 20)
         };
         content = new TableLayoutPanel
         {
-            Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1,
-            Margin = Padding.Empty, Padding = Padding.Empty,
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            ColumnCount = 1,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty,
             ColumnStyles = { new ColumnStyle(SizeType.Percent, 100) }
         };
         content.SuspendLayout();
         content.Controls.Add(new AntdUI.Label
         {
-            Text = "AI 与推荐", AutoSize = true,
+            Text = "AI 与推荐",
+            AutoSize = true,
             Font = new Font(UiMetrics.FontFamily, 18F, FontStyle.Bold),
             Margin = new Padding(0, 0, 0, 4)
         });
@@ -60,8 +65,12 @@ public partial class SettingForm
     {
         var card = new AiSettingsCard
         {
-            Name = name, Dock = DockStyle.Top, Radius = 12, AutoSize = true,
-            Padding = new Padding(16), Margin = new Padding(0, 0, 0, 16)
+            Name = name,
+            Dock = DockStyle.Top,
+            Radius = 12,
+            AutoSize = true,
+            Padding = new Padding(16),
+            Margin = new Padding(0, 0, 0, 16)
         };
         var rows = CreateSegmentLayout();
         rows.Padding = Padding.Empty;
@@ -83,29 +92,40 @@ public partial class SettingForm
         page.Padding = new Padding(20, 12, 20, 20);
         var content = new TableLayoutPanel
         {
-            Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1,
-            Margin = Padding.Empty, Padding = Padding.Empty
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            ColumnCount = 1,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty
         };
         content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         content.SuspendLayout();
         var heading = new AntdUI.Label
         {
-            Text = "对局自动化", AutoSize = true,
+            Text = "对局自动化",
+            AutoSize = true,
             Font = new Font(UiMetrics.FontFamily, 18F, FontStyle.Bold),
             Margin = new Padding(0, 0, 0, 4)
         };
         content.Controls.Add(heading);
         var columns = new TableLayoutPanel
         {
-            Name = "matchSettingsColumns", Dock = DockStyle.Top, AutoSize = true,
-            ColumnCount = 2, RowCount = 1, Margin = Padding.Empty
+            Name = "matchSettingsColumns",
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            ColumnCount = 2,
+            RowCount = 1,
+            Margin = Padding.Empty
         };
         columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         TableLayoutPanel Stack() => new()
         {
-            Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1,
-            Margin = Padding.Empty, Padding = Padding.Empty,
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            ColumnCount = 1,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty,
             ColumnStyles = { new ColumnStyle(SizeType.Percent, 100) }
         };
         var left = Stack();
@@ -120,8 +140,12 @@ public partial class SettingForm
         {
             var card = new SettingsCard
             {
-                Name = name, Dock = DockStyle.Top, AutoSize = false,
-                Radius = 12, Padding = new Padding(16), Margin = new Padding(0, 0, 0, 16)
+                Name = name,
+                Dock = DockStyle.Top,
+                AutoSize = false,
+                Radius = 12,
+                Padding = new Padding(16),
+                Margin = new Padding(0, 0, 0, 16)
             };
             var rows = CreateSegmentLayout();
             rows.Padding = Padding.Empty;

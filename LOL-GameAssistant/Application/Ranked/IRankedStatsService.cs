@@ -6,6 +6,7 @@ namespace LOL_GameAssistant.Application.Ranked;
 public interface IRankedStatsService
 {
     void ResetClientContext() { }
+
     /// <summary>按玩家标识读取排位概况，支持当前账号查询方式。</summary>
     Task<RankedOverview?> GetAsync(
         string puuid,

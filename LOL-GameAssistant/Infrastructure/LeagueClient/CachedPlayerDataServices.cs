@@ -18,7 +18,9 @@ internal sealed class CachedPlayerProfileService : IPlayerProfileService
     private string? _currentPuuid;
     private long _generation;
     private readonly object _accountSync = new();
-    public void ResetClientContext() { lock (_accountSync) { Interlocked.Increment(ref _generation); _currentPuuid = null; } _inner.ResetClientContext(); }
+
+    public void ResetClientContext()
+    { lock (_accountSync) { Interlocked.Increment(ref _generation); _currentPuuid = null; } _inner.ResetClientContext(); }
 
     internal CachedPlayerProfileService(IPlayerProfileService inner, string? root = null,
         Func<CancellationToken, Task<string>>? context = null)
@@ -66,6 +68,7 @@ internal sealed class CachedPlayerProfileService : IPlayerProfileService
     public Task<PlayerProfile?> FindByNameAsync(string gameName, CancellationToken cancellationToken = default) =>
         ReadWithMetadata($"name:{gameName.Trim()}",
             token => _inner.FindByNameAsync(gameName, token), cancellationToken);
+
     private async Task<PlayerProfile?> ReadWithMetadata(string key, Func<CancellationToken, Task<PlayerProfile?>> read,
         CancellationToken token, bool share = true, TimeSpan? freshness = null)
     {
@@ -92,7 +95,10 @@ internal sealed class CachedPlayerProfileService : IPlayerProfileService
 internal sealed class CachedRankedStatsService : IRankedStatsService
 {
     private string? _currentPuuid;
-    public void ResetClientContext() { _currentPuuid = null; _inner.ResetClientContext(); }
+
+    public void ResetClientContext()
+    { _currentPuuid = null; _inner.ResetClientContext(); }
+
     private readonly IRankedStatsService _inner;
     private readonly LocalDataCache<Snapshot> _cache;
     private readonly Func<CancellationToken, Task<string>> _context;
@@ -217,7 +223,9 @@ internal sealed partial class CachedMatchHistoryService : IMatchHistoryService, 
             }, deadline.Token).ConfigureAwait(false);
             return result.Value == null ? null : new MatchHistoryResponse
             {
-                Games = result.Value.Games, IsCached = result.Cached, AcquiredAt = result.AcquiredAt
+                Games = result.Value.Games,
+                IsCached = result.Cached,
+                AcquiredAt = result.AcquiredAt
             };
         }
         finally { _pendingPages.TryRemove(new KeyValuePair<(string, string, int, int), Lazy<Task<MatchHistoryResponse?>>>(key, request)); }

@@ -17,6 +17,7 @@ public sealed class SkinCoreModeTests
         Assert.Equal(1, classic.Calls); Assert.Equal(0, hybrid.Calls);
         Assert.Equal(SkinCoreMode.KernelRelay, router.Mode);
     }
+
     [Fact]
     public async Task RankBorderUsesClassicChannelWithoutChangingSelectedHeroMode()
     {
@@ -27,14 +28,18 @@ public sealed class SkinCoreModeTests
         await router.InvokeAsync(["rank-border-catalog"], default);
         await router.InvokeAsync(["rank-border-auto", "cn16.21.regalia.v1", "CHALLENGER"], default);
         await router.InvokeAsync(["catalog"], default);
-        Assert.Equal(2, classic.Calls);Assert.Equal(1, hybrid.Calls);
+        Assert.Equal(2, classic.Calls); Assert.Equal(1, hybrid.Calls);
         Assert.Equal(SkinCoreMode.KernelRelay, router.Mode);
     }
+
     private sealed class Transport(Func<Task<SkinCoreReply>> invoke) : ISkinCoreTransport
     {
         public int Calls;
-        public Task<SkinCoreReply> InvokeAsync(IReadOnlyList<string> args, CancellationToken token) { Calls++; return invoke(); }
+
+        public Task<SkinCoreReply> InvokeAsync(IReadOnlyList<string> args, CancellationToken token)
+        { Calls++; return invoke(); }
     }
+
     [Fact]
     public async Task ExplicitSelectionRoutesWithoutFallbackEvenOnUnknownWrite()
     {
@@ -49,6 +54,7 @@ public sealed class SkinCoreModeTests
         await router.InvokeAsync(["catalog"], default);
         Assert.Equal(2, classic.Calls);
     }
+
     [Fact]
     public async Task InFlightRequestPreventsModeSwitchAndKeepsOriginalBackend()
     {
@@ -62,6 +68,7 @@ public sealed class SkinCoreModeTests
         router.SetMode(SkinCoreMode.KernelRelay);
         Assert.Equal(SkinCoreMode.KernelRelay, router.Mode); Assert.Equal(0, hybrid.Calls);
     }
+
     [Fact]
     public void ServiceRequiresDisabledCoreAndRejectsInvalidModes()
     {

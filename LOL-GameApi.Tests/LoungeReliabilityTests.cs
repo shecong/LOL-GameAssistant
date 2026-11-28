@@ -168,14 +168,19 @@ public sealed class LoungeReliabilityTests
     private sealed class ManualClock : TimeProvider
     {
         private DateTimeOffset _now = DateTimeOffset.UtcNow;
+
         public override DateTimeOffset GetUtcNow() => _now;
+
         public void Advance(TimeSpan duration) => _now += duration;
     }
 
     private sealed class Folder : IDisposable
     {
         public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "lounge-reliability-" + Guid.NewGuid().ToString("N"));
+
         public Folder() => Directory.CreateDirectory(Path);
-        public void Dispose() { SqliteConnection.ClearAllPools(); Directory.Delete(Path, true); }
+
+        public void Dispose()
+        { SqliteConnection.ClearAllPools(); Directory.Delete(Path, true); }
     }
 }

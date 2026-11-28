@@ -7,11 +7,13 @@ namespace LOL_GameAssistant.UiTests;
 public sealed class PenguPlayerStatisticsTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "pengu-statistics", Guid.NewGuid().ToString("N"));
+
     [Fact]
     public void CardUsesChatFormattingIncludingTruncationAndUnknownResults()
     {
         var assessment = new RecentModePerformanceAssessment(MatchPerformanceTier.Medium, 60, 50, 40,
-            "same assessment", 4.499, true) { UsesAllModes = true };
+            "same assessment", 4.499, true)
+        { UsesAllModes = true };
         var card = PenguPlayerStatistic.FromAssessment(assessment);
         string chat = ChampSelectKdaAnnouncementBuilder.FormatPlayer(new(1, assessment, "Player"));
         Assert.Equal("4.49", card.Kda);
@@ -50,5 +52,6 @@ public sealed class PenguPlayerStatisticsTests : IDisposable
         Assert.False(Directory.Exists(_root));
     }
 
-    public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
+    public void Dispose()
+    { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
 }

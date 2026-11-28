@@ -40,7 +40,8 @@ public sealed class HomeRecordCompactLayoutTests
             stats.AugmentIds = Enumerable.Range(900001, augmentCount).ToList();
             using var card = new RecordForm(
                 Service<IMatchHistoryService>((_, _) => Task.FromResult<MatchDetail?>(detail)),
-                Service<IGameAssetService>((_, _) => Task.FromResult<GameAsset?>(null))) { Width = width };
+                Service<IGameAssetService>((_, _) => Task.FromResult<GameAsset?>(null)))
+            { Width = width };
             card.setInfo(new MatchHistoryGame { Participants = detail.participants }, "player-1", detail)
                 .GetAwaiter().GetResult();
             card.PerformLayout();

@@ -1,6 +1,6 @@
+using LOL_GameAssistant.Domain.Skins;
 using System.Globalization;
 using System.Text.RegularExpressions;
-using LOL_GameAssistant.Domain.Skins;
 
 namespace LOL_GameAssistant.Infrastructure.Skins;
 
@@ -12,6 +12,7 @@ public sealed partial class NativeSkinCoreService
     private SkinCoreReply? _cameraActivation;
 
     public Task<SkinCoreReply> GetCameraAsync(CancellationToken token = default) => RunAsync(CameraStatusAsync, token);
+
     public Task<SkinCoreReply> BeginCameraAsync(CancellationToken token = default) =>
         RunAsync(async (revision, ct) =>
         {
@@ -26,8 +27,10 @@ public sealed partial class NativeSkinCoreService
             }
             return state;
         }, token);
+
     public Task<SkinCoreReply> EndCameraAsync(string session, CancellationToken token = default) =>
         RunAsync((revision, ct) => RestoreCameraInternalAsync(revision, session, ct, endActivation: true), token);
+
     public Task<SkinCoreReply> SetCameraAsync(string session, float distance, CancellationToken token = default) =>
         RunAsync(async (revision, ct) =>
         {
@@ -36,6 +39,7 @@ public sealed partial class NativeSkinCoreService
             if (state.Session != session) throw new SkinCoreException("stale_session");
             return await WriteCameraAsync(revision, state, distance, ct).ConfigureAwait(false);
         }, token);
+
     public Task<SkinCoreReply> RestoreCameraAsync(string session, CancellationToken token = default) =>
         RunAsync((revision, ct) => RestoreCameraInternalAsync(revision, session, ct), token);
 
@@ -65,6 +69,7 @@ public sealed partial class NativeSkinCoreService
     }
 
     private static bool ValidCameraDistance(float value) => float.IsFinite(value) && value is >= 600 and <= 1700;
+
     private static void ValidateCamera(SkinCoreReply state, bool write = false)
     {
         if (!state.Ok || !state.Independent || state.OriginalRequired || state.TransportHookReleased != true ||
@@ -73,6 +78,7 @@ public sealed partial class NativeSkinCoreService
             !float.IsFinite(state.CameraDefaultViewDistance) || state.CameraDefaultViewDistance is < 100 or > 10000 || !state.StateVerified)
             throw new SkinCoreException("invalid_camera_reply", write);
     }
+
     private async Task<SkinCoreReply> CameraStatusAsync(long revision, CancellationToken token)
     {
         var state = await transport.InvokeAsync(["camera-status"], token).ConfigureAwait(false);
@@ -91,6 +97,7 @@ public sealed partial class NativeSkinCoreService
         }
         return state;
     }
+
     private async Task<SkinCoreReply> RestoreCameraInternalAsync(long revision, string session, CancellationToken token, bool endActivation = false)
     {
         if (_cameraSession != session) throw new SkinCoreException("camera_baseline_unavailable");
@@ -112,6 +119,7 @@ public sealed partial class NativeSkinCoreService
         if (endActivation) _cameraActivation = null;
         return restored;
     }
+
     private async Task<SkinCoreReply> WriteCameraAsync(long revision, SkinCoreReply state, float distance, CancellationToken token)
     {
         Check(revision); token.ThrowIfCancellationRequested();

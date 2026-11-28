@@ -1,5 +1,5 @@
-using System.Runtime.InteropServices;
 using FlaUI.Core.WindowsAPI;
+using System.Runtime.InteropServices;
 
 namespace LOL_GameAssistant.Infrastructure.LeagueClient;
 
@@ -63,7 +63,7 @@ internal static class TclsLoginKeyboard
         }
         void Tap(ushort scan)
         {
-            token.ThrowIfCancellationRequested();guard();
+            token.ThrowIfCancellationRequested(); guard();
             Send(scan, false);
             try { Wait(60); }
             finally { Send(scan, true); }
@@ -71,8 +71,8 @@ internal static class TclsLoginKeyboard
         }
         void Modified(ushort scan, Action action)
         {
-            guard();Send(scan, false);
-            try { Wait(60);action(); }
+            guard(); Send(scan, false);
+            try { Wait(60); action(); }
             finally { Send(scan, true); }
             Wait(80);
         }
@@ -87,20 +87,32 @@ internal static class TclsLoginKeyboard
     }
 
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
-    [StructLayout(LayoutKind.Sequential)] private struct GuiThreadInfo
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GuiThreadInfo
     {
         public int Size, Flags;
         public IntPtr Active, Focus, Capture, MenuOwner, MoveSize, Caret;
         public Rect CaretBounds;
     }
+
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+
     [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread, ref GuiThreadInfo info);
+
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect bounds);
+
     [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr window, uint flags);
+
     [DllImport("user32.dll")] private static extern IntPtr GetKeyboardLayout(uint thread);
+
     [DllImport("user32.dll")] private static extern short GetKeyState(int key);
+
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern short VkKeyScanEx(char character, IntPtr layout);
+
     [DllImport("user32.dll")] private static extern uint MapVirtualKeyEx(uint code, uint type, IntPtr layout);
 }

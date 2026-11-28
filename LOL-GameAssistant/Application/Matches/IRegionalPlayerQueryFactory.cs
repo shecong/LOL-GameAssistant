@@ -16,5 +16,6 @@ public sealed record PlayerQueryServices(IPlayerProfileService Profiles, IMatchH
 public interface IRegionalPlayerQueryFactory
 {
     IReadOnlyList<PlayerQueryRegion> Regions { get; }
+
     PlayerQueryServices Create(string? platform);
 }

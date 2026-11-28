@@ -5,11 +5,15 @@ internal sealed class DeferredPageHost : UserControl, IThemeAware
 {
     private readonly Func<Control> _factory;
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 35 };
+
     private readonly Label _status = new()
     {
-        Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter,
-        Text = "正在加载页面…", AutoEllipsis = true
+        Dock = DockStyle.Fill,
+        TextAlign = ContentAlignment.MiddleCenter,
+        Text = "正在加载页面…",
+        AutoEllipsis = true
     };
+
     private readonly Button _retry = new() { Dock = DockStyle.Bottom, Height = 40, Text = "重新加载", Visible = false };
     private bool _loaded;
     private bool _loading;

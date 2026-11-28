@@ -1,17 +1,17 @@
-using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
-using LOL_GameAssistant.Application.Ranked;
-using LOL_GameAssistant.Domain.Ranked;
 using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.Application.Matches;
 using LOL_GameAssistant.Application.Players;
 using LOL_GameAssistant.Application.Profiles;
+using LOL_GameAssistant.Application.Ranked;
 using LOL_GameAssistant.Bootstrap;
 using LOL_GameAssistant.Domain.GameData;
 using LOL_GameAssistant.Domain.MatchAnalysis;
 using LOL_GameAssistant.Domain.Matches;
 using LOL_GameAssistant.Domain.Players;
+using LOL_GameAssistant.Domain.Ranked;
 using LOL_GameAssistant.Helper;
 using System.Drawing.Drawing2D;
+using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
 
 namespace LOL_GameAssistant.BaseViewForm
 {
@@ -27,11 +27,16 @@ namespace LOL_GameAssistant.BaseViewForm
         private readonly IMatchHistoryService _matchHistoryService;
         private readonly IGameAssetService _gameAssetService;
         private readonly IRankedStatsService? _rankedStatsService;
+
         private readonly AntdUI.Label _rankLabel = new()
         {
-            Name = "lblRank", BackColor = Color.Transparent, Visible = false,
-            Font = new Font("Microsoft YaHei UI", 8F), TextAlign = ContentAlignment.MiddleLeft
+            Name = "lblRank",
+            BackColor = Color.Transparent,
+            Visible = false,
+            Font = new Font("Microsoft YaHei UI", 8F),
+            TextAlign = ContentAlignment.MiddleLeft
         };
+
         private string _position;
         private readonly bool _isBot;
         private readonly bool _isAlly;
@@ -42,6 +47,7 @@ namespace LOL_GameAssistant.BaseViewForm
 
         /// <summary>单次获取摘要；只有最近十场的展示行读取详情。</summary>
         private const int HistoryFetchCount = MatchDataPolicy.SummaryLimit;
+
         private static readonly TimeSpan MaximumLoadDuration = MatchDataPolicy.LoadTimeout;
         private string _loadingStage = "战绩列表";
         private Image? _ownedProfileImage;
@@ -63,11 +69,13 @@ namespace LOL_GameAssistant.BaseViewForm
 
         /// <summary>当前卡片对应玩家的 puuid（供开黑检测结果回填）。</summary>
         public string? Puuid => _playerPuuid;
+
         internal void UpdatePosition(string? position)
         {
             _position = position?.Trim() ?? "";
             RecalcHeaderLayout();
         }
+
         /// <summary>将玩家近期战绩区域滚动到顶部。</summary>
         public void ScrollMatchesToTop() => panelMatches.AutoScrollPosition = Point.Empty;
 
@@ -339,7 +347,9 @@ namespace LOL_GameAssistant.BaseViewForm
                 });
                 var retry = new AntdUI.Button
                 {
-                    Name = "btnRetryHistory", Text = "重新加载", Size = new Size(100, 32),
+                    Name = "btnRetryHistory",
+                    Text = "重新加载",
+                    Size = new Size(100, 32),
                     Location = new Point(8, 64)
                 };
                 retry.Click += async (_, _) => await StartLoadAsync();
@@ -351,6 +361,7 @@ namespace LOL_GameAssistant.BaseViewForm
 
         private Task? _initialLoad;
         internal bool RefreshPlayerData;
+
         internal Task EnsureDataLoadedAsync() => _loadStarted ? _initialLoad ?? Task.CompletedTask : _initialLoad = StartLoadAsync();
 
         private async Task StartLoadAsync()
@@ -548,14 +559,17 @@ namespace LOL_GameAssistant.BaseViewForm
                 ControlLifetime.ClearAndDispose(panelMatches);
                 if (games.Count == 0 && history.Games.MissingSummaryCount > 0) panelMatches.Controls.Add(new AntdUI.Label
                 {
-                    Text = history.Games.DataWarning, Height = 48,
-                    ForeColor = UiTheme.Palette.TextSecondary, Padding = new Padding(8)
+                    Text = history.Games.DataWarning,
+                    Height = 48,
+                    ForeColor = UiTheme.Palette.TextSecondary,
+                    Padding = new Padding(8)
                 });
                 foreach (var game in games)
                 {
                     var row = new RecentMatchRow(_gameAssetService, _matchHistoryService)
                     {
-                        Width = Math.Max(100, panelMatches.ClientSize.Width - 18), Height = RecentMatchRow.RowHeight
+                        Width = Math.Max(100, panelMatches.ClientSize.Width - 18),
+                        Height = RecentMatchRow.RowHeight
                     };
                     row.UseReferenceLayout();
                     panelMatches.Controls.Add(row);
@@ -564,7 +578,10 @@ namespace LOL_GameAssistant.BaseViewForm
                 }
                 if (games.Count == 0 && history.Games.MissingSummaryCount == 0) panelMatches.Controls.Add(new AntdUI.Label
                 {
-                    Text = HistoryFilter == LiveHistoryFilter.CurrentMode ? "已获取摘要中暂无当前模式战绩" : "暂无战绩", AutoSize = true, ForeColor = UiTheme.Palette.TextSecondary, Padding = new Padding(8)
+                    Text = HistoryFilter == LiveHistoryFilter.CurrentMode ? "已获取摘要中暂无当前模式战绩" : "暂无战绩",
+                    AutoSize = true,
+                    ForeColor = UiTheme.Palette.TextSecondary,
+                    Padding = new Padding(8)
                 });
             }
             finally { panelMatches.ResumeLayout(); }
@@ -577,6 +594,7 @@ namespace LOL_GameAssistant.BaseViewForm
             RecentSampleSize = results.Length;
             OverviewChanged?.Invoke(this, EventArgs.Empty);
         }
+
         private async Task CompleteAssessmentAsync(MatchHistoryResponse matchlists)
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCancellation.Token);
@@ -624,6 +642,7 @@ namespace LOL_GameAssistant.BaseViewForm
             _historySnapshot = snapshot;
             return snapshot.Data;
         }
+
         /// <summary>评分和胜负只读取已获取摘要，不随详情成功数量变化。</summary>
         private Task<RecentModePerformanceAssessment> ApplyLivePerformanceTagAsync(
             MatchHistoryResponse firstPage,
@@ -907,7 +926,6 @@ namespace LOL_GameAssistant.BaseViewForm
         }
 
         private double _glowAlpha;
-
     }
 
     /// <summary>玩家卡片完成同队列近期 KDA 计算后，提供给对局页汇总的一项结果。</summary>

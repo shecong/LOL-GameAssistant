@@ -14,8 +14,21 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
     private bool _syncingEnabled;
     private readonly AntdUI.Switch _enabled = new() { Name = "SkinCoreEnabled", Width = 52, Height = 30 };
     private readonly AntdUI.Input _search = new() { Name = "SkinSearch", Dock = DockStyle.Top, Height = 48, PlaceholderText = "搜索皮肤、品质或模型" };
-    private readonly AntdUI.Select _entries = new() { Name = "HeroSkinEntries", Dock = DockStyle.Top, Height = 56, List = true, MaxCount = 12,
-        DropDownArrow = true, DropDownRadius = 10, AutoText = false, Font = new Font(UiMetrics.FontFamily, 11), PlaceholderText = "请先启用并读取当前英雄" };
+
+    private readonly AntdUI.Select _entries = new()
+    {
+        Name = "HeroSkinEntries",
+        Dock = DockStyle.Top,
+        Height = 56,
+        List = true,
+        MaxCount = 12,
+        DropDownArrow = true,
+        DropDownRadius = 10,
+        AutoText = false,
+        Font = new Font(UiMetrics.FontFamily, 11),
+        PlaceholderText = "请先启用并读取当前英雄"
+    };
+
     private readonly AntdUI.Button _refresh = new() { Name = "SkinActionRefresh", Text = "读取当前英雄", Width = 146, Height = 42, Margin = new Padding(0, 8, 12, 4) };
     private readonly AntdUI.Button _restore = new() { Name = "SkinActionRestore", Text = "恢复基础皮肤", Width = 146, Height = 42, Margin = new Padding(0, 8, 0, 4) };
     private readonly AntdUI.Button _stop = new() { Name = "SkinActionStop", Text = "恢复原皮并停用", Width = 146, Height = 42, Margin = new Padding(12, 8, 0, 4) };
@@ -118,11 +131,13 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
     {
         if (!_disposing && !IsDisposed) FilterEntries();
     }
+
     private void PageVisibleChanged(object? sender, EventArgs e)
     {
         _syncingEnabled = true; try { _enabled.Checked = _core.Enabled; } finally { _syncingEnabled = false; }
         UpdateButtons(); if (Visible) _ = UpdatePreviewAsync();
     }
+
     private void SkinEngineChanged()
     {
         if (_disposing || IsDisposed) return;
@@ -131,6 +146,7 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
         if (!_core.Enabled) { ResetSession(); UpdateActivity(); }
         UpdateButtons();
     }
+
     private void CancelPageRequests()
     {
         // Remove the owned reference before cancellation can trigger callbacks.
@@ -139,6 +155,7 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
         try { requests.Cancel(); }
         finally { requests.Dispose(); }
     }
+
     private async Task ToggleEnabledAsync()
     {
         try
@@ -156,6 +173,7 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
         HotkeySettingsChanged?.Invoke();
         _status.Text = UiLanguage.T(_enabled.Checked ? "功能已启用，等待读取当前对局。" : "功能已关闭；已开始的请求可能已执行，当前皮肤不会自动还原。");
     }
+
     private void UpdateActivity()
     {
         if (_disposing || Disposing || IsDisposed) return;
@@ -169,6 +187,7 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
         }
         UpdateButtons();
     }
+
     public void OnGamePhaseChanged(bool inProgress, bool champSelect = false)
     {
         if (_inProgress == inProgress && _champSelect == champSelect) return;
@@ -179,6 +198,7 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
         UpdateActivity();
         if (!inProgress && _core.Enabled) _status.Text = UiLanguage.T("当前不在对局中，等待读取下一次对局状态。");
     }
+
     private void ResetSession()
     {
         ResetSkinPopularity();
@@ -196,6 +216,7 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
         ResetObjectSelection(); _skinPickerCategory = SkinPickerCategory.Hero;
         _current.Text = UiLanguage.T("尚未连接游戏"); UpdateButtons();
     }
+
     private void FilterEntries()
     {
         var previous = SelectedSkinEntry;
@@ -213,7 +234,7 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
             {
                 _entries.Items.Clear();
                 foreach (var entry in _filtered) _entries.Items.Add(new AntdUI.SelectItem(GetSkinQualityPrefix(entry), entry.EntryId)
-                    { SubText = GetSkinListName(entry), Fore = SkinQualityStyle.Foreground(GetSkinQuality(entry), UiTheme.Palette), ForeSub = UiTheme.Palette.TextPrimary });
+                { SubText = GetSkinListName(entry), Fore = SkinQualityStyle.Foreground(GetSkinQuality(entry), UiTheme.Palette), ForeSub = UiTheme.Palette.TextPrimary });
                 _entries.SelectedIndex = previous == null ? -1 : _filtered.FindIndex(e => SkinGroupNumber(e) == SkinGroupNumber(previous));
             }
             UpdateVariantSelection(previous?.EntryId);
@@ -222,6 +243,7 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
         UpdateSkinQualityColors(UiTheme.Palette);
         UpdateButtons();
     }
+
     private void UpdateButtons()
     {
         if (_disposing || IsDisposed) return;
@@ -237,6 +259,7 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
         UpdateCoreModeControls();
         UpdateRankBorderButtons();
     }
+
     private async Task StopAsync()
     {
         if (_disposing || !_inProgress || _busy || _refreshing || _catalog == null || _pageRequests == null || !_core.Enabled) return;
@@ -244,22 +267,27 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
         _busy = true; _enabled.Enabled = false; CancelHotkeyRequests(); UpdateButtons();
         _status.Text = UiLanguage.T("正在恢复并停用…");
         string outcome = "功能已停用，但恢复结果未确认。请退出对局释放驻留核心。";
-        try {
+        try
+        {
             var result = await _core.StopAsync(session, token);
             if (result.StateVerified) RememberSkin(_catalog, null);
             outcome = BuildStopMessage(result);
         }
-        catch (Exception error) {
+        catch (Exception error)
+        {
             if (!_disposing && !IsDisposed) { ShowError(error); outcome = _status.Text + "\n" + UiLanguage.T("功能已停用，但恢复结果未确认。请退出对局释放驻留核心。"); }
         }
-        finally {
+        finally
+        {
             _core.SetEnabled(false);
-            if (!_disposing && !IsDisposed) {
+            if (!_disposing && !IsDisposed)
+            {
                 _enabled.Checked = false; _enabled.Enabled = true; _busy = false;
                 ResetSession(); UpdateButtons(); _status.Text = UiLanguage.T(outcome);
             }
         }
     }
+
     internal static string BuildStopMessage(SkinCoreReply result)
     {
         bool hero = result.HeroRestoreVerified ?? result.StateVerified;
@@ -277,6 +305,7 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
             return restored + "核心仍在游戏进程内，请退出对局释放。";
         return restored + "游戏内核心卸载尚未核验。";
     }
+
     private async Task RefreshAsync()
     {
         if (_disposing || !_inProgress || _busy || _refreshing || !_core.Enabled || _pageRequests == null) return;
@@ -298,13 +327,18 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
             _ = UpdatePreviewAsync();
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { if (!IsDisposed && revision == Interlocked.Read(ref _revision)) {
-            _retryCatalogRead = !catalogRead && ex is SkinCoreException { OutcomeUnknown: false } error &&
-                error.Code is "game_window_not_found" or "local_player_unavailable" or "profile_code_not_ready";
-            ResetSession(); ShowError(ex);
-        } }
+        catch (Exception ex)
+        {
+            if (!IsDisposed && revision == Interlocked.Read(ref _revision))
+            {
+                _retryCatalogRead = !catalogRead && ex is SkinCoreException { OutcomeUnknown: false } error &&
+                    error.Code is "game_window_not_found" or "local_player_unavailable" or "profile_code_not_ready";
+                ResetSession(); ShowError(ex);
+            }
+        }
         finally { _refreshing = false; if (!IsDisposed) UpdateButtons(); }
     }
+
     private async Task ChangeAsync(bool restore)
     {
         if (_champSelect && !_inProgress && !restore && !_disposing && _core.Enabled && _catalog != null && SelectedSkinEntry is { } pending)
@@ -339,6 +373,7 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
         catch (Exception ex) { if (!IsDisposed && revision == Interlocked.Read(ref _revision)) { ResetSession(); ShowError(ex); } }
         finally { _busy = false; if (!IsDisposed) UpdateButtons(); }
     }
+
     private void RememberSkin(SkinCoreReply catalog, SkinEntry? entry)
     {
         _rememberedSessions.Add(catalog.Session);
@@ -392,38 +427,38 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
         string message = error is SkinCoreException uncertain && uncertain.OutcomeUnknown
             ? "请求结果未确认，动作可能已执行。请读取状态，勿自动重试。"
             : error is SkinCoreException core ? core.Code switch
-        {
-            "core_files_missing" => "核心文件缺失，请重新安装完整运行包。",
-            "hybrid_files_missing" => "混合模式文件缺失，请先构建并部署 SkinCoreHybrid 运行文件。",
-            "kernel_driver_unavailable" => "驱动通道不可用。请确认 SkinCoreRelay 已安装并启动，且以管理员身份运行助手；可在退出对局并关闭功能后切回经典模式。",
-            "kernel_protocol_mismatch" => "驱动协议版本不匹配，请安装配套版本的驱动。",
-            "kernel_submit_failed" => "驱动未接受请求，本次未执行换肤。",
-            "game_window_not_found" => "未检测到游戏对局，请进入游戏后刷新。",
-            "independent_game_version_not_supported" => "当前游戏版本尚未适配，已停止调用。",
-            "profile_signature_missing" => "当前版本缺少可验证的定位特征。请查看诊断中的具体功能并更新定位规则。",
-            "profile_signature_ambiguous" => "当前版本的定位结果不唯一，已停止操作。请更新定位规则。",
-            "profile_schema_not_verified" => "当前版本的数据布局尚未核验，已停止操作。请更新结构适配。",
-            "profile_code_not_ready" => "游戏代码尚未可读，请进入对局后重新读取。",
-            "independent_skin_layer_not_verified" => "当前皮肤层或模型不兼容，已停止换肤。请恢复正常形态后重新读取。",
-            "object_list_not_verified" => "对象列表尚未核验，请在对局中重新读取小兵与眼位。",
-            "object_team_not_verified" => "未能从当前小兵与眼位判定阵营（16.23 的阵营字段已改位）。请保留双方小兵后重新读取。",
-            "object_skin_layer_not_verified" => "对象皮肤层未通过校验，本次未写入。请重新读取后再试。",
-            "ward_skin_not_in_catalog" => "该眼位皮肤不在当前版本的目录中，请重新读取眼位列表。",
-            "request_outcome_unknown" => "请求结果未确认，动作可能已执行。请读取状态，勿自动重试。",
-            "standard_windows_hook_rejected" => "Windows 拒绝核心连接，未继续加载。",
-            "message_post_failed" when core.Details?.Win32 == 5 => "核心消息被拒绝访问。请检查助手与游戏的权限级别，以及网吧管控策略。",
-            "message_post_failed" => "向游戏线程发送消息失败，请查看诊断日志中的 Win32 错误码。",
-            "core_response_timeout" => "游戏端未在期限内返回响应，请待对局加载稳定后读取；若持续出现，请检查诊断日志。",
-            "host_response_timeout" => "核心宿主超过 9 秒未完成，请检查机器负载与核心运行情况。",
-            "response_wait_failed" => "等待核心响应失败，请查看诊断日志。",
-            "request_expired" => "核心请求已过期，请待游戏加载稳定后重新读取。",
-            "host_start_failed" when core.Details?.Win32 is 193 or 216 => "核心宿主无法启动，文件格式或系统架构不兼容，请检查完整运行包与 Windows 位数。",
-            "host_start_failed" => "核心宿主启动失败，请检查运行包和诊断日志。",
-            "load_own_bridge_failed" => "核心 DLL 加载失败，请检查运行包完整性、文件位数与访问权限。",
-            "stale_session" => "对局已变化，请重新读取当前英雄。",
-            "hero_baseline_unavailable" => "没有可恢复的本局原始皮肤记录；功能已停用，请退出对局释放核心。",
-            _ => $"核心连接失败：{core.Code}"
-        } : $"操作失败：{error.Message}";
+            {
+                "core_files_missing" => "核心文件缺失，请重新安装完整运行包。",
+                "hybrid_files_missing" => "混合模式文件缺失，请先构建并部署 SkinCoreHybrid 运行文件。",
+                "kernel_driver_unavailable" => "驱动通道不可用。请确认 SkinCoreRelay 已安装并启动，且以管理员身份运行助手；可在退出对局并关闭功能后切回经典模式。",
+                "kernel_protocol_mismatch" => "驱动协议版本不匹配，请安装配套版本的驱动。",
+                "kernel_submit_failed" => "驱动未接受请求，本次未执行换肤。",
+                "game_window_not_found" => "未检测到游戏对局，请进入游戏后刷新。",
+                "independent_game_version_not_supported" => "当前游戏版本尚未适配，已停止调用。",
+                "profile_signature_missing" => "当前版本缺少可验证的定位特征。请查看诊断中的具体功能并更新定位规则。",
+                "profile_signature_ambiguous" => "当前版本的定位结果不唯一，已停止操作。请更新定位规则。",
+                "profile_schema_not_verified" => "当前版本的数据布局尚未核验，已停止操作。请更新结构适配。",
+                "profile_code_not_ready" => "游戏代码尚未可读，请进入对局后重新读取。",
+                "independent_skin_layer_not_verified" => "当前皮肤层或模型不兼容，已停止换肤。请恢复正常形态后重新读取。",
+                "object_list_not_verified" => "对象列表尚未核验，请在对局中重新读取小兵与眼位。",
+                "object_team_not_verified" => "未能从当前小兵与眼位判定阵营（16.23 的阵营字段已改位）。请保留双方小兵后重新读取。",
+                "object_skin_layer_not_verified" => "对象皮肤层未通过校验，本次未写入。请重新读取后再试。",
+                "ward_skin_not_in_catalog" => "该眼位皮肤不在当前版本的目录中，请重新读取眼位列表。",
+                "request_outcome_unknown" => "请求结果未确认，动作可能已执行。请读取状态，勿自动重试。",
+                "standard_windows_hook_rejected" => "Windows 拒绝核心连接，未继续加载。",
+                "message_post_failed" when core.Details?.Win32 == 5 => "核心消息被拒绝访问。请检查助手与游戏的权限级别，以及网吧管控策略。",
+                "message_post_failed" => "向游戏线程发送消息失败，请查看诊断日志中的 Win32 错误码。",
+                "core_response_timeout" => "游戏端未在期限内返回响应，请待对局加载稳定后读取；若持续出现，请检查诊断日志。",
+                "host_response_timeout" => "核心宿主超过 9 秒未完成，请检查机器负载与核心运行情况。",
+                "response_wait_failed" => "等待核心响应失败，请查看诊断日志。",
+                "request_expired" => "核心请求已过期，请待游戏加载稳定后重新读取。",
+                "host_start_failed" when core.Details?.Win32 is 193 or 216 => "核心宿主无法启动，文件格式或系统架构不兼容，请检查完整运行包与 Windows 位数。",
+                "host_start_failed" => "核心宿主启动失败，请检查运行包和诊断日志。",
+                "load_own_bridge_failed" => "核心 DLL 加载失败，请检查运行包完整性、文件位数与访问权限。",
+                "stale_session" => "对局已变化，请重新读取当前英雄。",
+                "hero_baseline_unavailable" => "没有可恢复的本局原始皮肤记录；功能已停用，请退出对局释放核心。",
+                _ => $"核心连接失败：{core.Code}"
+            } : $"操作失败：{error.Message}";
         if (error is SkinCoreException { Details: { } details } diagnosed)
         {
             if (diagnosed.Code == "game_window_not_found" && details.WindowDiscovery is { } discovery)
@@ -438,6 +473,7 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
         }
         _status.Text = UiLanguage.T(message);
     }
+
     public void ApplyTheme(ThemePalette palette)
     {
         AntdContentTheme.Apply(this, palette);
@@ -482,14 +518,15 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
         if (_borderCard != null) { _borderCard.Back = palette.SurfaceRaised; _borderCard.BackColor = palette.SurfaceRaised; _borderCard.BorderColor = palette.Border; ThemeCardLabels(_borderCard); }
         if (_clientBorderCard != null) { _clientBorderCard.Back = palette.SurfaceRaised; _clientBorderCard.BackColor = palette.SurfaceRaised; _clientBorderCard.BorderColor = palette.Border; ThemeCardLabels(_clientBorderCard); }
     }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing && !_disposing)
         {
             _disposing = true;
             ResetSkinPopularity();
-            _clientRegaliaLifetime.Cancel();_clientRegaliaLifetime.Dispose();
-            _borderLifetime.Cancel();_borderLifetime.Dispose();
+            _clientRegaliaLifetime.Cancel(); _clientRegaliaLifetime.Dispose();
+            _borderLifetime.Cancel(); _borderLifetime.Dispose();
             Interlocked.Increment(ref _revision);
             VisibleChanged -= PageVisibleChanged;
             UiLanguage.Changed -= LanguageChanged;

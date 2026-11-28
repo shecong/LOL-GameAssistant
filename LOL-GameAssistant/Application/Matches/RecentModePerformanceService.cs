@@ -7,6 +7,7 @@ namespace LOL_GameAssistant.Application.Matches;
 public sealed class RecentModePerformanceService(IMatchHistoryService matches)
 {
     public const int SummaryLimit = MatchDataPolicy.SummaryLimit;
+
     public async Task<RecentModePerformanceAssessment> EvaluateAsync(
         string puuid, int queueId, string? gameMode, string modeText,
         MatchHistoryResponse? firstPage = null, CancellationToken cancellationToken = default,

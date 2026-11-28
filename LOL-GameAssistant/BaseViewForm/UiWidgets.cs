@@ -89,6 +89,7 @@ namespace LOL_GameAssistant.BaseViewForm
             BorderColor = Color.FromArgb(220, 255, 255, 255);
         }
     }
+
     /// <summary>
     /// 呼吸脉冲状态点。
     /// </summary>
@@ -215,6 +216,5 @@ namespace LOL_GameAssistant.BaseViewForm
                 (int)(from.G + (to.G - from.G) * t),
                 (int)(from.B + (to.B - from.B) * t));
         }
-
     }
 }

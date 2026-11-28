@@ -1,6 +1,6 @@
+using LOL_GameAssistant.Application.Matches;
 using LOL_GameAssistant.Entity;
 using LOL_GameAssistant.Helper;
-using LOL_GameAssistant.Application.Matches;
 
 namespace LOL_GameAssistant.LoLApi
 {
@@ -12,11 +12,13 @@ namespace LOL_GameAssistant.LoLApi
         private static readonly object DetailCacheSync = new();
         private static long _detailCacheGeneration;
         private static string? _detailCacheContext;
+
         internal static (int Entries, long Bytes) MeasureGameDetailCache()
         {
             lock (DetailCacheSync)
                 return (DetailCache.Count, DetailCache.Values.Sum(value => (long)System.Text.Encoding.UTF8.GetByteCount(Newtonsoft.Json.JsonConvert.SerializeObject(value))));
         }
+
         /// <summary>
         /// 获取指定召唤师的比赛记录（支持本地分页区间）。
         /// </summary>
@@ -148,9 +150,9 @@ namespace LOL_GameAssistant.LoLApi
             {
                 lock (DetailCacheSync)
                 {
-                if (generation != _detailCacheGeneration) return game;
-                if (DetailCache.Count >= DetailCacheMax) DetailCache.Clear();
-                DetailCache[gameId] = game;
+                    if (generation != _detailCacheGeneration) return game;
+                    if (DetailCache.Count >= DetailCacheMax) DetailCache.Clear();
+                    DetailCache[gameId] = game;
                 }
             }
             return game;

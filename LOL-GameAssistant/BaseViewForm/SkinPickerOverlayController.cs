@@ -1,7 +1,7 @@
 using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.Bootstrap;
-using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Domain.Skins;
+using LOL_GameAssistant.Helper;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -48,6 +48,7 @@ internal sealed class SkinPickerOverlayController : IDisposable
             PollCommands();
         };
     }
+
     internal void SetState((string Id, string Name)[] items, string? selected, string status, bool ready, bool canRefresh,
         SkinPickerCategory category = SkinPickerCategory.Hero, string scope = "", GameOverlayItemStyle[]? styles = null)
     {
@@ -68,10 +69,12 @@ internal sealed class SkinPickerOverlayController : IDisposable
         _selected = selected; _status = status; _ready = ready; _canRefresh = canRefresh;
         PublishOverlay();
     }
+
     internal void SetCameraState(bool enabled, bool ready)
     {
         _cameraEnabled = enabled; _cameraReady = ready; PublishOverlay();
     }
+
     internal void SetSubmenu((string Id, string Name)[] items, string? selected, string? parent, string title)
     {
         bool changed = !_children.SequenceEqual(items) || _childParent != parent || _childTitle != title;
@@ -84,12 +87,14 @@ internal sealed class SkinPickerOverlayController : IDisposable
         _children = items.ToArray(); _childSelected = selected; _childParent = parent; _childTitle = title;
         PublishOverlay();
     }
+
     internal void ShowFirstSubmenuPage()
     {
         if (_childPage == 0) return;
         _childPage = 0; ++_version;
         PublishOverlay();
     }
+
     internal void ShowOverGame(Rectangle bounds)
     {
         int selectedIndex = Array.FindIndex(_items, item => item.Id == _selected);
@@ -97,7 +102,10 @@ internal sealed class SkinPickerOverlayController : IDisposable
         ++_version;
         OverlayVisible = true; _watch.Start(); PublishOverlay();
     }
-    internal void SetHotkey(string hotkey) { _title = $"{hotkey} 显示 / 隐藏"; PublishOverlay(); }
+
+    internal void SetHotkey(string hotkey)
+    { _title = $"{hotkey} 显示 / 隐藏"; PublishOverlay(); }
+
     internal void PollCommands()
     {
         var command = _overlay.ReadPanelCommand(GameOverlayPanelKind.SkinPicker);
@@ -111,6 +119,7 @@ internal sealed class SkinPickerOverlayController : IDisposable
                 int childPage = _childPage + command.Argument;
                 if (childPage >= 0 && childPage < ChildPageCount) { _childPage = childPage; ++_version; PublishOverlay(); }
                 break;
+
             case 7 when _cameraReady && command.Argument is 0 or 1: _changeCamera?.Invoke(command.Argument == 1); break;
             case 1 when _ready && command.Argument >= 0 && command.Argument < Math.Min(PageSize, _items.Length - _page * PageSize):
                 _select(_items[_page * PageSize + command.Argument].Id); break;
@@ -120,12 +129,14 @@ internal sealed class SkinPickerOverlayController : IDisposable
             case 5 when _canRefresh && command.Argument is >= 0 and <= 2:
                 if ((SkinPickerCategory)command.Argument != _category) _changeCategory?.Invoke((SkinPickerCategory)command.Argument);
                 break;
+
             case 6 when _canRefresh && command.Argument is -1 or 1:
                 int page = _page + command.Argument;
                 if (page >= 0 && page < PageCount) { _page = page; ++_version; PublishOverlay(); }
                 break;
         }
     }
+
     private void PublishOverlay()
     {
         if (!OverlayVisible) return;
@@ -139,15 +150,18 @@ internal sealed class SkinPickerOverlayController : IDisposable
                 Array.FindIndex(_children, c => c.Id == _childSelected) - _childPage * ChildPageSize,
                 Array.FindIndex(_items, c => c.Id == _childParent) - _page * PageSize, _childPage, ChildPageCount)));
     }
+
     public void Hide()
     {
         OverlayVisible = false; _watch.Stop(); _overlay.HidePanel(GameOverlayPanelKind.SkinPicker);
     }
+
     public bool IsDisposed { get; private set; }
+
     public void Dispose()
     {
-        if(IsDisposed) return;
-        IsDisposed=true;
+        if (IsDisposed) return;
+        IsDisposed = true;
         Hide(); _watch.Dispose();
     }
 }

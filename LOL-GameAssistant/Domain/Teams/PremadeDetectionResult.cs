@@ -60,5 +60,4 @@ public sealed class PremadeDetectionResult
         string status = GetTeamQueueStatus(teamIndex);
         return status == "单排" ? "未发现" : $"疑似{status}";
     }
-
 }

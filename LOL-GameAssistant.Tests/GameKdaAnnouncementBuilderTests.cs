@@ -78,5 +78,4 @@ public sealed class GameKdaAnnouncementBuilderTests
         Assert.Contains("样本不足", insufficient);
         Assert.DoesNotContain("复活倒计时", insufficient);
     }
-
 }

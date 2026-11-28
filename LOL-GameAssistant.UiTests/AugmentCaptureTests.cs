@@ -1,5 +1,5 @@
-using System.Drawing.Imaging;
 using LOL_GameAssistant.Infrastructure.GameData;
+using System.Drawing.Imaging;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;

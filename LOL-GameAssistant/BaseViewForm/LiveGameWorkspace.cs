@@ -1,9 +1,8 @@
+using LOL_GameAssistant.Domain.Settings;
+using LOL_GameAssistant.Helper;
 using Button = AntdUI.Button;
 using Label = AntdUI.Label;
 using Panel = AntdUI.Panel;
-using LOL_GameAssistant.Domain.Matches;
-using LOL_GameAssistant.Domain.Settings;
-using LOL_GameAssistant.Helper;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -78,6 +77,7 @@ internal sealed partial class LiveGameWorkspace : UserControl, IThemeAware
     }
 
     private void Unsubscribe(LivePlayerForm player) => player.OverviewChanged -= PlayerChanged;
+
     private void PlayerChanged(object? sender, EventArgs e) => RefreshData();
 
     private void Build()
@@ -119,14 +119,20 @@ internal sealed partial class LiveGameWorkspace : UserControl, IThemeAware
 
     private TeamBanner Heading(string text, bool red) => new(red)
     {
-        Text = text, Dock = DockStyle.Fill, Margin = new Padding(4),
+        Text = text,
+        Dock = DockStyle.Fill,
+        Margin = new Padding(4),
         Players = red ? _red : _blue
     };
 
     private static Label TextLabel(string text) => new()
     {
-        Text = text, Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleCenter,
-        Margin = new Padding(4), Padding = new Padding(8)
+        Text = text,
+        Dock = DockStyle.Fill,
+        AutoEllipsis = true,
+        TextAlign = ContentAlignment.MiddleCenter,
+        Margin = new Padding(4),
+        Padding = new Padding(8)
     };
 
     private PlayerTile Tile(LivePlayerForm player, bool red, bool compact = false, bool roster = false)
@@ -322,5 +328,4 @@ internal sealed partial class LiveGameWorkspace : UserControl, IThemeAware
     {
         foreach (Control child in parent.Controls) { yield return child; foreach (var nested in Descendants(child)) yield return nested; }
     }
-
 }

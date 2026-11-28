@@ -9,6 +9,7 @@ public sealed class SgpPlayerProfileService(SgpClient client, IPlayerProfileServ
     LOL_GameAssistant.Application.Matches.IMatchHistoryService? history = null) : IPlayerProfileService
 {
     public void ResetClientContext() => identities.ResetClientContext();
+
     public Task<PlayerProfile?> GetCurrentAsync(CancellationToken cancellationToken = default) => identities.GetCurrentAsync(cancellationToken);
 
     public async Task<PlayerProfile?> GetByPuuidAsync(string puuid, CancellationToken cancellationToken = default)

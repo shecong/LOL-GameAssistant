@@ -72,7 +72,8 @@ public sealed class CurrentPartySnapshotCacheTests
 
     private static LobbySnapshot Lobby(params string[] names) => new()
     {
-        LocalPlayerPuuid = names[0], PartyMembers = names.Select(name => Player(name)).ToArray()
+        LocalPlayerPuuid = names[0],
+        PartyMembers = names.Select(name => Player(name)).ToArray()
     };
 
     private static GameTeamMember Player(string puuid, string party = "") => new() { Puuid = puuid, SummonerName = puuid, PartyId = party };

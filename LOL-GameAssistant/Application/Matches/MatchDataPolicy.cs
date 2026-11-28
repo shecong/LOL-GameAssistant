@@ -20,7 +20,13 @@ public static class PlayerHistorySession
 {
     private static readonly object Sync = new();
     private static string _client = "initial", _account = "unknown";
-    public static string Key { get { lock (Sync) return _client + ":" + _account; } }
-    public static void SetClient(string value) { lock (Sync) { if (_client != value) { _client = value; _account = "unknown"; } } }
-    public static void SetAccount(string value) { if (!string.IsNullOrWhiteSpace(value)) lock (Sync) _account = value; }
+
+    public static string Key
+    { get { lock (Sync) return _client + ":" + _account; } }
+
+    public static void SetClient(string value)
+    { lock (Sync) { if (_client != value) { _client = value; _account = "unknown"; } } }
+
+    public static void SetAccount(string value)
+    { if (!string.IsNullOrWhiteSpace(value)) lock (Sync) _account = value; }
 }

@@ -14,15 +14,19 @@ public sealed class CloudAiSettings
     public int DynamicRefreshSeconds { get; set; } = 90;
     public int MinimumRequestSeconds { get; set; } = 30;
     public int MatchRequestBudget { get; set; } = 30;
+
     /// <summary>仅保留旧配置的读写兼容；当前行动计划始终经过结构化事实校验。</summary>
     public bool StructuredOutputEnabled { get; set; } = true;
+
     public CloudAiSettings Copy() => (CloudAiSettings)MemberwiseClone();
+
     public bool ShowRecommendationPopup { get; set; }
     public bool RecommendationOverlayEnabled { get; set; }
     public string RecommendationOverlayPosition { get; set; } = "BottomLeft";
     public int RecommendationOverlayOffsetX { get; set; } = 24;
     public int RecommendationOverlayOffsetY { get; set; } = 48;
     public int RecommendationOverlayDurationSeconds { get; set; } = 8;
+
     /// <summary>判断当前服务配置是否需要使用 Claude 消息协议。</summary>
     public bool UsesClaudeProtocol => Provider == AiProvider.Claude;
 

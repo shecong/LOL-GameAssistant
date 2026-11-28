@@ -1,5 +1,3 @@
-using System.Net.WebSockets;
-using System.Text;
 using LOL_GameAssistant.Helper;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -7,6 +5,8 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using System.Net.WebSockets;
+using System.Text;
 using Xunit;
 
 namespace LOL_GameApi.Tests;

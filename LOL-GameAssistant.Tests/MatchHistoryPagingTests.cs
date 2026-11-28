@@ -45,7 +45,9 @@ public sealed class MatchHistoryPagingTests
     {
         Games = new()
         {
-            GameIndexBegin = begin, GameIndexEnd = end, GameCount = 1234,
+            GameIndexBegin = begin,
+            GameIndexEnd = end,
+            GameCount = 1234,
             Games = Enumerable.Range(begin, count).Select(id => new GameHeadModel.GameInfo { GameId = id }).ToList()
         }
     };

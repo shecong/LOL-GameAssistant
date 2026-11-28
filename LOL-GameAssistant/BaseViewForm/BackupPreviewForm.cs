@@ -6,6 +6,7 @@ namespace LOL_GameAssistant.BaseViewForm;
 internal sealed class BackupPreviewForm : BorderlessAntdWindow
 {
     private readonly UiRequestScope _requests = new();
+
     internal BackupPreviewForm(string name, IClientFeatureService features)
     {
         Text = "恢复预览 · " + name; Size = new Size(850, 590); MinimumSize = new Size(650, 450); StartPosition = FormStartPosition.CenterParent;

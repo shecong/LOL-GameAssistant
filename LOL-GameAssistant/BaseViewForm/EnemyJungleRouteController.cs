@@ -1,7 +1,7 @@
 using LOL_GameAssistant.Application.Coaching;
+using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.Domain.Coaching;
 using LOL_GameAssistant.Helper;
-using LOL_GameAssistant.Application.GameData;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -18,6 +18,7 @@ internal sealed class EnemyJungleRouteController(EnemyJungleRouteService service
     private string _hotkey = "F10";
     internal bool OverlayVisible { get; private set; }
     internal JungleRouteAnalysis Current { get; private set; } = new("功能未开启。请在设置 → AI 与推荐中开启敌方打野路线分析。");
+
     internal event Action? Changed;
 
     public void Apply(bool enabled)

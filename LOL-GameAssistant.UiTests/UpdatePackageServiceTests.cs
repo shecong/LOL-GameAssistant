@@ -1,12 +1,12 @@
+using LOL_GameAssistant.BaseViewForm;
+using LOL_GameAssistant.Domain.ApplicationInfo;
+using LOL_GameAssistant.Infrastructure.ApplicationInfo;
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using LOL_GameAssistant.Domain.ApplicationInfo;
-using LOL_GameAssistant.Infrastructure.ApplicationInfo;
-using LOL_GameAssistant.BaseViewForm;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;
@@ -261,6 +261,7 @@ public sealed class UpdatePackageServiceTests
         public bool LegacyManifestOnly { get; set; }
         public Action? OnPackageRequest { get; set; }
         private readonly HttpClient _client;
+
         public UpdatePackageService CreateService() => new(_client, Install);
 
         public PackageFixture()
@@ -311,12 +312,16 @@ public sealed class UpdatePackageServiceTests
             }));
             Service = new UpdatePackageService(_client, Install);
         }
+
         private static void Add(ZipArchive zip, string name, byte[] bytes)
         {
             using var stream = zip.CreateEntry(name).Open(); stream.Write(bytes);
         }
-        public void Dispose() { _client.Dispose(); Directory.Delete(Root, true); }
+
+        public void Dispose()
+        { _client.Dispose(); Directory.Delete(Root, true); }
     }
+
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => Task.FromResult(respond(request));

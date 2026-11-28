@@ -6,6 +6,7 @@ namespace LOL_GameAssistant.BaseViewForm;
 internal sealed class ClientCapabilitiesForm : BorderlessAntdWindow
 {
     private readonly UiRequestScope _requests = new();
+
     internal ClientCapabilitiesForm(IClientCapabilityService service)
     {
         Text = "当前客户端接口能力"; Size = new Size(1100, 680); MinimumSize = new Size(700, 460); StartPosition = FormStartPosition.CenterParent;
@@ -29,5 +30,6 @@ internal sealed class ClientCapabilitiesForm : BorderlessAntdWindow
         refresh.Click += async (_, _) => await Load(); search.TextChanged += (_, _) => Render(); Shown += async (_, _) => await Load();
         Controls.Add(table); Controls.Add(bar); Controls.Add(status); AntdWindowChrome.AddHeader(this); Disposed += (_, _) => _requests.Dispose(); UiTheme.Apply(this);
     }
+
     private sealed record Row(string Method, string Path, string State, string Reason);
 }

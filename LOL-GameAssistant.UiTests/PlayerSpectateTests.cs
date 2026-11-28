@@ -1,6 +1,6 @@
-using System.Net;
 using LOL_GameAssistant.Infrastructure.LeagueClient;
 using Newtonsoft.Json;
+using System.Net;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;

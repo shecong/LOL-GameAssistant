@@ -1,11 +1,10 @@
+using LOL_GameAssistant.Application.Skins;
+using LOL_GameAssistant.Infrastructure.Skins;
 using System.Buffers.Binary;
 using System.Net;
-using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using LOL_GameAssistant.Application.Skins;
-using LOL_GameAssistant.Infrastructure.Skins;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;
@@ -13,6 +12,7 @@ namespace LOL_GameAssistant.UiTests;
 public sealed class ResourceDownloadTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "resource-download-tests-" + Guid.NewGuid().ToString("N"));
+
     private static byte[] Wad()
     {
         var bytes = new byte[305]; bytes[0] = (byte)'R'; bytes[1] = (byte)'W'; bytes[2] = 3;
@@ -21,9 +21,13 @@ public sealed class ResourceDownloadTests : IDisposable
         BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(284), 1);
         BinaryPrimitives.WriteUInt32LittleEndian(bytes.AsSpan(288), 1); return bytes;
     }
+
     private static readonly ResourceRepositoryOptions Options = new() { Owner = "test-owner", Repository = "test-repo", AccessToken = "test-only-token" };
+
     private static HttpResponseMessage Json(object value) => new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(value)) };
+
     private static ResourceRepositoryEntry Entry(string sha = "") => new("源计划：净化.wad.client", "暗夜猎手-薇恩/源计划：净化.wad.client", false, 305, sha);
+
     private GiteeResourceSkinRepository Repo(Func<HttpRequestMessage, HttpResponseMessage> callback) => new(_root, new Handler(callback));
 
     [Fact]
@@ -45,6 +49,7 @@ public sealed class ResourceDownloadTests : IDisposable
         Assert.True(items[0].IsDirectory); Assert.Equal("暗夜猎手-薇恩", items[0].Name);
         Assert.DoesNotContain("test-only-token", Options.ToString());
     }
+
     [Fact]
     public async Task DownloadsValidWadAndVerifiesGitBlobHash()
     {
@@ -60,6 +65,7 @@ public sealed class ResourceDownloadTests : IDisposable
         Assert.Equal("源计划：净化.wad.client", Path.GetFileName(file)); Assert.Equal(wad, File.ReadAllBytes(file));
         Assert.Empty(Directory.GetFiles(_root, "*.tmp", SearchOption.AllDirectories));
     }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -69,6 +75,7 @@ public sealed class ResourceDownloadTests : IDisposable
         await Assert.ThrowsAsync<InvalidDataException>(() => repo.DownloadAsync(Options, Entry(new string('0', 40))));
         Assert.Empty(Directory.GetFiles(_root, "*", SearchOption.AllDirectories));
     }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -89,6 +96,7 @@ public sealed class ResourceDownloadTests : IDisposable
             Assert.EndsWith(".riftmod.client", file); Assert.Equal(payload, File.ReadAllBytes(file));
         }
     }
+
     [Fact]
     public async Task AuthFailureHasActionableMessageAndDoesNotExposeToken()
     {
@@ -96,6 +104,7 @@ public sealed class ResourceDownloadTests : IDisposable
         var error = await Assert.ThrowsAsync<IOException>(() => repo.ListAsync(Options, ""));
         Assert.Contains("权限", error.Message); Assert.DoesNotContain("test-only-token", error.ToString());
     }
+
     [Fact]
     public async Task RedirectedDownloadsDoNotForwardAccessToken()
     {
@@ -112,6 +121,7 @@ public sealed class ResourceDownloadTests : IDisposable
         });
         Assert.True(File.Exists(await repo.DownloadAsync(Options, Entry()))); Assert.Equal(2, calls);
     }
+
     [Fact]
     public async Task InvalidDirectoryPathsAndOversizeDownloadsAreRejected()
     {
@@ -120,6 +130,7 @@ public sealed class ResourceDownloadTests : IDisposable
         await Assert.ThrowsAsync<InvalidDataException>(() => repo.DownloadAsync(Options, Entry() with { Size = 3L * 1024 * 1024 * 1024 }));
         Assert.False(Directory.Exists(_root));
     }
+
     [Fact]
     public async Task HttpRedirectIsRejectedWithoutSendingCredentials()
     {
@@ -132,6 +143,7 @@ public sealed class ResourceDownloadTests : IDisposable
         await Assert.ThrowsAsync<IOException>(() => repo.DownloadAsync(Options, Entry())); Assert.Equal(1, calls);
         Assert.Empty(Directory.GetFiles(_root, "*", SearchOption.AllDirectories));
     }
+
     [Fact]
     public async Task CancellationRemovesPartialDownload()
     {
@@ -140,6 +152,7 @@ public sealed class ResourceDownloadTests : IDisposable
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => repo.DownloadAsync(Options, Entry(), token: cancel.Token));
         Assert.Empty(Directory.GetFiles(_root, "*", SearchOption.AllDirectories));
     }
+
     [Fact]
     public async Task InstallsPinnedLoaderAndPreservesOtherVersions()
     {
@@ -152,6 +165,7 @@ public sealed class ResourceDownloadTests : IDisposable
         File.WriteAllText(target, "another-loader");
         await Assert.ThrowsAsync<IOException>(() => loader.EnsureInstalledAsync(game)); Assert.Equal("another-loader", File.ReadAllText(target));
     }
+
     [Fact]
     public async Task FileSkinModeDisablesKnownLoaderAndResourceModeRestoresIt()
     {
@@ -233,6 +247,7 @@ public sealed class ResourceDownloadTests : IDisposable
         await Assert.ThrowsAsync<InvalidDataException>(() => new ResourceSkinLoader(bad, () => false).EnsureInstalledAsync(game));
         Assert.Equal([Path.Combine(game, "League of Legends.exe")], Directory.GetFiles(game));
     }
+
     private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> action) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
@@ -240,6 +255,7 @@ public sealed class ResourceDownloadTests : IDisposable
             token.ThrowIfCancellationRequested(); return Task.FromResult(action(request));
         }
     }
+
     private sealed class CancelAfterReadStream(byte[] bytes, CancellationTokenSource cancellation) : MemoryStream(bytes)
     {
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken token = default)
@@ -248,5 +264,7 @@ public sealed class ResourceDownloadTests : IDisposable
             cancellation.Cancel(); return read;
         }
     }
-    public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
+
+    public void Dispose()
+    { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
 }

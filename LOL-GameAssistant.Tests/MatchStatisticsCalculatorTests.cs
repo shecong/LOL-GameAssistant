@@ -7,6 +7,7 @@ namespace LOL_GameAssistant.Tests;
 public sealed class MatchStatisticsCalculatorTests
 {
     private static readonly DateTimeOffset Now = new(2026, 10, 19, 12, 0, 0, TimeSpan.Zero);
+
     [Fact]
     public void TakesNewestFiftySameModeGamesBeforeComputingAndDoesNotLimitByAge()
     {
@@ -29,6 +30,7 @@ public sealed class MatchStatisticsCalculatorTests
         Assert.Equal(50, fallback.Assessment.SampleSize);
         Assert.Equal(50, fallback.Games.Last().GameId);
     }
+
     [Fact]
     public void CustomClassicRoomUsesClassicPvpHistoryWithoutMixingOtherModes()
     {
@@ -60,6 +62,7 @@ public sealed class MatchStatisticsCalculatorTests
         var missing = Game(3); missing.Participants[0].stats!.HasKdaResult = false;
         Assert.Equal("KDA字段缺失", Calculate([missing]).Assessment.NoKdaSampleReason);
     }
+
     [Fact]
     public void IndependentFieldSamplesDoNotInventLossesOrZeroKda()
     {
@@ -154,10 +157,15 @@ public sealed class MatchStatisticsCalculatorTests
 
     private static PlayerMatchStatistics Calculate(IEnumerable<MatchHistoryGame> games, MatchAnalysisPolicy? policy = null) =>
         MatchStatisticsCalculator.Calculate(games, "self", 450, "ARAM", "大乱斗", 22, Now, policy);
+
     private static MatchHistoryGame Game(int id) => new()
     {
-        GameId = id, GameCreation = Now.AddMinutes(-id).ToUnixTimeMilliseconds(), GameDuration = 1200,
-        QueueId = 450, GameMode = "ARAM", Participants = [new() { participantId = 1, championId = 22,
+        GameId = id,
+        GameCreation = Now.AddMinutes(-id).ToUnixTimeMilliseconds(),
+        GameDuration = 1200,
+        QueueId = 450,
+        GameMode = "ARAM",
+        Participants = [new() { participantId = 1, championId = 22,
             stats = new() { kills = 10, deaths = 2, assists = 2, Win = true } }]
     };
 }

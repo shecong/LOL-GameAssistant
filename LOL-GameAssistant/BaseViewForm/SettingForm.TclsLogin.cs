@@ -13,7 +13,7 @@ public partial class SettingForm
     private Control CreateTclsAccountRow()
     {
         var row = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 3, Margin = Padding.Empty };
-        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize)); row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var manage = new AntdUI.Button { Text = "管理账号", AutoSize = true, Height = 34, Name = "manageTclsAccounts" };
         var cancel = new AntdUI.Button { Text = "取消登录", AutoSize = true, Height = 34, Name = "cancelTclsLogin" };
         manage.Click += (_, _) =>
@@ -23,10 +23,10 @@ public partial class SettingForm
             dialog.ShowDialog(FindForm());
             RefreshTclsAccounts(dialog.SelectedAccountId);
             string selected = (_tclsAccounts.SelectedValue as TclsAccount)?.Id ?? "";
-            PersistValue(settings => { settings.TclsSelectedAccountId = selected;if (selected.Length == 0) settings.TclsAutoLoginEnabled = false; });
+            PersistValue(settings => { settings.TclsSelectedAccountId = selected; if (selected.Length == 0) settings.TclsAutoLoginEnabled = false; });
             _tclsAutoLogin.Checked = _config.TclsAutoLoginEnabled;
         };
-        cancel.Click += (_, _) => { AppCompositionRoot.TclsLoginLauncher.Cancel();_clientStatus.Text = "已请求取消 TCLS 自动登录。"; };
+        cancel.Click += (_, _) => { AppCompositionRoot.TclsLoginLauncher.Cancel(); _clientStatus.Text = "已请求取消 TCLS 自动登录。"; };
         _tclsAccounts.SelectedIndexChanged += (_, _) =>
         {
             if (!_refreshingTclsAccounts && _tclsAccounts.SelectedValue is TclsAccount account)
@@ -35,7 +35,7 @@ public partial class SettingForm
                 PersistValue(settings => settings.TclsSelectedAccountId = account.Id);
             }
         };
-        row.Controls.Add(_tclsAccounts, 0, 0);row.Controls.Add(manage, 1, 0);row.Controls.Add(cancel, 2, 0);
+        row.Controls.Add(_tclsAccounts, 0, 0); row.Controls.Add(manage, 1, 0); row.Controls.Add(cancel, 2, 0);
         RefreshTclsAccounts(_config.TclsSelectedAccountId);
         return row;
     }
@@ -46,7 +46,7 @@ public partial class SettingForm
         try
         {
             _tclsAccounts.Items.Clear();
-            _tclsAccounts.SelectedIndex = -1;_tclsAccounts.Text = "";
+            _tclsAccounts.SelectedIndex = -1; _tclsAccounts.Text = "";
             foreach (var account in _tclsAccountStore.Load()) _tclsAccounts.Items.Add(new AntdUI.SelectItem(account.ToString(), account));
             var match = _tclsAccounts.Items.Cast<AntdUI.SelectItem>().FirstOrDefault(item => (item.Tag as TclsAccount)?.Id == selected);
             if (match != null) _tclsAccounts.SelectedValue = match.Tag;

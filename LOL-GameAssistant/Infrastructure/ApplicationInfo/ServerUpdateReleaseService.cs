@@ -1,7 +1,7 @@
-using LOL_GameAssistant.Helper;
-using System.Text.Json;
 using LOL_GameAssistant.Application.ApplicationInfo;
 using LOL_GameAssistant.Domain.ApplicationInfo;
+using LOL_GameAssistant.Helper;
+using System.Text.Json;
 
 namespace LOL_GameAssistant.Infrastructure.ApplicationInfo;
 
@@ -15,7 +15,8 @@ internal sealed class ServerUpdateReleaseService : IUpdateReleaseService
     private readonly TimeSpan _serverTimeout;
 
     public ServerUpdateReleaseService() : this(SharedClient, new GitHubUpdateReleaseService(),
-        Path.Combine(AppContext.BaseDirectory, "update-source.json")) { }
+        Path.Combine(AppContext.BaseDirectory, "update-source.json"))
+    { }
 
     internal ServerUpdateReleaseService(HttpClient client, IUpdateReleaseService github, string configPath, TimeSpan? serverTimeout = null)
     {

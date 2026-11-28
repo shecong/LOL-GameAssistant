@@ -1,16 +1,29 @@
-using Panel = AntdUI.Panel;
 using LOL_GameAssistant.Application.Skins;
 using LOL_GameAssistant.Domain.Skins;
 using LOL_GameAssistant.Helper;
+using Panel = AntdUI.Panel;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
 public sealed partial class SkinToolsForm
 {
-    private readonly AntdUI.Select _coreMode = new() { Name = "SkinCoreMode", Dock = DockStyle.Top, Height = 42,
-        List = true, DropDownArrow = true };
-    private readonly AntdUI.Label _coreModeHint = new() { Name = "SkinCoreModeHint", Dock = DockStyle.Top,
-        Height = 52, TextMultiLine = true };
+    private readonly AntdUI.Select _coreMode = new()
+    {
+        Name = "SkinCoreMode",
+        Dock = DockStyle.Top,
+        Height = 42,
+        List = true,
+        DropDownArrow = true
+    };
+
+    private readonly AntdUI.Label _coreModeHint = new()
+    {
+        Name = "SkinCoreModeHint",
+        Dock = DockStyle.Top,
+        Height = 52,
+        TextMultiLine = true
+    };
+
     private bool _updatingCoreMode;
 
     private Control CreateCoreModeRow()

@@ -6,9 +6,15 @@ internal static class SkinQualityStyle
 {
     public static string Label(SkinQuality quality) => UiLanguage.T(quality switch
     {
-        SkinQuality.Base => "基础", SkinQuality.Standard => "普通", SkinQuality.Epic => "史诗",
-        SkinQuality.Legendary => "传说", SkinQuality.Ultimate => "终极", SkinQuality.Mythic => "神话",
-        SkinQuality.Exalted => "圣堂", SkinQuality.Transcendent => "卓越", _ => "品质未标注"
+        SkinQuality.Base => "基础",
+        SkinQuality.Standard => "普通",
+        SkinQuality.Epic => "史诗",
+        SkinQuality.Legendary => "传说",
+        SkinQuality.Ultimate => "终极",
+        SkinQuality.Mythic => "神话",
+        SkinQuality.Exalted => "圣堂",
+        SkinQuality.Transcendent => "卓越",
+        _ => "品质未标注"
     });
 
     public static Color Foreground(SkinQuality quality, ThemePalette palette) => quality switch

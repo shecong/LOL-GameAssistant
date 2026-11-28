@@ -61,15 +61,23 @@ internal static class LocalLiveClientDataReader
         // Match stable internal identifiers, not translated names or broad substring guesses.
         int id = spell["id"]?.Value<int>() ?? key switch
         {
-            "SummonerBoost" => 1, "SummonerExhaust" => 3, "SummonerFlash" => 4,
-            "SummonerHaste" => 6, "SummonerHeal" => 7, "SummonerSmite" => 11,
-            "SummonerTeleport" => 12, "SummonerMana" => 13, "SummonerDot" => 14,
-            "SummonerBarrier" => 21, "SummonerSnowball" => 32,
+            "SummonerBoost" => 1,
+            "SummonerExhaust" => 3,
+            "SummonerFlash" => 4,
+            "SummonerHaste" => 6,
+            "SummonerHeal" => 7,
+            "SummonerSmite" => 11,
+            "SummonerTeleport" => 12,
+            "SummonerMana" => 13,
+            "SummonerDot" => 14,
+            "SummonerBarrier" => 21,
+            "SummonerSnowball" => 32,
             "SummonerSnowURFSnowball_Mark" => 39,
             _ => 0
         };
         return new(id, spell["displayName"]?.Value<string>() ?? "");
     }
+
     private static readonly HttpClient Client;
 
     /// <summary>初始化 LocalLiveClientDataReader 使用的共享状态。</summary>

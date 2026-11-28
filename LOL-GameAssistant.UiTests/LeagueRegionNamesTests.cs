@@ -1,9 +1,9 @@
-using System.Reflection;
 using LOL.Lounge;
 using LOL_GameAssistant.Application.LeagueClient;
 using LOL_GameAssistant.BaseViewForm;
 using LOL_GameAssistant.Domain.LeagueClient;
 using LOL_GameAssistant.Infrastructure.Lounge;
+using System.Reflection;
 using Xunit;
 using static LOL_GameAssistant.UiTests.SecondPhaseRegressionTests;
 
@@ -105,31 +105,31 @@ public sealed class LeagueRegionNamesTests
 
     [Fact]
     public void LegacyVictoryAndMembersAreCorrectedWithoutRewritingChat() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        using var client = new LoungeClient(new LoungeLcuReader(Service<ILcuRequestSender>((_, _) => Task.FromResult<string?>(null))));
-        var receive = typeof(LoungeClient).GetMethod("Receive", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        var members = typeof(LoungeClient).GetMethod("UpdateMembers", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        members.Invoke(client, [new LoungeMember[] { new("member", "Player", "未知大区（NJ100）", "在线") }]);
-        receive.Invoke(client, [new LoungeMessage(1, "", "member", "Player", "未知大区（NJ100）", "victory",
+            {
+                using var client = new LoungeClient(new LoungeLcuReader(Service<ILcuRequestSender>((_, _) => Task.FromResult<string?>(null))));
+                var receive = typeof(LoungeClient).GetMethod("Receive", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                var members = typeof(LoungeClient).GetMethod("UpdateMembers", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                members.Invoke(client, [new LoungeMember[] { new("member", "Player", "未知大区（NJ100）", "在线") }]);
+                receive.Invoke(client, [new LoungeMessage(1, "", "member", "Player", "未知大区（NJ100）", "victory",
             "（未知大区（NJ100））拿下了一场胜利！", DateTimeOffset.Now), false]);
-        receive.Invoke(client, [new LoungeMessage(2, "", "member", "Player", "未知大区（NJ100）", "chat",
+                receive.Invoke(client, [new LoungeMessage(2, "", "member", "Player", "未知大区（NJ100）", "chat",
             "这段原文：未知大区（NJ100）", DateTimeOffset.Now), false]);
-        using var page = new LoungeForm(client);
-        using var host = new Form { ClientSize = new(1100, 700) };
-        host.Controls.Add(page); host.Show();
-        System.Windows.Forms.Application.DoEvents();
-        var history = (AntdUI.Chat.ChatList)typeof(LoungeForm).GetField("_history", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page)!;
-        string text = ChatViewAssertions.Text(history);
-        Assert.Contains("（联盟一区）拿下了一场胜利", text);
-        Assert.Contains("这段原文：未知大区（NJ100）", text);
-        var table = (AntdUI.Table)typeof(LoungeForm).GetField("_members", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page)!;
-        Assert.Contains("联盟一区", Assert.Single(((Array)table.DataSource!).Cast<object>()).ToString());
-        using var recruitment = page.CreateRecruitmentDialog();
-        var region = Assert.IsType<AntdUI.Select>(Assert.Single(recruitment.Controls.Find("Region", true)));
-        Assert.Contains("联盟一区", region.Items.Cast<object>());
-        Assert.Contains("联盟五区", region.Items.Cast<object>());
-        Assert.Contains("教育网专区", region.Items.Cast<object>());
-        Assert.Contains("中东", region.Items.Cast<object>());
-        Assert.Equal(region.Items.Count, region.Items.Cast<object>().Distinct().Count());
-    });
+                using var page = new LoungeForm(client);
+                using var host = new Form { ClientSize = new(1100, 700) };
+                host.Controls.Add(page); host.Show();
+                System.Windows.Forms.Application.DoEvents();
+                var history = (AntdUI.Chat.ChatList)typeof(LoungeForm).GetField("_history", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page)!;
+                string text = ChatViewAssertions.Text(history);
+                Assert.Contains("（联盟一区）拿下了一场胜利", text);
+                Assert.Contains("这段原文：未知大区（NJ100）", text);
+                var table = (AntdUI.Table)typeof(LoungeForm).GetField("_members", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(page)!;
+                Assert.Contains("联盟一区", Assert.Single(((Array)table.DataSource!).Cast<object>()).ToString());
+                using var recruitment = page.CreateRecruitmentDialog();
+                var region = Assert.IsType<AntdUI.Select>(Assert.Single(recruitment.Controls.Find("Region", true)));
+                Assert.Contains("联盟一区", region.Items.Cast<object>());
+                Assert.Contains("联盟五区", region.Items.Cast<object>());
+                Assert.Contains("教育网专区", region.Items.Cast<object>());
+                Assert.Contains("中东", region.Items.Cast<object>());
+                Assert.Equal(region.Items.Count, region.Items.Cast<object>().Distinct().Count());
+            });
 }

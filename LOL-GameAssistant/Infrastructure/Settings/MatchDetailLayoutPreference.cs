@@ -2,12 +2,14 @@ using System.Text.Json;
 
 namespace LOL_GameAssistant.Infrastructure.Settings;
 
-internal enum MatchDetailLayout { Paired, Dense, Matrix }
+internal enum MatchDetailLayout
+{ Paired, Dense, Matrix }
 
 internal sealed class MatchDetailLayoutPreference(string? file = null)
 {
     private readonly string _file = file ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "LOL-GameAssistant", "match-detail-layout.json");
+
     internal MatchDetailLayout Read()
     {
         try
@@ -18,6 +20,7 @@ internal sealed class MatchDetailLayoutPreference(string? file = null)
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { return MatchDetailLayout.Paired; }
     }
+
     internal void Save(MatchDetailLayout layout)
     {
         if (!Enum.IsDefined(layout)) throw new ArgumentOutOfRangeException(nameof(layout));

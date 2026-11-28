@@ -1,10 +1,10 @@
+using LOL_GameAssistant.Application.ApplicationInfo;
+using LOL_GameAssistant.Domain.ApplicationInfo;
+using LOL_GameAssistant.Infrastructure.ApplicationInfo;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
-using LOL_GameAssistant.Application.ApplicationInfo;
-using LOL_GameAssistant.Domain.ApplicationInfo;
-using LOL_GameAssistant.Infrastructure.ApplicationInfo;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;
@@ -132,6 +132,7 @@ public sealed class ServerUpdateReleaseServiceTests
         public GithubStub Github { get; } = new();
         public ServerUpdateReleaseService Service { get; }
         private readonly HttpClient _client;
+
         public Fixture()
         {
             File.WriteAllText(ConfigPath, "{\"serverBaseUrl\":\"https://updates.example.com/app/\"}");
@@ -151,12 +152,15 @@ public sealed class ServerUpdateReleaseServiceTests
             }));
             Service = new(_client, Github, ConfigPath);
         }
-        public void Dispose() { _client.Dispose(); File.Delete(ConfigPath); }
+
+        public void Dispose()
+        { _client.Dispose(); File.Delete(ConfigPath); }
     }
 
     private sealed class GithubStub : IUpdateReleaseService
     {
         public int Calls { get; private set; }
+
         public Task<UpdateRelease?> GetLatestAsync(CancellationToken cancellationToken = default)
         {
             Calls++;

@@ -8,8 +8,10 @@ public sealed class PlayerExperience
     public bool Voice { get; set; }
     public string AvailableTime { get; set; } = "";
 }
+
 public interface ICompanionExperienceStore
 {
     Task<PlayerExperience> LoadAsync(string player, CancellationToken token = default);
+
     Task UpdateAsync(string player, Action<PlayerExperience> update, CancellationToken token = default);
 }

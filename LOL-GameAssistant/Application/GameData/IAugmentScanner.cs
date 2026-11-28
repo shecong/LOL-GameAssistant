@@ -16,9 +16,11 @@ public sealed record AugmentScanResult(IReadOnlyList<int> AugmentIds, string Mes
 public sealed record AugmentScanCandidate(int Id, double MatchScore);
 public sealed record AugmentCardScan(int Position, int? Id, string Text, IReadOnlyList<AugmentScanCandidate> Candidates, bool Corrected = false);
 public sealed record AugmentCatalogChoice(int Id, string Name, string? Description = null);
+
 public interface IAugmentReviewService
 {
     AugmentScanResult? LastScan { get; }
     IReadOnlyList<AugmentCatalogChoice> Choices { get; }
+
     Task<AugmentScanResult> CorrectAsync(int position, int id, CancellationToken token = default);
 }

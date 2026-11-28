@@ -1,6 +1,6 @@
-using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Application.ApplicationInfo;
 using LOL_GameAssistant.Domain.ApplicationInfo;
+using LOL_GameAssistant.Helper;
 using Newtonsoft.Json.Linq;
 
 namespace LOL_GameAssistant.Infrastructure.ApplicationInfo;
@@ -14,7 +14,9 @@ public sealed class GitHubUpdateReleaseService : IUpdateReleaseService
     private UpdateRelease? _cachedRelease;
     private DateTimeOffset _cacheExpires;
 
-    public GitHubUpdateReleaseService() : this(SharedClient) { }
+    public GitHubUpdateReleaseService() : this(SharedClient)
+    {
+    }
 
     internal GitHubUpdateReleaseService(HttpClient client) => _client = client;
 

@@ -27,8 +27,12 @@ internal static class CloudRecommendationParser
                 card.EvidenceFields.Count > 0 && !string.IsNullOrWhiteSpace(card.Conditions) && AllowedActions.Contains(card.ActionKey)) &&
             card.EvidenceFields.All(field => RecommendationPolicy.HasField(context, field)) &&
             card.ReferencedItems.All(item => context.CurrentItems.Contains(item, StringComparer.Ordinal)))
-            .Select(card => card with { ContextVersion = RecommendationPolicy.Version(context), GeneratedAt = now,
-                Evidence = card.EvidenceFields.Count == 0 ? "文本兼容输出，依据未经结构化核验。" : BuildEvidence(context, card.EvidenceFields) })
+            .Select(card => card with
+            {
+                ContextVersion = RecommendationPolicy.Version(context),
+                GeneratedAt = now,
+                Evidence = card.EvidenceFields.Count == 0 ? "文本兼容输出，依据未经结构化核验。" : BuildEvidence(context, card.EvidenceFields)
+            })
             .GroupBy(c => c.SemanticKey, StringComparer.Ordinal).Select(g => g.First()).Take(3).ToArray();
         return valid.Length > 0 ? valid : [CreateTextCard("建议格式异常或引用了缺失的数据，请重新分析。", now) with { IsFormatError = true }];
     }
@@ -38,11 +42,16 @@ internal static class CloudRecommendationParser
 
     private static string BuildEvidence(AiGameContext c, IReadOnlyList<string> fields) => string.Join("；", fields.Select(f => f switch
     {
-        "champion" => "英雄：" + c.MyChampion, "role" => "分路：" + c.MyRole,
-        "allies" => "己方：" + string.Join("、", c.AlliedChampions), "enemies" => "敌方：" + string.Join("、", c.EnemyChampions),
+        "champion" => "英雄：" + c.MyChampion,
+        "role" => "分路：" + c.MyRole,
+        "allies" => "己方：" + string.Join("、", c.AlliedChampions),
+        "enemies" => "敌方：" + string.Join("、", c.EnemyChampions),
         "items" => "已购：" + (c.CurrentItems.Count == 0 ? "暂无" : string.Join("、", c.CurrentItems)),
-        "gold" => "金币：" + c.CurrentGold, "time" => "时间：" + c.GameTimeText,
-        "matchup" => "玩家确认对线：" + c.MatchupChampion, "augments" => "已确认候选：" + string.Join("、", c.ConfirmedAugmentOptions), _ => ""
+        "gold" => "金币：" + c.CurrentGold,
+        "time" => "时间：" + c.GameTimeText,
+        "matchup" => "玩家确认对线：" + c.MatchupChampion,
+        "augments" => "已确认候选：" + string.Join("、", c.ConfirmedAugmentOptions),
+        _ => ""
     }));
 
     private static IReadOnlyList<CoachRecommendation> ParseContent(string content, DateTimeOffset now)
@@ -66,8 +75,12 @@ internal static class CloudRecommendationParser
             if (!heading.Success) return CreateTextCard(section.Trim(), now);
             string lines = section[heading.Length..].Trim();
             var condition = Regex.Match(lines, @"(?m)^条件[：:](.*)$");
-            return CreateTextCard(lines, now) with { Title = heading.Groups[2].Value.Trim(), Category = heading.Groups[1].Value,
-                Conditions = condition.Success ? condition.Groups[1].Value.Trim() : "结合当前局势判断" };
+            return CreateTextCard(lines, now) with
+            {
+                Title = heading.Groups[2].Value.Trim(),
+                Category = heading.Groups[1].Value,
+                Conditions = condition.Success ? condition.Groups[1].Value.Trim() : "结合当前局势判断"
+            };
         }).ToArray();
     }
 
@@ -149,7 +162,8 @@ internal static class CloudRecommendationParser
         text,
         "",
         RecommendationSource.CloudAi,
-        now.AddMinutes(2)) { GeneratedAt = now };
+        now.AddMinutes(2))
+    { GeneratedAt = now };
 
     private static IReadOnlyList<string> GetArray(JsonElement card, string property) =>
         card.TryGetProperty(property, out var values) && values.ValueKind == JsonValueKind.Array

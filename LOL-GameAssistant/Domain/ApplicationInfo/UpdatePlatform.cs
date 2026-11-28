@@ -1,5 +1,5 @@
-using System.Runtime.InteropServices;
 using System.Reflection.PortableExecutable;
+using System.Runtime.InteropServices;
 
 namespace LOL_GameAssistant.Domain.ApplicationInfo;
 
@@ -7,6 +7,7 @@ internal static class UpdatePlatform
 {
     // 以程序进程架构为准，避免给 64 位系统中运行的 x86 程序下载 x64 包。
     internal static string Current => ForArchitecture(RuntimeInformation.ProcessArchitecture);
+
     internal static string ForArchitecture(Architecture architecture) => architecture switch
     {
         Architecture.X64 => "win-x64",
@@ -14,8 +15,11 @@ internal static class UpdatePlatform
         Architecture.Arm64 => "win-arm64",
         _ => throw new PlatformNotSupportedException("自动更新只支持 Windows x64、x86 和 ARM64 程序。")
     };
+
     internal static string Package(string runtime) => "LOL-GameAssistant-" + runtime + ".zip";
+
     internal static string GithubManifest => "update-" + Current + ".json";
+
     internal static void ValidateExecutable(string path)
     {
         using var stream = File.OpenRead(path);

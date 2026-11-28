@@ -1,22 +1,22 @@
-using LOL_GameAssistant.BaseViewForm;
-using LOL_GameAssistant.Infrastructure.LeagueClient;
 using LOL_GameAssistant.Application.ChampionSelect;
 using LOL_GameAssistant.Application.Coaching;
 using LOL_GameAssistant.Application.GameData;
+using LOL_GameAssistant.Application.LeagueClient;
 using LOL_GameAssistant.Application.LiveGame;
 using LOL_GameAssistant.Application.Lobby;
 using LOL_GameAssistant.Application.Players;
-using LOL_GameAssistant.Application.LeagueClient;
-using LOL_GameAssistant.Domain.Coaching;
+using LOL_GameAssistant.BaseViewForm;
 using LOL_GameAssistant.Domain.ChampionSelect;
+using LOL_GameAssistant.Domain.Coaching;
 using LOL_GameAssistant.Domain.LeagueClient;
 using LOL_GameAssistant.Domain.LiveGame;
 using LOL_GameAssistant.Domain.Players;
 using LOL_GameAssistant.Domain.Settings;
 using LOL_GameAssistant.Infrastructure.Coaching;
+using LOL_GameAssistant.Infrastructure.LeagueClient;
 using LOL_GameAssistant.LoLApi;
-using System.Reflection;
 using System.Net;
+using System.Reflection;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;
@@ -163,8 +163,11 @@ public sealed class AuditRegressionTests
         int publications = 0;
         var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         coordinator.StateChanged += state => { publications++; if (state.Status == RecommendationStatus.NoActionNeeded) ready.TrySetResult(); };
-        var settings = new AssistantSettings { Ai = new CloudAiSettings
-            { Model = "test", EncryptedApiKey = "test", DynamicRefreshEnabled = false, StructuredOutputEnabled = false } };
+        var settings = new AssistantSettings
+        {
+            Ai = new CloudAiSettings
+            { Model = "test", EncryptedApiKey = "test", DynamicRefreshEnabled = false, StructuredOutputEnabled = false }
+        };
         coordinator.Start(settings);
         await ready.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(1, requests);
@@ -190,6 +193,7 @@ public sealed class AuditRegressionTests
     private sealed class RecommendationClock : TimeProvider
     {
         public DateTimeOffset Now = DateTimeOffset.UtcNow;
+
         public override DateTimeOffset GetUtcNow() => Now;
     }
 

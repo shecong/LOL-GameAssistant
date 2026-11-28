@@ -1,10 +1,14 @@
 using LOL_GameAssistant.Infrastructure.Pengu;
 using Xunit;
+
 namespace LOL_GameAssistant.UiTests;
+
 public sealed class PenguVisualSettingsTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "sc-visual-settings", Guid.NewGuid().ToString("N"));
+
     private PenguVisualSettingsService Service() => new(() => _root);
+
     [Fact]
     public void PersistsAllControlsAcrossInstancesAndChangesRevision()
     {
@@ -14,6 +18,7 @@ public sealed class PenguVisualSettingsTests : IDisposable
         Assert.NotEqual(saved.Revision, Service().Save(saved with { Enabled = false }).Revision);
         Assert.False(Service().Read().Enabled);
     }
+
     [Theory]
     [InlineData("file:///C:/secret.png")]
     [InlineData("javascript:alert(1)")]
@@ -24,6 +29,7 @@ public sealed class PenguVisualSettingsTests : IDisposable
         Assert.Throws<InvalidOperationException>(() => Service().Save(saved with { WallpaperUrl = url }));
         Assert.Equal(saved, Service().Read());
     }
+
     [Fact]
     public void CopiesLocalImageAndRetainsItAfterSourceRemoved()
     {
@@ -38,5 +44,7 @@ public sealed class PenguVisualSettingsTests : IDisposable
         using var result = System.Drawing.Image.FromFile(asset);
         Assert.Equal(16, result.Width);
     }
-    public void Dispose() { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
+
+    public void Dispose()
+    { if (Directory.Exists(_root)) Directory.Delete(_root, true); }
 }

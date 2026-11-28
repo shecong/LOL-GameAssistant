@@ -1,9 +1,10 @@
-using System.Text.Json;
 using LOL_GameAssistant.Domain.Matches;
+using System.Text.Json;
 
 namespace LOL_GameAssistant.Application.Matches;
 
-public enum HistoryDataState { Ready, Cached, Unavailable }
+public enum HistoryDataState
+{ Ready, Cached, Unavailable }
 
 /// <summary>不可变的摘要快照。读模型按需复制，窗口不能修改其他窗口使用的样本。</summary>
 public sealed record PlayerHistorySnapshot

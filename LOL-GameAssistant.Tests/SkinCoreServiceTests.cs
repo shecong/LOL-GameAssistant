@@ -33,19 +33,23 @@ public sealed class SkinCoreServiceTests
     {
         private readonly System.Threading.Channels.Channel<TaskCompletionSource> _waits =
             System.Threading.Channels.Channel.CreateUnbounded<TaskCompletionSource>();
+
         private TaskCompletionSource? _pending;
+
         public Task Delay(CancellationToken token)
         {
             var wait = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _waits.Writer.TryWrite(wait);
             return wait.Task.WaitAsync(token);
         }
+
         public async Task ReleaseAsync()
         {
             var wait = _pending ?? await _waits.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
             _pending = null;
             wait.SetResult();
         }
+
         public async Task TickAsync()
         {
             await ReleaseAsync();
@@ -114,7 +118,8 @@ public sealed class SkinCoreServiceTests
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         int writes = 0;
-        var fake = new Fake(async (args, token) => {
+        var fake = new Fake(async (args, token) =>
+        {
             if (args[0] == "object-catalog") return Objects();
             if (args[0] == "objects" && ++writes == 2)
             {
@@ -144,10 +149,14 @@ public sealed class SkinCoreServiceTests
     {
         bool refresh = false;
         var clock = new RefreshClock();
-        var fake = new Fake((args, _) => {
-            if (args[0] == "object-catalog") return Task.FromResult(refresh ? failure switch {
+        var fake = new Fake((args, _) =>
+        {
+            if (args[0] == "object-catalog") return Task.FromResult(refresh ? failure switch
+            {
                 "session" => Objects() with { Session = "0000000000000000" },
-                "profile" => Objects() with { ReferenceSha256 = "new" }, _ => Objects() } : Objects());
+                "profile" => Objects() with { ReferenceSha256 = "new" },
+                _ => Objects()
+            } : Objects());
             if (refresh && failure == "unknown") throw new SkinCoreException("request_outcome_unknown", true);
             return Task.FromResult(Objects() with { ObjectTargetCount = 6, StateVerified = !refresh, TransportHookReleased = true });
         });
@@ -158,13 +167,21 @@ public sealed class SkinCoreServiceTests
         Assert.Equal(failure is "session" or "profile" ? 1 : 2, fake.Calls.Count(args => args[0] == "objects"));
     }
 
-    private static SkinCoreReply Objects() => Catalog() with { LaneCount = 5, OwnWardCount = 1, BaselineMinionSkin = 0, BaselineWardSkin = 220,
-        WardEntries = [new() { SkinNum = 1, Name = "Ward" }, new() { SkinNum = 220, Name = "Original" }] };
+    private static SkinCoreReply Objects() => Catalog() with
+    {
+        LaneCount = 5,
+        OwnWardCount = 1,
+        BaselineMinionSkin = 0,
+        BaselineWardSkin = 220,
+        WardEntries = [new() { SkinNum = 1, Name = "Ward" }, new() { SkinNum = 220, Name = "Original" }]
+    };
+
     [Fact]
     public async Task ObjectsRestoreCapturedBaselineAndDoNotReplaceItAfterApply()
     {
         bool changed = false;
-        var fake = new Fake((args, _) => {
+        var fake = new Fake((args, _) =>
+        {
             if (args[0] == "object-catalog") return Task.FromResult(Objects() with { BaselineMinionSkin = changed ? 2 : 0, BaselineWardSkin = changed ? 1 : 220 });
             changed = true; return Task.FromResult(Objects() with { ObjectTargetCount = 6, Invoked = true, StateVerified = true, TransportHookReleased = true });
         });
@@ -173,6 +190,7 @@ public sealed class SkinCoreServiceTests
         Assert.True((await service.RestoreObjectsAsync(Session)).StateVerified);
         Assert.Equal(new[] { "objects-restore", Session, "0", "220" }, fake.Calls.Last());
     }
+
     [Theory]
     [InlineData("0000000000000000", 1, 1, "stale_session")]
     [InlineData(Session, 11, 1, "invalid_object_selection")]
@@ -183,6 +201,7 @@ public sealed class SkinCoreServiceTests
         Assert.Equal(error, (await Assert.ThrowsAsync<SkinCoreException>(() => service.ApplyObjectsAsync(session, minion, ward))).Code);
         Assert.DoesNotContain(fake.Calls, args => args[0] == "objects");
     }
+
     [Fact]
     public async Task ObjectsWithNoTargetsCannotReportVerified()
     {
@@ -190,6 +209,7 @@ public sealed class SkinCoreServiceTests
         var service = new NativeSkinCoreService(fake); service.SetEnabled(true);
         Assert.False((await service.ApplyObjectsAsync(Session, 1, 1)).StateVerified);
     }
+
     [Fact]
     public async Task MissingObjectBaselineStopsBeforeWrite()
     {
@@ -198,11 +218,14 @@ public sealed class SkinCoreServiceTests
         Assert.Equal("object_baseline_unavailable", (await Assert.ThrowsAsync<SkinCoreException>(() => service.ApplyObjectsAsync(Session, -1, 1))).Code);
         Assert.DoesNotContain(fake.Calls, args => args[0] == "objects");
     }
+
     [Fact]
     public async Task StopRestoresObjectsBeforeHeroAndDisables()
     {
-        var fake = new Fake((args, _) => Task.FromResult(args[0] switch {
-            "object-catalog" => Objects(), "catalog" => Catalog(),
+        var fake = new Fake((args, _) => Task.FromResult(args[0] switch
+        {
+            "object-catalog" => Objects(),
+            "catalog" => Catalog(),
             "objects" or "objects-restore" => Objects() with { ObjectTargetCount = 6, StateVerified = true, Invoked = true, TransportHookReleased = true },
             _ => Applied() with { Skin = 0, ActiveSkin = 0, ActiveModel = "Lux" }
         }));
@@ -212,18 +235,36 @@ public sealed class SkinCoreServiceTests
         int objects = fake.Calls.FindIndex(args => args[0] == "objects-restore"), hero = fake.Calls.FindIndex(args => args[0] == "restore");
         Assert.True(objects >= 0 && hero > objects);
     }
+
     private const string Session = "1234567890abcdef";
-    private static SkinCoreReply Catalog() => new() { Ok = true, Independent = true, OriginalRequired = false,
-        Session = Session, ReferenceSha256 = "profile", Model = "Lux", ActiveModel = "Lux", Skin = 0, ActiveSkin = 0, Entries = [
+
+    private static SkinCoreReply Catalog() => new()
+    {
+        Ok = true,
+        Independent = true,
+        OriginalRequired = false,
+        Session = Session,
+        ReferenceSha256 = "profile",
+        Model = "Lux",
+        ActiveModel = "Lux",
+        Skin = 0,
+        ActiveSkin = 0,
+        Entries = [
             new() { EntryId = "0:-1", Index = 0, Gear = -1, SkinNum = 0, Model = "Lux", Name = "Base" },
             new() { EntryId = "1:-1", Index = 1, Gear = -1, SkinNum = 7, Model = "Lux", Name = "Elementalist" },
-            new() { EntryId = "2:-1", Index = 2, Gear = -1, SkinNum = 7, Model = "LuxFire", Name = "Fire" }] };
+            new() { EntryId = "2:-1", Index = 2, Gear = -1, SkinNum = 7, Model = "LuxFire", Name = "Fire" }]
+    };
+
     private static SkinCoreReply Applied() => Catalog() with { Invoked = true, StateVerified = true, TransportHookReleased = true, Skin = 7, ActiveSkin = 7, ActiveModel = "LuxFire" };
+
     private sealed class Fake(Func<IReadOnlyList<string>, CancellationToken, Task<SkinCoreReply>> handler) : ISkinCoreTransport
     {
         public List<string[]> Calls { get; } = [];
-        public Task<SkinCoreReply> InvokeAsync(IReadOnlyList<string> args, CancellationToken ct) { Calls.Add(args.ToArray()); return handler(args, ct); }
+
+        public Task<SkinCoreReply> InvokeAsync(IReadOnlyList<string> args, CancellationToken ct)
+        { Calls.Add(args.ToArray()); return handler(args, ct); }
     }
+
     [Fact]
     public void CyclingWrapsAndUsesActualSpecialModelRatherThanSkinNumber()
     {
@@ -231,6 +272,7 @@ public sealed class SkinCoreServiceTests
         Assert.Equal("0:-1", SkinEntryCycle.Choose(Catalog() with { Skin = 7, ActiveModel = "LuxFire" }, 1).EntryId);
         Assert.Equal("2:-1", SkinEntryCycle.Choose(Catalog() with { Skin = 0, ActiveModel = "Lux" }, -1).EntryId);
     }
+
     [Fact]
     public void NativeJsonMapsSessionVersionAndVariantFields()
     {
@@ -245,6 +287,7 @@ public sealed class SkinCoreServiceTests
         Assert.Equal("Flame", reply.Entries[0].GearName); Assert.Equal(7, reply.Entries[0].SkinNum);
         Assert.True(Assert.Throws<SkinCoreException>(() => NativeSkinCoreTransport.ParseReply("null", true)).OutcomeUnknown);
     }
+
     [Fact]
     public void NativeFailurePreservesTransportEvidence()
     {
@@ -329,6 +372,7 @@ public sealed class SkinCoreServiceTests
         Assert.Equal("core_disabled", (await Assert.ThrowsAsync<SkinCoreException>(() => service.GetCatalogAsync())).Code);
         Assert.Empty(fake.Calls);
     }
+
     [Fact]
     public async Task StaleSessionNeverWrites()
     {
@@ -336,6 +380,7 @@ public sealed class SkinCoreServiceTests
         Assert.Equal("stale_session", (await Assert.ThrowsAsync<SkinCoreException>(() => service.ApplyAsync("old", "2:-1"))).Code);
         Assert.Single(fake.Calls);
     }
+
     [Fact]
     public async Task SpecialModelsWithDuplicateSkinNumbersUseExactEntry()
     {
@@ -344,20 +389,33 @@ public sealed class SkinCoreServiceTests
         Assert.True((await service.ApplyAsync(Session, "2:-1")).StateVerified);
         Assert.Equal(new[] { "entry", Session, "2", "-1" }, fake.Calls[1]);
     }
+
     [Theory]
-    [InlineData("model")][InlineData("session")][InlineData("version")][InlineData("skin")][InlineData("invoked")]
-    [InlineData("active_skin")][InlineData("missing_active_skin")]
+    [InlineData("model")]
+    [InlineData("session")]
+    [InlineData("version")]
+    [InlineData("skin")]
+    [InlineData("invoked")]
+    [InlineData("active_skin")]
+    [InlineData("missing_active_skin")]
     [InlineData("hook")]
     public async Task ReadbackMismatchIsNotSuccess(string mismatch)
     {
-        var actual = mismatch switch { "model" => Applied() with { ActiveModel = "Lux" }, "session" => Applied() with { Session = "old" },
-            "version" => Applied() with { ReferenceSha256 = "new" }, "skin" => Applied() with { Skin = 0 },
-            "active_skin" => Applied() with { ActiveSkin = 0 }, "missing_active_skin" => Applied() with { ActiveSkin = null },
+        var actual = mismatch switch
+        {
+            "model" => Applied() with { ActiveModel = "Lux" },
+            "session" => Applied() with { Session = "old" },
+            "version" => Applied() with { ReferenceSha256 = "new" },
+            "skin" => Applied() with { Skin = 0 },
+            "active_skin" => Applied() with { ActiveSkin = 0 },
+            "missing_active_skin" => Applied() with { ActiveSkin = null },
             "hook" => Applied() with { TransportHookReleased = false },
-            _ => Applied() with { Invoked = false } };
+            _ => Applied() with { Invoked = false }
+        };
         var service = new NativeSkinCoreService(new Fake((args, _) => Task.FromResult(args[0] == "catalog" ? Catalog() : actual))); service.SetEnabled(true);
         Assert.False((await service.ApplyAsync(Session, "2:-1")).StateVerified);
     }
+
     [Fact]
     public async Task DisableInvalidatesQueuedAndInFlightCatalog()
     {
@@ -368,6 +426,7 @@ public sealed class SkinCoreServiceTests
         service.SetEnabled(false); release.SetResult();
         await Assert.ThrowsAsync<SkinCoreException>(() => first); await Assert.ThrowsAsync<SkinCoreException>(() => queued); Assert.Single(fake.Calls);
     }
+
     [Fact]
     public async Task DisableAfterWriteDoesNotClaimCancellationUndidTheWrite()
     {
@@ -377,6 +436,7 @@ public sealed class SkinCoreServiceTests
         var write = service.ApplyAsync(Session, "2:-1"); await started.Task; service.SetEnabled(false); release.SetResult();
         var error = await Assert.ThrowsAsync<SkinCoreException>(() => write); Assert.True(error.OutcomeUnknown);
     }
+
     [Fact]
     public async Task RestoreRequiresCurrentSessionAndVerifiesBase()
     {
@@ -384,6 +444,7 @@ public sealed class SkinCoreServiceTests
         var service = new NativeSkinCoreService(fake); service.SetEnabled(true);
         Assert.True((await service.RestoreAsync(Session)).StateVerified); Assert.Equal(new[] { "restore", Session }, fake.Calls[1]);
     }
+
     [Fact]
     public async Task InvalidCatalogAndNullEntriesAreRejected()
     {
@@ -394,6 +455,7 @@ public sealed class SkinCoreServiceTests
             await Assert.ThrowsAsync<SkinCoreException>(() => service.GetCatalogAsync());
         }
     }
+
     [Fact]
     public async Task UnknownOutcomeIsNeverRetried()
     {
@@ -401,8 +463,10 @@ public sealed class SkinCoreServiceTests
         var service = new NativeSkinCoreService(fake); service.SetEnabled(true);
         await Assert.ThrowsAsync<SkinCoreException>(() => service.ApplyAsync(Session, "2:-1")); Assert.Equal(2, fake.Calls.Count);
     }
+
     [Theory]
-    [InlineData(true)][InlineData(false)]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task StopRestoresThenDisablesEvenWhenReadbackFails(bool verified)
     {
         var fake = new Fake((args, _) => Task.FromResult(args[0] == "catalog" ? Catalog() :
@@ -413,6 +477,7 @@ public sealed class SkinCoreServiceTests
         Assert.Equal(new[] { "restore", Session }, fake.Calls[1]);
         await Assert.ThrowsAsync<SkinCoreException>(() => service.ApplyAsync(Session, "2:-1")); Assert.Equal(2, fake.Calls.Count);
     }
+
     [Fact]
     public async Task StopTimeoutDisablesWithoutRetry()
     {
@@ -421,11 +486,13 @@ public sealed class SkinCoreServiceTests
         Assert.True((await Assert.ThrowsAsync<SkinCoreException>(() => service.StopAsync(Session))).OutcomeUnknown);
         Assert.False(service.Enabled); Assert.Equal(2, fake.Calls.Count);
     }
+
     [Fact]
     public async Task StoppingInvalidatesQueuedChangesAndRejectsNewChanges()
     {
         var started = new TaskCompletionSource(); var release = new TaskCompletionSource(); int reads = 0;
-        var fake = new Fake(async (args, _) => {
+        var fake = new Fake(async (args, _) =>
+        {
             if (args[0] != "catalog") return Applied() with { Skin = 0, ActiveSkin = 0, ActiveModel = "Lux" };
             if (++reads == 1) { started.SetResult(); await release.Task; }
             return Catalog();
@@ -498,7 +565,8 @@ public sealed class SkinCoreServiceTests
             ? throw new SkinCoreException("object_restore_not_verified", true)
             : Task.FromResult(args[0] switch
             {
-                "object-catalog" => Objects(), "catalog" => Catalog(),
+                "object-catalog" => Objects(),
+                "catalog" => Catalog(),
                 "objects" => Objects() with { ObjectTargetCount = 6, StateVerified = true, Invoked = true, TransportHookReleased = true },
                 _ => Applied() with { Skin = 0, ActiveSkin = 0, ActiveModel = "Lux" }
             }));

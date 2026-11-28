@@ -128,8 +128,14 @@ public sealed partial class LoungeForm
             {
                 var image = LoungeStickerArt.Create(sticker);
                 images.Add(image);
-                var button = new AntdUI.Button { Icon = image, IconSize = new Size(144, 124), Size = new Size(160, 140), AccessibleName = sticker.Caption,
-                    DefaultBack = ColorTranslator.FromHtml(sticker.Color) };
+                var button = new AntdUI.Button
+                {
+                    Icon = image,
+                    IconSize = new Size(144, 124),
+                    Size = new Size(160, 140),
+                    AccessibleName = sticker.Caption,
+                    DefaultBack = ColorTranslator.FromHtml(sticker.Color)
+                };
                 button.Click += (_, _) =>
                 {
                     _mentionTargets.Clear();
@@ -147,5 +153,4 @@ public sealed partial class LoungeForm
         }
         finally { foreach (var image in images) image.Dispose(); }
     }
-
 }
