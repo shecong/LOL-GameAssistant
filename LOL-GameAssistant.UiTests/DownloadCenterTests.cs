@@ -1,0 +1,171 @@
+using LOL_GameAssistant.Application.ApplicationInfo;
+using LOL_GameAssistant.Application.ClientFeatures;
+using LOL_GameAssistant.BaseViewForm;
+using LOL_GameAssistant.Domain.ApplicationInfo;
+using LOL_GameAssistant.Helper;
+using LOL_GameAssistant.Infrastructure.ApplicationInfo;
+using LOL_GameAssistant.Infrastructure.LeagueClient;
+using Xunit;
+using static LOL_GameAssistant.UiTests.SecondPhaseRegressionTests;
+
+namespace LOL_GameAssistant.UiTests;
+
+[Collection("Window theme")]
+public sealed class DownloadCenterTests
+{
+    [Fact]
+    public void MainNavigationAndMatchShortcutOpenTheCorrectDownloadPage() => MatchListScrollingTests.OnUiThread(() =>
+    {
+        using var main = new GameMain();
+        main.Load -= (EventHandler)Delegate.CreateDelegate(typeof(EventHandler), main, nameof(GameMain.GameMain_Load));
+        main.Opacity = 0;
+        main.ShowInTaskbar = false;
+        main.ClientSize = new Size(1100, 720);
+        main.Show();
+        var tabs = Find<AntdUI.Tabs>(main, "tabs1");
+        var tab = Assert.Single(tabs.Pages.Cast<AntdUI.TabPage>(), p => p.Name == "tabPageDownloads");
+        const string installedTag = "visuals-v0.4.5";
+        string latestTag = "visuals-v0.4.6";
+        var loader = Service<IPenguLocalLoaderService>((method, _) => method.Name switch
+        {
+            "Prepare" => new PreparedPenguLoader("1.2.0", "core.dll", "plugins") { ReleaseTag = installedTag },
+            "GetLatestReleaseAsync" => Task.FromResult(new PenguGiteeRelease(latestTag, "", "", "")),
+            _ => throw new InvalidOperationException(method.Name)
+        });
+        Pump(main.CheckForPenguUpdateAsync(loader));
+        Assert.Equal("!", tab.Badge);
+        Assert.Empty(tab.Controls.Find("DownloadCenter", true));
+        latestTag = installedTag;
+        Pump(main.CheckForPenguUpdateAsync(loader));
+        Assert.Null(tab.Badge);
+        tabs.SelectedIndex = tabs.Pages.IndexOf(tab);
+        PumpUntil(() => tab.Controls.Find("AppDownloadCheck", true).Length == 1);
+        Assert.True(Find<AntdUI.Input>(tab, "AppInstallLocationValue").ReadOnly);
+
+        using var actions = new MatchReplayActions(4962);
+        main.Controls.Add(actions);
+        Pump(actions.RunAsync(false));
+        Assert.Same(tab, tabs.Pages[tabs.SelectedIndex]);
+        Assert.Equal("4962", Find<AntdUI.Input>(tab, "ReplayDownloadGameId").Text);
+        Assert.True(Find<AntdUI.Button>(tab, "ReplayUninstall").Visible);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UpdateAddressFollowsSelectedSourceAndPenguReportsDirectoryChanges(bool switchDirectory) => MatchListScrollingTests.OnUiThread(() =>
+    {
+        var release = new UpdateRelease(new Version(99, 7, 1), "v99.7.1", "https://example.test/releases", "Test notes")
+        {
+            ServerManifestUrl = new("https://updates.test/v99.7.1/win-x64/update.json")
+        };
+        var previous = AppUpdateChecker.AvailableRelease;
+        var calls = new List<string>();
+        int penguChecks = 0;
+        string directory = @"C:\Pengu";
+        const string plugins = @"C:\Pengu\bin\plugins";
+        var penguRelease = new PenguGiteeRelease("visuals-v0.4.6",
+            "https://gitee.com/example-v0.4.6.zip", "https://gitee.com/example/releases", new string('a', 64));
+        Task<PenguGiteeRelease> Check()
+        {
+            penguChecks++;
+            return Task.FromResult(penguRelease);
+        }
+        PreparedPenguLoader Prepare() => new("1.2.0", Path.Combine(directory, "bin", "core.dll"), plugins)
+        {
+            ReleaseTag = switchDirectory && directory == @"C:\Pengu" ? "visuals-v0.4.5" : penguRelease.Tag
+        };
+        Task<PreparedPenguLoader> Install()
+        {
+            if (switchDirectory) directory = @"C:\Pengu-New";
+            return Task.FromResult(Prepare());
+        }
+        var loader = Service<IPenguLocalLoaderService>((method, _) => method.Name switch
+        {
+            "get_SourceDirectory" => directory,
+            "Prepare" => Prepare(),
+            "GetLatestReleaseAsync" => Check(),
+            "InstallFromGiteeAsync" => Install(),
+            _ => throw new InvalidOperationException(method.Name)
+        });
+        var plugin = Service<IPenguPluginService>((method, _) =>
+        {
+            if (method.Name == "get_PluginsDirectory") return plugins;
+            if (method.Name == "Inspect") return new PenguPluginStatus(calls.Contains("Install"), true, false, "") { Version = "0.4.5" };
+            calls.Add(method.Name);
+            return null;
+        });
+        try
+        {
+            AppUpdateChecker.SetAvailableRelease(null);
+            var updates = Service<IUpdateReleaseService>((_, _) => Task.FromResult<UpdateRelease?>(release));
+            using var page = new DownloadCenterForm(updates, null, loader, plugin,
+                Service<IClientFeatureService>((_, _) => throw new InvalidOperationException()), () => { },
+                penguStartupCheck: Task.FromResult<PenguGiteeRelease?>(penguRelease));
+            using var host = new Form { ClientSize = new Size(1000, 650), ShowInTaskbar = false };
+            host.Controls.Add(page);
+            host.Show();
+            Find<AntdUI.Button>(page, "AppDownloadCheck").PerformClick();
+            var address = Find<AntdUI.Input>(page, "AppUpdateDownloadLocationValue");
+            var source = Find<AntdUI.Select>(page, "UpdateDownloadSource");
+            Assert.StartsWith("https://updates.test/", address.Text);
+            var installer = Find<AntdUI.Input>(page, "AppReleaseLocationValue");
+            Assert.EndsWith($"sc-assistant-setup-99.7.1-{UpdatePlatform.Current}.exe", installer.Text);
+            source.SelectedIndex = 1;
+            Assert.StartsWith("https://github.com/", address.Text);
+            Assert.True(Find<AntdUI.Button>(page, "AppUninstall").Visible);
+
+            var penguCategory = Find<AntdUI.Button>(page, "DownloadCategoryPengu");
+            penguCategory.PerformClick();
+            Assert.Equal(0, penguChecks);
+            if (switchDirectory)
+            {
+                Assert.Contains("有更新", penguCategory.Text);
+                Assert.Contains("发现新版 visuals-v0.4.6（当前 visuals-v0.4.5）", Find<AntdUI.Label>(page, "PenguDownloadStatus").Text);
+            }
+            else Assert.DoesNotContain("有更新", penguCategory.Text);
+            Find<AntdUI.Button>(page, "PenguDownloadCheck").PerformClick();
+            Assert.Equal(1, penguChecks);
+            Assert.Equal(penguRelease.DownloadUrl, Find<AntdUI.Input>(page, "PenguDownloadLocationValue").Text);
+            Assert.Contains($"Gitee 可安装：{penguRelease.Tag}", Find<AntdUI.Label>(page, "PenguDownloadVersion").Text);
+            Assert.Equal(@"C:\Pengu", Find<AntdUI.Input>(page, "PenguInstallLocationValue").Text);
+            Find<AntdUI.Button>(page, "PenguDownloadInstall").PerformClick();
+            Assert.DoesNotContain("有更新", penguCategory.Text);
+            Assert.Equal(new[] { "SelectDirectory", "Install", "SetEnabled" }, calls);
+            Assert.Equal(directory, Find<AntdUI.Input>(page, "PenguInstallLocationValue").Text);
+            Assert.StartsWith(plugins, Find<AntdUI.Input>(page, "PenguPluginLocationValue").Text);
+            var versions = Find<AntdUI.Label>(page, "PenguDownloadVersion").Text;
+            Assert.Contains($"当前安装包：{penguRelease.Tag}", versions);
+            Assert.Contains("Loader 内核版本：1.2.0", versions);
+            Assert.Contains("已安装视觉插件：0.4.5", versions);
+            Assert.Contains(switchDirectory ? "已切换 Loader 目录" : "已复用当前 Loader 目录",
+                Find<AntdUI.Label>(page, "PenguDownloadStatus").Text);
+            Assert.True(Find<AntdUI.Button>(page, "PenguUninstall").Enabled);
+        }
+        finally { AppUpdateChecker.SetAvailableRelease(previous); }
+    });
+
+    [Fact]
+    public void LocalRemovalTargetsOnlyRecognizedFilesInTheSelectedDirectory()
+    {
+        string folder = Directory.CreateTempSubdirectory("download-center-test").FullName;
+        try
+        {
+            string replay = Path.Combine(folder, "HN1-412.rofl");
+            File.WriteAllText(replay, "");
+            File.WriteAllText(Path.Combine(folder, "HN1-1412.rofl"), "");
+            Assert.Equal(replay, LocalReplayFiles.Find(folder, 412));
+            File.WriteAllText(Path.Combine(folder, "EUW1-412.rofl"), "");
+            Assert.Null(LocalReplayFiles.Find(folder, 412));
+            string uninstaller = Path.Combine(folder, "unins003.exe");
+            File.WriteAllText(uninstaller, "");
+            File.WriteAllText(Path.ChangeExtension(uninstaller, ".dat"), "");
+            Assert.Equal(uninstaller, AppUninstall.ValidateCommand($"\"{uninstaller}\"", folder));
+            Assert.Null(AppUninstall.ValidateCommand($"\"{uninstaller}\"", Path.GetTempPath()));
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
+    private static T Find<T>(Control root, string name) where T : Control =>
+        Assert.Single(root.Controls.Find(name, true).OfType<T>());
+}

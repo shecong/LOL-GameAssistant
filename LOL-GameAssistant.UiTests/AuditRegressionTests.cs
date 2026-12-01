@@ -96,7 +96,8 @@ public sealed class AuditRegressionTests
     public void FailedLobbyCommandCannotBeReportedAsAccepted(LcuHttpFailure failure, HttpStatusCode? status)
     {
         using var content = new MemoryStream([1]);
-        Assert.Throws<HttpRequestException>(() => Game_Api.EnsureLobbyCommandSucceeded(new(content, status, failure)));
+        var error = Assert.Throws<HttpRequestException>(() => Game_Api.EnsureLobbyCommandSucceeded(new(content, status, failure)));
+        if (status is { } code) Assert.Contains($"HTTP {(int)code}", error.Message);
         Assert.False(content.CanRead);
     }
 

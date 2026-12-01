@@ -63,7 +63,8 @@ public sealed class LcuGameFlowEventStream : ILeagueClientEventStream
 
         var client = new WebSocketClient(
             $"wss://127.0.0.1:{credentials.Port}",
-            Convert.ToBase64String(Encoding.UTF8.GetBytes($"riot:{credentials.Token}")))
+            Convert.ToBase64String(Encoding.UTF8.GetBytes($"riot:{credentials.Token}")),
+            new WebSocketClientOptions { MaxMessageBytes = 4 * 1024 * 1024 })
         { ReconnectEnabled = false }; // 由应用的唯一探测循环负责重新读取凭据和重连。
         client.OnMessageAsync += HandleRawMessageAsync;
         client.OnError += error => { if (!_disposed && ReferenceEquals(_client, client)) ErrorOccurred?.Invoke(error.Message); };

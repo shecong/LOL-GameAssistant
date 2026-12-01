@@ -25,12 +25,11 @@ SetupIconFile=..\LOL-GameAssistant\Resources\Brand\sc-icon.ico
 PrivilegesRequired=admin
 #if RuntimeArch == "x86"
 ArchitecturesAllowed=x86compatible
-#elif RuntimeArch == "arm64"
-ArchitecturesAllowed=arm64
-ArchitecturesInstallIn64BitMode=arm64
-#else
+#elif RuntimeArch == "x64"
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+#else
+#error "RuntimeArch must be x86 or x64."
 #endif
 MinVersion=10.0.19041
 CloseApplications=yes

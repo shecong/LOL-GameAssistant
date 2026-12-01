@@ -11,7 +11,7 @@ function Assert-Fails([scriptblock]$Action) {
 }
 try {
     $version = '1.2.3'
-    $runtimes = @('win-x64', 'win-x86', 'win-arm64')
+    $runtimes = @('win-x64', 'win-x86')
     [IO.File]::WriteAllText((Join-Path $assets 'update.json'), (New-UpdateIndexJson -Version $version))
     foreach ($runtime in $runtimes) {
         $zipName = "LOL-GameAssistant-$runtime.zip"
@@ -37,20 +37,20 @@ try {
         if ((Get-FileHash (Join-Path $folder 'update.json')).Hash -ne
             (Get-FileHash (Join-Path $assets "update-$runtime.json")).Hash) { throw 'Manifest was not copied correctly.' }
     }
-    if (@(Get-ChildItem $server -Recurse -File).Count -ne 13) { throw 'Incomplete server layout.' }
+    if (@(Get-ChildItem $server -Recurse -File).Count -ne 9) { throw 'Unexpected server layout.' }
     if ((Get-FileHash (Join-Path $server 'update.json')).Hash -ne (Get-FileHash (Join-Path $assets 'update.json')).Hash) {
         throw 'Root index differs.'
     }
     Export-UpdateServerLayout -AssetDirectory $assets | Out-Null
-    Write-Host 'PASS: all three architectures, installers, manifests and repeated export preserve original bytes.'
+    Write-Host 'PASS: both architectures, installers, manifests and repeated export preserve original bytes.'
 
-    $setup = Join-Path $assets "sc-assistant-setup-$version-win-arm64.exe"
+    $setup = Join-Path $assets "sc-assistant-setup-$version-win-x86.exe"
     [IO.File]::WriteAllText($setup, 'tampered installer')
     $invalidOutput = Join-Path $testRoot 'invalid-output'
     Assert-Fails { Export-UpdateServerLayout -AssetDirectory $assets -OutputDirectory $invalidOutput }
     if (Test-Path $invalidOutput) { throw 'Failed validation created partial server output.' }
     $zipOnly = Export-UpdateServerLayout -AssetDirectory $assets -OutputDirectory (Join-Path $testRoot 'zip-only') -SkipInstaller
-    if (@(Get-ChildItem $zipOnly -Recurse -File).Count -ne 7) { throw 'ZIP-only export contains unexpected files.' }
+    if (@(Get-ChildItem $zipOnly -Recurse -File).Count -ne 5) { throw 'ZIP-only export contains unexpected files.' }
     [IO.File]::WriteAllText((Join-Path $assets 'LOL-GameAssistant-win-x64.zip'), 'tampered zip')
     Assert-Fails { Export-UpdateServerLayout -AssetDirectory $assets -OutputDirectory $invalidOutput -SkipInstaller }
     Assert-Fails { Export-UpdateServerLayout -AssetDirectory $assets -OutputDirectory $assets }

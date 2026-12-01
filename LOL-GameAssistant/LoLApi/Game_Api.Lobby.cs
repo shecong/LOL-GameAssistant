@@ -33,7 +33,8 @@ namespace LOL_GameAssistant.LoLApi
             using Stream? response = result.Content;
             if (result.Failure != LcuHttpFailure.None || result.StatusCode is null ||
                 (int)result.StatusCode is < 200 or >= 300)
-                throw new HttpRequestException($"LCU 大厅操作失败：{result.Failure}", null, result.StatusCode);
+                throw new HttpRequestException($"LCU 大厅操作失败：{result.Failure}" +
+                    (result.StatusCode is { } status ? $"（HTTP {(int)status}）" : ""), null, result.StatusCode);
         }
 
         /// <summary>

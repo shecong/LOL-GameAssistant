@@ -18,7 +18,7 @@ public partial class AboutForm
         var header = new Panel { Dock = DockStyle.Top, Height = 90, Padding = new Padding(18, 10, 18, 8) };
         header.Controls.Add(new AntdUI.Label
         {
-            Text = "把选人、对局和战绩信息放在一起",
+            Text = "选人配置符文装备，局内查看双方信息，赛后查战绩和回放",
             Dock = DockStyle.Bottom,
             Height = 26,
             ForeColor = Color.DimGray,
@@ -35,21 +35,23 @@ public partial class AboutForm
         foreach (string title in AboutTabs) _aboutNavigation.Items.Add(new AntdUI.SegmentedItem { Text = title });
 
         Panel features = CreateAboutPage("aboutFeatures", out TableLayoutPanel featureList);
-        AddAboutCard(featureList, "首页与好友", "查看自己的段位和近期战绩，搜索玩家基础信息；查看好友活动、在线状态、队列及游戏时长。");
-        AddAboutCard(featureList, "对局与战绩查询", "按蓝红双方展示玩家、当前英雄、近期战绩、KDA 评估与开黑标记。支持战绩详情、筛选和回到顶部；玩家头像或名字单击复制用户标识，双击跳转战绩查询。");
-        AddAboutCard(featureList, "对局自动化", "自动匹配、自动接受及随机接受延迟；按优先级禁用和选择英雄，可仅预选或补位跳过。支持定时刷新、结束提醒、赛后点赞、返回大厅与继续匹配，选项自动保存。");
-        AddAboutCard(featureList, "大厅与选人操作", "在对局自动化中设置队列 ID、快速创建大厅、取消匹配确认或退出英雄选择。");
-        AddAboutCard(featureList, "一键符文与装备", "按英雄、模式与分路选择 OP.GG 方案，查看符文、核心装备、可选装备和召唤师技能并应用。推荐数据与图片缓存到本地；无法获取当前对局时可预览默认方案。");
-        AddAboutCard(featureList, "个人符文方案", "捕获当前符文和召唤师技能，按英雄、模式、分路管理名称、优先级及自动应用。选人时优先使用个人方案，没有匹配方案时使用 OP.GG 推荐。");
-        AddAboutCard(featureList, "选人伴随窗", "在客户端旁查看队友段位和近期战绩，快速选择符文装备。窗口随客户端移动、缩放、隐藏与恢复；普通和海克斯大乱斗都支持点击备战席英雄交换。");
-        AddAboutCard(featureList, "大乱斗备战席优先级", "设置英雄优先顺序，备战席出现比当前英雄优先级更高的英雄时自动交换。");
-        AddAboutCard(featureList, "海克斯增幅与 OCR", "局内侧边栏展示英雄增幅推荐，按白银、黄金、棱彩切换。扫描当前增幅卡片后按英雄样本胜率排序；截图在本机内存中处理，识别模型已内置。");
-        AddAboutCard(featureList, "KDA 评估与自动发送", "统计最近 50 场同模式有效对局的累计 KDA。选人通过客户端聊天汇总我方；对局自动与手动汇总合并发送蓝红双方，每条最多两名同队玩家，每名玩家用【】包围并对齐到独立显示行，玩家之间不插入空白行，字段排版与选人阶段一致。等待游戏就绪并位于前台后发送，开启和关闭即时保存。");
-        AddAboutCard(featureList, "快捷喊话与热键", "管理默认和自定义短句，支持随机、多选批量、逐字及所有人频道发送。可配置快捷键、发送间隔和剪贴板输入方式。");
-        AddAboutCard(featureList, "AI 时间线建议", "配置服务商、接口和模型，测试连接并获取可用模型；查看当前局势与建议，支持局内浮窗、定时刷新和提醒。");
-        AddAboutCard(featureList, "客户端工具", "下载和观看回放、领取待选奖励、备份与恢复游戏设置；修改在线状态、签名、生涯背景、头像及挑战角标，查看好友活动、英雄 T 级和大乱斗平衡数据。");
-        AddAboutCard(featureList, "客户端、外观与窗口", "设置安装目录并启动客户端，配置开机启动、托盘、分辨率、透明度、按住置顶热键与响应范围。支持浅色、深色、跟随系统主题及中英文切换。");
-        AddAboutCard(featureList, "日志、诊断与本地缓存", "查看客户端连接、游戏流程与功能运行结果，定位获取或发送失败。设置自动保存在本机，推荐及资源缓存减少重复请求。");
+        AddAboutCard(featureList, "首页与好友", "在首页查看自己的段位和近期战绩。到客户端工具查看好友在线状态、正在进行的对局及游戏时长。");
+        AddAboutCard(featureList, "实时对局与局内面板", "查看双方段位、近期表现、KDA 和开黑标记。对局中按住面板快捷键，可查看双方的本局 KDA、补刀与视野得分。");
+        AddAboutCard(featureList, "战绩查询与回放", "搜索或收藏玩家，按模式筛选并导出战绩。点开单局可查看装备、伤害、经济和视野数据，可用的回放可前往下载中心下载或观看。");
+        AddAboutCard(featureList, "对局自动化", "按需开启自动匹配、接受、选禁和赛后操作。选人可设置英雄优先级、仅预选或补位跳过。可从排位、大乱斗或纯净辅助预设开始配置。");
+        AddAboutCard(featureList, "一键符文与装备", "预选、选定或更换英雄时，可按模式和分路自动配置符文、召唤师技能及装备。优先使用匹配的个人方案，也可以手动选择 OP.GG 推荐。");
+        AddAboutCard(featureList, "选人伴随窗与大乱斗备战席", "在客户端旁查看队友段位和近期战绩，快速选择符文装备。普通和海克斯大乱斗支持手动交换备战席英雄，也可设置优先级自动交换。");
+        AddAboutCard(featureList, "海克斯增幅与 OCR", "在局内侧边栏按白银、黄金、棱彩查看增幅推荐。可在本机扫描当前三张增幅卡片，校正识别结果并比较胜率。");
+        AddAboutCard(featureList, "KDA 评估与快捷喊话", "按近期同模式战绩评估 KDA。可在选人阶段发送我方汇总，在对局中发送双方汇总，也可用自定义热键发送常用短句。");
+        AddAboutCard(featureList, "智能建议", "开启后可查看本机对局状态提醒。配置 AI 服务后，还可以查看行动建议、本局建议记录，并按需开启局内浮窗。");
+        AddAboutCard(featureList, "奖励与魄罗商店", "在客户端工具领取可用奖励、处理待选奖励。魄罗商店可按类型批量勾选，提交后在后台兑换，完成时通知。");
+        AddAboutCard(featureList, "lol休息室与开黑", "在公共频道聊天、查看在线成员和战绩播报，发布或报名同区开黑招募。可复制游戏 ID，在 LOL 客户端添加好友组队。");
+        AddAboutCard(featureList, "下载中心", "管理助手更新、游戏外换肤资源、Pengu 视觉组件与对局回放。助手启动时自动检查 Pengu 更新，发现新版会标记下载中心和组件分类。");
+        AddAboutCard(featureList, "Pengu 视觉组件", "为 LOL 客户端提供段位角标、玩家数据、英雄克制和壁纸等显示选项。在下载中心安装或更新后，可在客户端工具调整配置。");
+        AddAboutCard(featureList, "高级功能", "提供实验性的游戏内皮肤切换、视距调整及其他外观选项。支持范围和使用提示以高级功能页面为准。");
+        AddAboutCard(featureList, "客户端工具", "备份与恢复游戏设置，管理在线状态、签名、头像、挑战角标和生涯背景，也可查看英雄强度与大乱斗平衡数据。");
+        AddAboutCard(featureList, "客户端、外观与窗口", "设置 LOL 安装目录和启动方式。助手界面支持主题、语言和透明度设置，可使用 LOL 海报或本地图片作为背景，并调节背景强度。");
+        AddAboutCard(featureList, "日志、诊断与本地缓存", "查看客户端连接、游戏流程和功能运行结果，排查读取或操作失败。可在客户端工具查看和管理本地缓存。");
 
         Panel websites = CreateAboutPage("aboutWebsites", out TableLayoutPanel siteList);
         AddAboutCard(siteList, "OP.GG", "英雄统计、符文、出装与各模式数据。", "https://www.op.gg/");

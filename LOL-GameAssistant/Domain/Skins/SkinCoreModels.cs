@@ -4,7 +4,7 @@ public enum SkinCoreMode
 { Classic, KernelRelay }
 
 public enum SkinEngineMode
-{ Memory, File, Resource, None }
+{ Memory = 0, File = 1, None = 3 }
 
 public enum SkinPickerCategory
 { Hero, Ward, Minion }
@@ -117,6 +117,9 @@ public sealed record SkinCoreFailureDetails
     public string Command { get; init; } = "";
     public string Backend { get; init; } = "";
     public string HostPath { get; init; } = "";
+    public int? HostPid { get; init; }
+    public bool? HostStdoutCompleted { get; init; }
+    public bool? HostStderrCompleted { get; init; }
     public int? ExitCode { get; init; }
     public string ProcessArchitecture { get; init; } = "";
     public string OsArchitecture { get; init; } = "";

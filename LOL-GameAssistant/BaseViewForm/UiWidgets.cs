@@ -125,6 +125,7 @@ namespace LOL_GameAssistant.BaseViewForm
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
+            Helper.WallpaperPainter.DrawBackdrop(this, e);
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
 
@@ -171,7 +172,7 @@ namespace LOL_GameAssistant.BaseViewForm
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
-            g.Clear(BackColor);
+            if (!Helper.WallpaperPainter.DrawBackdrop(this, e)) g.Clear(BackColor);
 
             int barHeight = 14;
             int y = 10;

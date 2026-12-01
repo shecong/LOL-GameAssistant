@@ -1,6 +1,7 @@
 using LOL_GameAssistant.Application.Skins;
 using System.Diagnostics;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace LOL_GameAssistant.Infrastructure.Skins;
@@ -21,6 +22,7 @@ public sealed class CslolSkinService : ICslolSkinService, IDisposable
     private CslolSkinEntry[] _catalog = [];
     private long _revision;
     private bool _disposed;
+    private string _pinnedOverlay = "";
 
     public CslolSkinService(string toolsDir, string packagePath, string manifestPath, string workRoot,
         string packageKeyBase64 = DefaultPackageKey, string? localLibraryDir = null,
@@ -101,7 +103,7 @@ public sealed class CslolSkinService : ICslolSkinService, IDisposable
             try
             {
                 if (await GameSkinLoaderIsolation.DisableResourceLoaderAsync(gamePath, _gameRunning, token).ConfigureAwait(false))
-                    Status("已备份并停用资源包 HID.dll，避免与游戏外换肤同时加载；再次挂载资源包时恢复。");
+                    Status("已备份并停用旧版资源包换肤的 HID.dll，避免与游戏外换肤同时加载。");
             }
             catch (IOException error) { return Fail("loader-conflict", error.Message); }
             StopOverlay();
@@ -138,11 +140,15 @@ public sealed class CslolSkinService : ICslolSkinService, IDisposable
             }
             var preset = Path.Combine(_workRoot, "profiles", Guid.NewGuid().ToString("N"));
             var installed = Path.Combine(preset, "installed");
-            var overlay = Path.Combine(preset, "overlay");
+            string cacheKey = OverlayCacheKey(gamePath, selected, ignoreConflict);
+            string cacheDir = OverlayCacheDirectory(selected, cacheKey);
+            string cachedOverlay = Path.Combine(cacheDir, "overlay");
+            bool reuseOverlay = OverlayCacheValid(cacheDir, cacheKey);
+            var overlay = reuseOverlay ? cachedOverlay : Path.Combine(preset, "overlay");
             Directory.CreateDirectory(installed);
             using var store = _library is null ? new SkinPackageStore(_packagePath, _key) : null;
             var mods = new List<string>();
-            for (int i = 0; i < selected.Length; i++)
+            for (int i = 0; i < selected.Length && !reuseOverlay; i++)
             {
                 token.ThrowIfCancellationRequested();
                 Status($"正在导入皮肤资源 {i + 1}/{selected.Length}：{selected[i].DisplayName}");
@@ -157,11 +163,22 @@ public sealed class CslolSkinService : ICslolSkinService, IDisposable
             }
             token.ThrowIfCancellationRequested();
             if (_gameRunning()) return Fail("game-running", "准备期间游戏已启动，请退出对局后重试");
-            Status($"正在生成覆盖层（{mods.Count} 个皮肤）");
-            var args = new List<string> { "mkoverlay", installed, overlay, $"--game:{gamePath}", $"--mods:{string.Join('/', mods)}" };
-            if (ignoreConflict) args.Add("--ignoreConflict");
-            var built = await RunIndexedAsync(args).ConfigureAwait(false);
-            if (!built.Ok) return Fail("mkoverlay", built.Message);
+            if (reuseOverlay)
+            {
+                Status($"复用覆盖层缓存（{string.Join(" + ", selected.Select(entry => entry.DisplayName))}）");
+                WriteOverlayCacheMeta(cacheDir, cacheKey, selected, gamePath, created: false);
+            }
+            else
+            {
+                Status($"正在生成覆盖层（{mods.Count} 个皮肤）");
+                Directory.CreateDirectory(cacheDir);
+                var args = new List<string> { "mkoverlay", installed, cachedOverlay, $"--game:{gamePath}", $"--mods:{string.Join('/', mods)}" };
+                if (ignoreConflict) args.Add("--ignoreConflict");
+                var built = await RunIndexedAsync(args).ConfigureAwait(false);
+                if (!built.Ok) return Fail("mkoverlay", built.Message);
+                WriteOverlayCacheMeta(cacheDir, cacheKey, selected, gamePath, created: true);
+                overlay = cachedOverlay;
+            }
             token.ThrowIfCancellationRequested();
             if (_gameRunning()) return Fail("game-running", "准备期间游戏已启动，请退出对局后重试");
             if (_memoryEnabled()) return Fail("engine-conflict", "内存换肤已启用，文件覆盖层未启动");
@@ -171,8 +188,10 @@ public sealed class CslolSkinService : ICslolSkinService, IDisposable
             {
                 if (token.IsCancellationRequested || revision != _revision || _disposed) { session.Dispose(); token.ThrowIfCancellationRequested(); return Fail("cancelled", "操作已停止"); }
                 _overlay = session;
+                _pinnedOverlay = cacheDir;
             }
             Status("覆盖层已准备，等待游戏启动；进程启动不代表画面验收通过");
+            PruneOverlayCache();
             return new() { Ok = true, Stage = "waiting", Message = "覆盖层已准备，等待游戏启动", ImportedMods = mods.Count, OverlayPath = overlay, RunoverlayPid = session.Pid };
         }
         catch (OperationCanceledException) { return Fail("cancelled", "已取消文件换肤操作"); }
@@ -193,6 +212,219 @@ public sealed class CslolSkinService : ICslolSkinService, IDisposable
         try { StopOverlay(); Status("文件换肤已停止；已进入游戏时需退出对局才能切换引擎"); return new() { Ok = true, Stage = "stopped", Message = "已停止" }; }
         catch (Exception error) { return Fail("stop", error.Message); }
         finally { _gate.Release(); }
+    }
+
+    /// <summary>Cache key over the game build and the selected packages, so repeats skip mkoverlay.</summary>
+    private static string OverlayCacheKey(string gamePath, CslolSkinEntry[] entries, bool ignoreConflict)
+    {
+        string payload = GameStamp(gamePath) + "|" + (ignoreConflict ? "1" : "0") + "|" +
+            string.Join(",", entries.Select(entry => entry.Sha256.Length > 0 ? entry.Sha256 : entry.FileName));
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payload)))[..16];
+    }
+
+    private static string GameStamp(string gamePath)
+    {
+        try
+        {
+            var executable = new FileInfo(Path.Combine(gamePath, "League of Legends.exe"));
+            return executable.Exists ? $"{executable.Length}:{executable.LastWriteTimeUtc.Ticks}" : "0";
+        }
+        catch (IOException) { return "0"; }
+    }
+
+    /// <summary>Readable cache folder: 英雄-皮肤-名称-短哈希, so the folder can be identified and managed by hand.</summary>
+    private string OverlayCacheDirectory(CslolSkinEntry[] entries, string key)
+    {
+        string readable = string.Join("+", entries.Select(entry =>
+            $"{Safe(entry.ChampionKey)}-{entry.SkinNum:D2}-{Safe(entry.SkinName)}"));
+        if (readable.Length > 80) readable = readable[..80];
+        return Path.Combine(_workRoot, "overlay-cache", $"{readable}-{key[..8]}");
+    }
+
+    private static bool OverlayCacheValid(string directory, string key)
+    {
+        try
+        {
+            string meta = Path.Combine(directory, "meta.json");
+            return File.Exists(meta) && Directory.Exists(Path.Combine(directory, "overlay")) &&
+                JsonDocument.Parse(File.ReadAllText(meta)).RootElement.TryGetProperty("key", out JsonElement value) &&
+                string.Equals(value.GetString(), key, StringComparison.Ordinal);
+        }
+        catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException) { return false; }
+    }
+
+    /// <summary>Writes meta.json so the cache is self-describing and can be pruned by size/age.</summary>
+    private void WriteOverlayCacheMeta(string directory, string key, CslolSkinEntry[] entries, string gamePath, bool created)
+    {
+        try
+        {
+            long bytes = 0;
+            foreach (string file in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
+                try { bytes += new FileInfo(file).Length; } catch (IOException) { }
+            long createdAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            string meta = Path.Combine(directory, "meta.json");
+            try
+            {
+                using JsonDocument previous = JsonDocument.Parse(File.ReadAllText(meta));
+                if (previous.RootElement.TryGetProperty("createdAt", out JsonElement value) && value.TryGetInt64(out long parsed)) createdAt = parsed;
+            }
+            catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException) { }
+            var payload = new
+            {
+                key,
+                champion = entries.FirstOrDefault()?.ChampionKey ?? "",
+                skinNum = entries.FirstOrDefault()?.SkinNum ?? 0,
+                name = string.Join(" + ", entries.Select(entry => entry.DisplayName)),
+                game = GameStamp(gamePath),
+                bytes,
+                createdAt = created ? createdAt : createdAt,
+                lastUsedAt = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+            };
+            File.WriteAllText(meta, JsonSerializer.Serialize(payload));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>
+    /// Prunes by total size (1.5 GB), age (30 days) and stale game builds;
+    /// the overlay currently in use is pinned and never removed.
+    /// </summary>
+    private void PruneOverlayCache()
+    {
+        try
+        {
+            string root = Path.Combine(_workRoot, "overlay-cache");
+            if (!Directory.Exists(root)) return;
+            string pinned;
+            lock (_sync) pinned = _pinnedOverlay;
+            long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            long budgetLeft = 1536L * 1024 * 1024;
+            var entries = new List<(string Directory, long Bytes, long LastUsed, string Game)>();
+            foreach (string directory in Directory.EnumerateDirectories(root))
+            {
+                long bytes = 0;
+                try { foreach (string file in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)) bytes += new FileInfo(file).Length; }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+                long lastUsed = new DateTimeOffset(Directory.GetLastWriteTimeUtc(directory)).ToUnixTimeSeconds();
+                string game = "";
+                try
+                {
+                    using JsonDocument meta = JsonDocument.Parse(File.ReadAllText(Path.Combine(directory, "meta.json")));
+                    if (meta.RootElement.TryGetProperty("lastUsedAt", out JsonElement used) && used.TryGetInt64(out long parsed)) lastUsed = parsed;
+                    if (meta.RootElement.TryGetProperty("game", out JsonElement stamp)) game = stamp.GetString() ?? "";
+                }
+                catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException) { }
+                entries.Add((directory, bytes, lastUsed, game));
+            }
+            foreach (var entry in entries.OrderByDescending(item => item.LastUsed))
+            {
+                bool isPinned = string.Equals(entry.Directory, pinned, StringComparison.OrdinalIgnoreCase);
+                bool expired = now - entry.LastUsed > (long)TimeSpan.FromDays(30).TotalSeconds;
+                bool overBudget = entry.Bytes > budgetLeft;
+                if (isPinned) { budgetLeft -= entry.Bytes; continue; }
+                if (expired || overBudget)
+                {
+                    try { Directory.Delete(entry.Directory, true); continue; }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+                }
+                budgetLeft -= entry.Bytes;
+            }
+        }
+        catch (IOException) { }
+    }
+
+    /// <summary>
+    /// Builds overlay caches ahead of time so a skin click only has to start the injector.
+    /// Best effort: skipped while the game is running or when the engine is not available.
+    /// </summary>
+    public async Task<bool> PrewarmAsync(string gamePath, IReadOnlyList<CslolSkinEntry> entries, CancellationToken cancellationToken = default)
+    {
+        if (!IsAvailable || entries.Count == 0 || _gameRunning()) return false;
+        gamePath = ResolveGameDirectory(gamePath) ?? "";
+        if (gamePath.Length == 0) return false;
+        if (_catalog.Length == 0) await LoadCatalogAsync(cancellationToken).ConfigureAwait(false);
+        bool builtAny = false;
+        foreach (CslolSkinEntry entry in entries)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_gameRunning()) return builtAny;
+            string key = OverlayCacheKey(gamePath, new[] { entry }, true);
+            string directory = OverlayCacheDirectory(new[] { entry }, key);
+            if (OverlayCacheValid(directory, key)) continue;
+            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                if (OverlayCacheValid(directory, key)) continue;
+                var preset = Path.Combine(_workRoot, "profiles", Guid.NewGuid().ToString("N"));
+                var installed = Path.Combine(preset, "installed");
+                Directory.CreateDirectory(installed);
+                using var store = _library is null ? new SkinPackageStore(_packagePath, _key) : null;
+                string source = await GetPackageAsync(store, entry, cancellationToken).ConfigureAwait(false);
+                string destination = Path.Combine(installed, "mod_0");
+                Status($"预热覆盖层：{entry.DisplayName}");
+                CslolToolResult imported = await _runner.RunAsync(
+                    ["import", source, destination, $"--game:{gamePath}", "--noTFT"], Status, cancellationToken).ConfigureAwait(false);
+                if (!imported.Ok) continue;
+                Directory.CreateDirectory(directory);
+                CslolToolResult built = await _runner.RunAsync(
+                    ["mkoverlay", installed, Path.Combine(directory, "overlay"), $"--game:{gamePath}", "--mods:mod_0", "--ignoreConflict"],
+                    Status, cancellationToken).ConfigureAwait(false);
+                if (!built.Ok)
+                {
+                    try { Directory.Delete(directory, true); }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+                    continue;
+                }
+                WriteOverlayCacheMeta(directory, key, new[] { entry }, gamePath, created: true);
+                builtAny = true;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            finally { _gate.Release(); }
+        }
+        if (builtAny) PruneOverlayCache();
+        return builtAny;
+    }
+
+    /// <summary>Cache footprint for the UI: entry count, total bytes and the folder.</summary>
+    public (int Count, long Bytes, string Path) GetOverlayCacheInfo()
+    {
+        string root = Path.Combine(_workRoot, "overlay-cache");
+        long bytes = 0;
+        int count = 0;
+        try
+        {
+            if (Directory.Exists(root))
+                foreach (string directory in Directory.EnumerateDirectories(root))
+                {
+                    count++;
+                    foreach (string file in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
+                        try { bytes += new FileInfo(file).Length; } catch (IOException) { }
+                }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        return (count, bytes, root);
+    }
+
+    /// <summary>Removes every cached overlay; the next apply rebuilds it.</summary>
+    public void ClearOverlayCache()
+    {
+        string root = Path.Combine(_workRoot, "overlay-cache");
+        try
+        {
+            if (!Directory.Exists(root)) return;
+            string pinned;
+            lock (_sync) pinned = _pinnedOverlay;
+            foreach (string directory in Directory.EnumerateDirectories(root))
+            {
+                if (string.Equals(directory, pinned, StringComparison.OrdinalIgnoreCase)) continue;
+                try { Directory.Delete(directory, true); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            }
+            try { string legacy = Path.Combine(_workRoot, "cache"); if (Directory.Exists(legacy)) Directory.Delete(legacy, true); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            Status("已清理换肤覆盖层缓存");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Status("清理缓存失败：" + error.Message); }
     }
 
     private async Task<string> GetPackageAsync(SkinPackageStore? store, CslolSkinEntry entry, CancellationToken token)

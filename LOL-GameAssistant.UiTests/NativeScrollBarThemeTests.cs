@@ -1,4 +1,6 @@
 using LOL_GameAssistant.Helper;
+using LOL_GameAssistant.Domain.Settings;
+using LOL_GameAssistant.Infrastructure.Settings;
 using System.Runtime.InteropServices;
 using Xunit;
 
@@ -56,19 +58,53 @@ public sealed class NativeScrollBarThemeTests
                 finally { UiTheme.SetMode(originalMode); }
             });
 
-    private static void AssertTrackColors(ScrollableControl panel)
+    private static void AssertTrackColors(ScrollableControl panel, Color? expected = null)
     {
         Assert.True(panel.VerticalScroll.Visible);
         Assert.True(panel.HorizontalScroll.Visible);
         IntPtr dc = GetWindowDC(panel.Handle);
         try
         {
-            Assert.Equal(UiTheme.Palette.SurfaceMuted.ToArgb() & 0xFFFFFF,
+            int color = (expected ?? UiTheme.Palette.SurfaceMuted).ToArgb() & 0xFFFFFF;
+            Assert.Equal(color,
                 ToRgb(GetPixel(dc, panel.ClientSize.Width + 1, 50)));
-            Assert.Equal(UiTheme.Palette.SurfaceMuted.ToArgb() & 0xFFFFFF,
+            Assert.Equal(color,
                 ToRgb(GetPixel(dc, 50, panel.ClientSize.Height + 1)));
         }
         finally { ReleaseDC(panel.Handle, dc); }
+    }
+
+    [Fact]
+    public void NativeTracksShowWallpaperDuringScrollAndRestoreWhenDisabled() => MatchListScrollingTests.OnUiThread(() =>
+    {
+        using var directory = new TempDirectory();
+        var files = new WallpaperFiles(Path.Combine(directory.Info.FullName, "settings.json"));
+        using var image = new Bitmap(80, 80);
+        using (var graphics = Graphics.FromImage(image)) graphics.Clear(Color.Purple);
+        var settings = new AssistantSettings { WallpaperEnabled = true, WallpaperId = files.Save(image), WallpaperStrength = 100 };
+        using var host = new Form { ClientSize = new Size(430, 260), ShowInTaskbar = false };
+        using var panel = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, AutoScrollMinSize = new(800, 900) };
+        using var painter = new WallpaperPainter(files);
+        host.Controls.Add(panel);
+        UiTheme.Apply(panel);
+        painter.Attach(host);
+        painter.Apply(settings);
+        host.Show();
+        System.Windows.Forms.Application.DoEvents();
+        panel.AutoScrollPosition = new Point(120, 180);
+        SendMessage(panel.Handle, 0x85, IntPtr.Zero, IntPtr.Zero); // WM_NCPAINT
+        AssertTrackColors(panel, Color.Purple);
+        Assert.Equal(new Point(-120, -180), panel.AutoScrollPosition);
+        settings.WallpaperEnabled = false;
+        painter.Apply(settings);
+        SendMessage(panel.Handle, 0x85, IntPtr.Zero, IntPtr.Zero);
+        AssertTrackColors(panel);
+    });
+
+    private sealed class TempDirectory : IDisposable
+    {
+        internal DirectoryInfo Info { get; } = Directory.CreateTempSubdirectory("sc-scrollbar-wallpaper-");
+        public void Dispose() => Info.Delete(recursive: true);
     }
 
     [Fact]

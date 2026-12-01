@@ -30,16 +30,22 @@ internal sealed class MatchReplayActions : UserControl
         _tips.SetToolTip(_watch, UiLanguage.T("请求客户端启动已下载完成的回放。"));
         _download.Click += async (_, _) => await RunAsync(false);
         _watch.Click += async (_, _) => await RunAsync(true);
-        void ShowProgress() { using var form = new ReplayManagerForm(_gameId, _features); form.ShowDialog(FindForm()); }
+        void ShowProgress()
+        {
+            if (DownloadCenterForm.TryOpen(this, DownloadCategory.Replays, _gameId)) return;
+            using var form = new ReplayManagerForm(_gameId, _features);
+            form.ShowDialog(FindForm());
+        }
         UiContextMenu.Bind(_download, ("查看回放状态与进度", ShowProgress, true));
         UiContextMenu.Bind(_watch, ("查看回放状态与进度", ShowProgress, true));
-        _tips.SetToolTip(_download, UiLanguage.T("请求下载；右键查看状态与进度"));
+        _tips.SetToolTip(_download, UiLanguage.T("打开下载中心查看回放状态或请求下载"));
         _tips.SetToolTip(_watch, UiLanguage.T("确认已下载完成后观看；右键查看状态"));
     }
 
     internal async Task RunAsync(bool watch)
     {
         if (_busy || IsDisposed || _gameId <= 0) return;
+        if (!watch && DownloadCenterForm.TryOpen(this, DownloadCategory.Replays, _gameId)) return;
         _busy = true;
         _download.Enabled = _watch.Enabled = false;
         AntdUI.Button active = watch ? _watch : _download;

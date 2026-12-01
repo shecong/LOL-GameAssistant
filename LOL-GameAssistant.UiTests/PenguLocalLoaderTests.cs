@@ -28,6 +28,42 @@ public sealed class PenguLocalLoaderTests : IDisposable
     }
 
     [Fact]
+    public void ReadsManagedReleaseTagFromItsVersionedDirectoryAndMarker()
+    {
+        string folder = Path.Combine(_root, "visuals-v0.8.2", "PenguLoader");
+        Directory.CreateDirectory(folder);
+        Assert.Null(PenguReleaseInstaller.ReadInstalledTag(folder, _root));
+        string marker = Path.Combine(Directory.GetParent(folder)!.FullName, ".archive-sha256");
+        File.WriteAllText(marker, new string('0', 64));
+        Assert.Null(PenguReleaseInstaller.ReadInstalledTag(folder, _root));
+        File.WriteAllText(marker, new string('a', 64));
+        File.WriteAllText(Path.Combine(Directory.GetParent(folder)!.FullName, ".core-sha256"), new string('b', 64));
+        Assert.Equal("visuals-v0.8.2", PenguReleaseInstaller.ReadInstalledTag(folder, _root));
+        Assert.Null(PenguReleaseInstaller.ReadInstalledTag(folder, Path.Combine(_root, "other")));
+    }
+
+    [Fact]
+    public void UpgradeCanReplaceOnlyActivationOfTheVerifiedPreviousPackage()
+    {
+        string previous = Path.Combine(_root, "visuals-v0.4.0", "PenguLoader");
+        string current = Path.Combine(_root, "visuals-v0.8.2", "PenguLoader");
+        Directory.CreateDirectory(previous);
+        Directory.CreateDirectory(current);
+        string previousMarker = Path.Combine(Directory.GetParent(previous)!.FullName, ".archive-sha256");
+        File.WriteAllText(previousMarker, "565b955e13c02de53e71975a485eef9de405a378640db46cfb7d2bdb799b1179");
+        File.WriteAllText(Path.Combine(Directory.GetParent(current)!.FullName, ".archive-sha256"), new string('a', 64));
+        File.WriteAllText(Path.Combine(Directory.GetParent(current)!.FullName, ".core-sha256"), new string('b', 64));
+        string currentCore = Path.Combine(current, "bin", "core.dll");
+        string oldCore = Path.Combine(previous, "bin", "core.dll");
+        string debugger = $"rundll32 \"{oldCore}\", #6000";
+        Assert.True(PenguReleaseInstaller.CanReplacePreviousActivation(debugger, currentCore, _root));
+        Assert.False(PenguReleaseInstaller.CanReplacePreviousActivation("another program", currentCore, _root));
+        Assert.False(PenguReleaseInstaller.CanReplacePreviousActivation(debugger, Path.Combine(_root, "other", "core.dll"), _root));
+        File.WriteAllText(previousMarker, new string('0', 64));
+        Assert.False(PenguReleaseInstaller.CanReplacePreviousActivation(debugger, currentCore, _root));
+    }
+
+    [Fact]
     public void UsesLocalBinAndPersistsSourceSelection()
     {
         string clone = CreateClone();

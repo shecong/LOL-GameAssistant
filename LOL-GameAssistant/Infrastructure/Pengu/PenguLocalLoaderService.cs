@@ -19,7 +19,10 @@ public sealed class PenguLocalLoaderService(string settingsFile, string? default
 
     public PreparedPenguLoader Prepare() => Resolve(SourceDirectory);
 
-    public async Task<PreparedPenguLoader> InstallFromGiteeAsync(CancellationToken cancellationToken = default)
+    public Task<PenguGiteeRelease> GetLatestReleaseAsync(CancellationToken cancellationToken = default) =>
+        PenguGiteeReleases.GetLatestAsync(PenguGiteeReleases.Http, cancellationToken);
+
+    public async Task<PreparedPenguLoader> InstallFromGiteeAsync(CancellationToken cancellationToken = default, PenguGiteeRelease? release = null)
     {
         string? previousPlugins = null;
         string? previousConfig = null;
@@ -31,7 +34,11 @@ public sealed class PenguLocalLoaderService(string settingsFile, string? default
             if (File.Exists(config)) previousConfig = File.ReadAllText(config);
         }
         catch (Exception error) when (error is IOException or InvalidOperationException or JsonException) { }
-        string directory = await new PenguReleaseInstaller().InstallAsync(cancellationToken).ConfigureAwait(false);
+        release ??= await GetLatestReleaseAsync(cancellationToken).ConfigureAwait(false);
+        if (PenguGiteeReleases.ParseVersion(PenguReleaseInstaller.ReadInstalledTag(SourceDirectory)) is { } installed &&
+            PenguGiteeReleases.ParseVersion(release.Tag) is { } available && available < installed)
+            throw new InvalidOperationException("Gitee 提供的发行版早于当前安装包，已保留当前版本。");
+        string directory = await new PenguReleaseInstaller().InstallAsync(release, cancellationToken).ConfigureAwait(false);
         if (previousPlugins != null && !Path.GetFullPath(SourceDirectory).Equals(directory, StringComparison.OrdinalIgnoreCase))
             PreserveConfiguration(Path.Combine(directory, "bin", "config"), previousConfig ?? "", previousPlugins);
         SelectDirectory(directory);
@@ -57,7 +64,8 @@ public sealed class PenguLocalLoaderService(string settingsFile, string? default
         using var machine = Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.LocalMachine, Microsoft.Win32.RegistryView.Registry64);
         using var key = machine.CreateSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\LeagueClientUx.exe", true);
         string? current = key.GetValue("Debugger") as string;
-        if (!string.IsNullOrWhiteSpace(current) && !PenguLoaderActivation.MatchesDebugger(current, core))
+        if (!string.IsNullOrWhiteSpace(current) && !PenguLoaderActivation.MatchesDebugger(current, core)
+            && !PenguReleaseInstaller.CanReplacePreviousActivation(current, core))
             throw new InvalidOperationException("客户端加载入口由其他程序占用，请先停用原来的加载器。");
         if (enabled) key.SetValue("Debugger", $"rundll32 \"{core}\", #6000");
         else key.DeleteValue("Debugger", false);
@@ -92,7 +100,7 @@ public sealed class PenguLocalLoaderService(string settingsFile, string? default
             }
         }
         Directory.CreateDirectory(plugins);
-        return new(version, core, plugins);
+        return new(version, core, plugins) { ReleaseTag = PenguReleaseInstaller.ReadInstalledTag(source) };
     }
 
     private static string ReadDirectory(string file, string fallback)

@@ -2,8 +2,9 @@ namespace LOL.Lounge;
 
 // Shared wire contract; deliberately independent of WinForms and LCU credentials.
 public sealed record LoungePresence(string Puuid, string Name, string Platform, string Region,
-    string Status, bool ShareActivity = true, string Rank = "", string AppVersion = "");
-public sealed record LoungeMember(string Id, string Name, string Region, string Status, string Rank = "", string AppVersion = "");
+    string Status, bool ShareActivity = true, string Rank = "", string AppVersion = "", string GameMode = "");
+public sealed record LoungeMember(string Id, string Name, string Region, string Status, string Rank = "", string AppVersion = "",
+    string GameMode = "");
 public sealed record LoungeOnlineNotice(string Name, string Region, string Rank = "");
 public sealed record LoungeMessage(long Id, string ClientId, string SenderId, string Name,
     string Region, string Kind, string Text, DateTimeOffset SentAt);
@@ -37,6 +38,7 @@ public static class LoungeRules
 
     public const int HistoryPageSize = 40;
     public const int MaxTextLength = 500;
+    public const int MaxGameModeLength = 32;
 
     public static readonly IReadOnlyDictionary<int, string> Modes = new Dictionary<int, string>
     {

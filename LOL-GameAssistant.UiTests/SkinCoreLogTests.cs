@@ -83,6 +83,22 @@ public sealed class SkinCoreLogTests : IDisposable
             });
 
     [Fact]
+    public void HostWaitDiagnosticDistinguishesProcessExitFromUnreadOutput()
+    {
+        RuntimeDiagnostics.ReportSkinCoreFailure(new SkinCoreException("host_response_timeout", details:
+            new SkinCoreFailureDetails
+            {
+                Stage = "host_wait",
+                HostPid = 5678,
+                ExitCode = 0,
+                HostStdoutCompleted = false,
+                HostStderrCompleted = true
+            }));
+        var entry = Assert.Single(RuntimeDiagnostics.Snapshot(), item => item.Component == RuntimeDiagnostics.SkinCoreComponent);
+        Assert.Contains("宿主进程 5678：已退出（退出码 0），标准输出未读完，标准错误已读完。", entry.Detail);
+    }
+
+    [Fact]
     public void BackgroundTransportFailureAppearsInExistingSoftwareLog() => MatchListScrollingTests.OnUiThread(() =>
             {
                 using var messages = new InfoMsgForm();

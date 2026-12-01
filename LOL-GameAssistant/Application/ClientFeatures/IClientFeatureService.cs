@@ -12,6 +12,10 @@ public interface IClientFeatureService
     Task<ClientReplayState> GetReplayStateAsync(long gameId, CancellationToken cancellationToken = default) =>
         Task.FromResult(new ClientReplayState(gameId, ReplayAvailability.Unknown, null, "当前服务未提供回放状态"));
 
+    Task<string?> GetReplayDirectoryAsync(CancellationToken token = default) => Task.FromResult<string?>(null);
+
+    Task RescanLocalReplaysAsync(CancellationToken token = default) => Task.CompletedTask;
+
     Task<ClientFeatureResult> ClaimRewardAsync(string grantId, IReadOnlyList<string> selections, CancellationToken cancellationToken = default) =>
         Task.FromResult(ClientFeatureResult.Failure("当前服务未提供奖励选择"));
 

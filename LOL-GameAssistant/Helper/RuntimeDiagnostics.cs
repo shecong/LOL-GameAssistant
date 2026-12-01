@@ -59,6 +59,13 @@ public static class RuntimeDiagnostics
             _ => "核心请求未完成。"
         };
         if (error.OutcomeUnknown) reason = "请求结果未确认，动作可能已执行。请读取状态，勿自动重试。";
+        if (error.Details is { Stage: "host_wait", HostPid: { } hostPid } host)
+        {
+            string exit = host.ExitCode is { } exitCode ? $"已退出（退出码 {exitCode}）" : "未取得退出码";
+            string stdout = host.HostStdoutCompleted == true ? "已读完" : "未读完";
+            string stderr = host.HostStderrCompleted == true ? "已读完" : "未读完";
+            reason += $"\n宿主进程 {hostPid}：{exit}，标准输出{stdout}，标准错误{stderr}。";
+        }
         if (error.Details?.WindowDiscovery is { } discovery) reason += $"\n窗口识别：{DescribeGameWindow(discovery)}";
         if (error.Details?.TargetProbe is { } probe) reason += $"\n自动检查：{probe.Assessment}";
         if (error.Details?.HookTraceAvailable == true)

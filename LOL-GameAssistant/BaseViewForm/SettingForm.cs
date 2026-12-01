@@ -35,6 +35,9 @@ namespace LOL_GameAssistant.BaseViewForm
             BackColor = palette.Surface;
             _settingsSegmented.BackColor = palette.Surface;
             _settingsSegmented.ForeColor = palette.TextPrimary;
+            _wallpaperStrength.TrackColor = palette.Border;
+            _wallpaperStrength.Fill = palette.Accent;
+            _wallpaperStrengthText.ForeColor = palette.TextSecondary;
             _settingsSegmentHost.BackColor = palette.SurfaceRaised;
             foreach (Control? segment in _settingsSegments)
             {
@@ -555,16 +558,17 @@ namespace LOL_GameAssistant.BaseViewForm
 
             AddSegmentRow(layout, 0, "界面主题：", _themeMode,
                 "界面配色：跟随系统、浅色或深色，保存后立即生效。");
-            AddSegmentRow(layout, 1, "界面语言：", _languageMode, "保存后立即切换简体中文、繁体中文或英文界面。");
-            AddSegmentRow(layout, 2, "窗口透明度：", opacityPanel,
+            AddWallpaperRows(layout);
+            AddSegmentRow(layout, 4, "界面语言：", _languageMode, "保存后立即切换简体中文、繁体中文或英文界面。");
+            AddSegmentRow(layout, 5, "窗口透明度：", opacityPanel,
                 "助手窗口的不透明度（40–100），数值越小越透明。");
-            AddSegmentRow(layout, 3, "按住置顶键：", _hotkey,
+            AddSegmentRow(layout, 6, "按住置顶键：", _hotkey,
                 "点击输入框后按一个键即可设定。按住该键时助手临时置顶且不抢焦点，松开后隐藏到托盘。");
-            AddSegmentRow(layout, 4, "快捷键范围：", _onlyLeagueFocused,
+            AddSegmentRow(layout, 7, "快捷键范围：", _onlyLeagueFocused,
                 "开启时只有 LOL 位于前台才响应置顶键；关闭则任何窗口下都响应。");
-            AddSectionHeader(layout, 5, "窗口行为");
-            AddSegmentRow(layout, 6, "最小化到托盘：", swi_tray);
-            AddSegmentRow(layout, 7, "游戏分辨率：", select_resolution);
+            AddSectionHeader(layout, 8, "窗口行为");
+            AddSegmentRow(layout, 9, "最小化到托盘：", swi_tray);
+            AddSegmentRow(layout, 10, "游戏分辨率：", select_resolution);
             layout.ResumeLayout(true);
             return panel;
         }
@@ -903,6 +907,7 @@ namespace LOL_GameAssistant.BaseViewForm
             RefreshTclsAccounts(_config.TclsSelectedAccountId);
             _opacity.Value = _config.WindowOpacityPercent;
             _themeMode.SelectedIndex = _config.ThemeMode switch { "Light" => 1, "Dark" => 2, _ => 0 };
+            SyncWallpaperControls();
             _languageMode.SelectedIndex = _config.LanguageMode switch { "en-US" => 1, "zh-TW" => 2, _ => 0 };
             Keys holdKey = WindowHoldController.ParseKey(_config.HoldToTopHotkey);
             _hotkey.Tag = holdKey;

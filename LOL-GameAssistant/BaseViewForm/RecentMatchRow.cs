@@ -332,13 +332,17 @@ namespace LOL_GameAssistant.BaseViewForm
             // GDI+ 不接受空矩形，会抛 ArgumentException。
             if (Width <= 3 || Height <= 3) return;
 
+            base.OnPaint(e);
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
 
             var rect = new Rectangle(1, 1, Width - 3, Height - 3);
             using var path = GradientPanel.RoundedRect(rect, 8);
-            using var fill = new SolidBrush(BackColor);
-            g.FillPath(fill, path);
+            if (WallpaperPainter.For(this) == null)
+            {
+                using var fill = new SolidBrush(BackColor);
+                g.FillPath(fill, path);
+            }
 
             // 左侧胜负色条
             using var accentBrush = new SolidBrush(_accent);
@@ -346,8 +350,6 @@ namespace LOL_GameAssistant.BaseViewForm
 
             using var borderPen = new Pen(_referenceLayout ? UiTheme.Palette.Border : Color.FromArgb(28, 0, 0, 0), 1);
             g.DrawPath(borderPen, path);
-
-            base.OnPaint(e);
         }
 
         /// <summary>将语义主题颜色应用到当前控件或窗口。</summary>

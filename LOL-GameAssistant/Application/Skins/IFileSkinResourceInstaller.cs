@@ -22,3 +22,11 @@ public interface IFileSkinResourceInstaller
 
     Task<FileSkinResourceUpdate?> CheckForUpdatesAsync(CancellationToken token = default) => Task.FromResult<FileSkinResourceUpdate?>(null);
 }
+public interface IInstalledFileSkinResources
+{
+    string ResourceDirectory { get; }
+
+    bool CanUninstallResources { get; }
+
+    Task UninstallResourcesAsync(CancellationToken token = default);
+}

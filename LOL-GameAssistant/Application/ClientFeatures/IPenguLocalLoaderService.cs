@@ -1,6 +1,11 @@
 namespace LOL_GameAssistant.Application.ClientFeatures;
 
-public sealed record PreparedPenguLoader(string Version, string CorePath, string PluginsDirectory);
+public sealed record PreparedPenguLoader(string Version, string CorePath, string PluginsDirectory)
+{
+    public string? ReleaseTag { get; init; }
+}
+
+public sealed record PenguGiteeRelease(string Tag, string DownloadUrl, string ReleasePageUrl, string ArchiveSha256);
 
 public interface IPenguLocalLoaderService
 {
@@ -10,7 +15,9 @@ public interface IPenguLocalLoaderService
 
     void SelectDirectory(string directory);
 
-    Task<PreparedPenguLoader> InstallFromGiteeAsync(CancellationToken cancellationToken = default);
+    Task<PenguGiteeRelease> GetLatestReleaseAsync(CancellationToken cancellationToken = default);
+
+    Task<PreparedPenguLoader> InstallFromGiteeAsync(CancellationToken cancellationToken = default, PenguGiteeRelease? release = null);
 
     void SetActivated(bool enabled);
 }

@@ -47,7 +47,10 @@ public sealed class LcuChampionSkinResourceService(ILcuRequestSender lcu, Func<s
                 if (fullId < 0 || fullId / 1000 != id) continue;
                 var paths = ReadPaths(skin);
                 var quality = ReadQuality(skin.Value<string>("rarity"), skin.Value<bool?>("isBase") == true || fullId % 1000 == 0);
-                result.Add(new(fullId % 1000, skin.Value<string>("name") ?? model, paths, quality));
+                result.Add(new(fullId % 1000, skin.Value<string>("name") ?? model, paths, quality)
+                {
+                    SplashPaths = ReadPaths(skin, "splashPath", "uncenteredSplashPath")
+                });
                 foreach (var chroma in skin["chromas"]?.Children<JObject>() ?? [])
                 {
                     int chromaId = chroma.Value<int?>("id") ?? -1;
@@ -99,6 +102,7 @@ public sealed class LcuChampionSkinResourceService(ILcuRequestSender lcu, Func<s
     internal static SkinQuality ReadQuality(string? rarity, bool isBase) => isBase ? SkinQuality.Base : rarity?.Trim().ToLowerInvariant() switch
     {
         "knorarity" => SkinQuality.Standard,
+        "krare" => SkinQuality.Rare,
         "kepic" => SkinQuality.Epic,
         "klegendary" => SkinQuality.Legendary,
         "kultimate" => SkinQuality.Ultimate,
@@ -108,7 +112,10 @@ public sealed class LcuChampionSkinResourceService(ILcuRequestSender lcu, Func<s
         _ => SkinQuality.Unknown
     };
 
-    private static string[] ReadPaths(JObject skin) => new[] { "splashPath", "uncenteredSplashPath", "chromaPath", "tilePath", "loadScreenPath" }
+    private static string[] ReadPaths(JObject skin) =>
+        ReadPaths(skin, "splashPath", "uncenteredSplashPath", "chromaPath", "tilePath", "loadScreenPath");
+
+    private static string[] ReadPaths(JObject skin, params string[] fields) => fields
         .Select(field => NormalizeAssetPath(skin.Value<string>(field))).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
     internal static string? NormalizeAssetPath(string? path)

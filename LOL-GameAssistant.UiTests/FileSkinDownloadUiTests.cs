@@ -1,8 +1,12 @@
+using LOL_GameAssistant.Application.ApplicationInfo;
+using LOL_GameAssistant.Application.ClientFeatures;
 using LOL_GameAssistant.Application.Settings;
 using LOL_GameAssistant.Application.Skins;
 using LOL_GameAssistant.BaseViewForm;
 using LOL_GameAssistant.Domain.GameData;
+using LOL_GameAssistant.Domain.ApplicationInfo;
 using LOL_GameAssistant.Domain.Settings;
+using LOL_GameAssistant.Domain.Skins;
 using LOL_GameAssistant.Helper;
 using Xunit;
 using static LOL_GameAssistant.UiTests.SecondPhaseRegressionTests;
@@ -22,15 +26,21 @@ public sealed class FileSkinDownloadUiTests
                 {
                     UiTheme.SetMode(theme);
                     var files = new PendingFiles();
-                    using var page = new FileSkinBrowserForm(files,
-                        Service<ISkinEngineCoordinator>((method, _) => method.ReturnType == typeof(bool) ? false : null),
-                        Service<IApplicationSettingsStore>((method, _) => method.Name == "Load" ? new AssistantSettings() : null),
-                        new Preferences(), new Artwork(), () => false);
+                    var updates = Service<IUpdateReleaseService>((_, _) => Task.FromResult<UpdateRelease?>(null));
+                    using var page = new DownloadCenterForm(updates, files,
+                        Service<IPenguLocalLoaderService>((_, _) => throw new InvalidOperationException()),
+                        Service<IPenguPluginService>((_, _) => throw new InvalidOperationException()),
+                        Service<IClientFeatureService>((_, _) => throw new InvalidOperationException()), () => { });
                     using var host = new Form { FormBorderStyle = FormBorderStyle.None, ClientSize = new(width, height), ShowInTaskbar = false };
-                    host.Controls.Add(page); host.Show(); UiTheme.Apply(page);
-                    var cards = Find<FlowLayoutPanel>(page, "FileSkinCards");
-                    PumpUntil(() => cards.Controls.Count == files.Catalog.Count);
+                    host.Controls.Add(page);
+                    host.Show();
+                    UiTheme.Apply(page);
+                    Find<AntdUI.Button>(page, "DownloadCategoryFileSkins").PerformClick();
+                    var sidebar = Find<AntdUI.Panel>(page, "DownloadCategories");
+                    var details = Find<AntdUI.Panel>(page, "DownloadDetails");
+                    Assert.True(sidebar.Right < details.Left);
                     var download = Find<AntdUI.Button>(page, "FileSkinDownloadResources");
+                    PumpUntil(() => download.Enabled);
                     download.PerformClick();
                     var label = Find<AntdUI.Label>(page, "FileSkinResourceProgressText");
                     var bar = Find<AntdUI.Progress>(page, "FileSkinResourceProgressBar");
@@ -42,7 +52,10 @@ public sealed class FileSkinDownloadUiTests
                     Assert.False(Find<AntdUI.Select>(page, "FileSkinResourceSource").Enabled);
                     Assert.True(label.Visible); Assert.True(label.Parent!.ClientRectangle.Contains(label.Bounds));
                     Assert.True(page.ClientRectangle.Contains(page.PointToClient(bar.PointToScreen(new Point(bar.Width / 2, bar.Height / 2)))));
-                    Assert.All(cards.Controls.OfType<FileSkinArtTile>(), tile => Assert.InRange(tile.Height, 160, 225));
+                    Find<AntdUI.Button>(page, "DownloadCategoryApp").PerformClick();
+                    Assert.False(download.Visible);
+                    Find<AntdUI.Button>(page, "DownloadCategoryFileSkins").PerformClick();
+                    Assert.Equal("取消下载", download.Text);
                     using (var bitmap = new Bitmap(host.Width, host.Height))
                     {
                         host.DrawToBitmap(bitmap, new Rectangle(Point.Empty, host.Size));
@@ -58,11 +71,57 @@ public sealed class FileSkinDownloadUiTests
                     Assert.Equal(0.0625f, bar.Value);
                     download.PerformClick();
                     PumpUntil(() => files.Downloads == 2 && download.Text == "取消下载");
-                    Find<AntdUI.Button>(page, "FileSkinStop").PerformClick();
+                    download.PerformClick();
                     PumpUntil(() => files.Cancelled == 2 && download.Text == "下载资源");
+
+                    host.ClientSize = new Size(780, 530);
+                    System.Windows.Forms.Application.DoEvents();
+                    Assert.True(sidebar.Right < details.Left);
+                    Assert.True(download.Visible);
+                    Assert.True(details.ClientRectangle.Contains(details.PointToClient(download.PointToScreen(
+                        new Point(download.Width / 2, download.Height / 2)))));
                 }
                 finally { UiTheme.SetMode(previous); }
             });
+
+    [Fact]
+    public void MovingDownloadsOutOfTheSkinBrowserKeepsGalleryLayoutResponsive() => MatchListScrollingTests.OnUiThread(() =>
+    {
+        var files = new PendingFiles();
+        using var page = new FileSkinBrowserForm(files,
+            Service<ISkinEngineCoordinator>((method, _) => method.ReturnType == typeof(bool) ? false : null),
+            Service<IApplicationSettingsStore>((method, _) => method.Name == "Load" ? new AssistantSettings() : null),
+            new Preferences(), new Artwork(), () => false);
+        using var host = new Form { ClientSize = new(1510, 815), ShowInTaskbar = false };
+        host.Controls.Add(page);
+        host.Show();
+        var cards = Find<FlowLayoutPanel>(page, "FileSkinCards");
+        PumpUntil(() => cards.Controls.Count == files.Catalog.Count);
+        var sidebar = Find<Panel>(page, "FileSkinSidebar");
+        Assert.Contains(Find<AntdUI.Input>(page, "FileSkinSearch"), sidebar.Controls.Find("FileSkinSearch", true));
+        Assert.Empty(page.Controls.Find("FileSkinDownloadResources", true));
+        var gallery = Find<Panel>(page, "FileSkinGallery");
+        Rectangle galleryBounds = gallery.Bounds;
+        var tools = Find<TableLayoutPanel>(page, "FileSkinResourceTools");
+        Assert.False(tools.Visible);
+        Find<AntdUI.Button>(page, "FileSkinResourceToggle").PerformClick();
+        Assert.True(tools.Visible);
+        Assert.Equal(galleryBounds, gallery.Bounds);
+        Assert.True(cards.Top < 50);
+        var firstRow = cards.Controls.OfType<FileSkinArtTile>().Where(tile => tile.Top == cards.Controls[0].Top).ToArray();
+        Assert.Equal(4, firstRow.Length);
+        var tile = Find<FileSkinArtTile>(page, "FileSkinCard_1001");
+        Assert.Equal(SkinQuality.Standard, tile.Quality);
+        Assert.Equal(SkinQualityStyle.Label(tile.Quality), tile.AccessibleDescription);
+        Assert.All(firstRow, tile => Assert.True(tile.ArtworkBounds.Height > 100 && tile.ArtworkBounds.Width >= 260));
+
+        host.ClientSize = new Size(780, 530);
+        System.Windows.Forms.Application.DoEvents();
+        var narrowRow = cards.Controls.OfType<FileSkinArtTile>().Where(tile => tile.Top == cards.Controls[0].Top).ToArray();
+        Assert.Equal(2, narrowRow.Length);
+        Assert.All(narrowRow, tile => Assert.True(tile.Right <= cards.ClientSize.Width));
+        Assert.True(sidebar.VerticalScroll.Visible);
+    });
 
     [Theory]
     [InlineData(960, 240)]
@@ -73,8 +132,9 @@ public sealed class FileSkinDownloadUiTests
                 tile.SetArtwork(EdgeImage(width, height));
                 using var bitmap = new Bitmap(tile.Width, tile.Height); tile.DrawToBitmap(bitmap, tile.ClientRectangle);
                 var colors = EdgeColors().Select(c => c.ToArgb()).ToHashSet();
-                for (int y = 42; y < tile.Height - 62; y++)
-                    for (int x = 8; x < tile.Width - 8; x++) colors.Remove(bitmap.GetPixel(x, y).ToArgb());
+                var artwork = tile.ArtworkBounds;
+                for (int y = artwork.Top; y < artwork.Bottom; y++)
+                    for (int x = artwork.Left; x < artwork.Right; x++) colors.Remove(bitmap.GetPixel(x, y).ToArgb());
                 Assert.Empty(colors);
             });
 

@@ -90,7 +90,7 @@ namespace LOL_GameAssistant.BaseViewForm
 
             bool win = gamer.IsWin();
             _isWin = gamer.stats?.HasWinResult == true ? win : null;
-            ApplyTheme(UiTheme.Palette);
+            WallpaperPainter.RefreshTheme(this);
             try
             {
                 this.game_win.Text = _isWin == null ? "胜负未知" : win ? "胜利" : "失败";
@@ -159,7 +159,7 @@ namespace LOL_GameAssistant.BaseViewForm
             if (summary?.stats is { } summaryStats && (summaryStats.AugmentIds.Count > 0 || summaryStats.RuneIds.Count > 0))
                 BuildSelectedLoadout(summary, summaryStats.AugmentIds.Count > 0);
             lblAlly.Visible = lblEnemy.Visible = flowAlly.Visible = flowEnemy.Visible = false;
-            ApplyTheme(UiTheme.Palette);
+            WallpaperPainter.RefreshTheme(this);
         }
 
         /// <summary>按已获取摘要中最近50场同模式有效对局评分，不为卡片重复读取摘要。</summary>
@@ -182,14 +182,14 @@ namespace LOL_GameAssistant.BaseViewForm
             if (!assessment.HasEnoughSample)
             {
                 _performanceTag.Text = "样本不足";
-                ApplyTheme(UiTheme.Palette);
+                WallpaperPainter.RefreshTheme(this);
                 _performanceTip.SetToolTip(_performanceTag, assessment.Detail);
                 return;
             }
 
             string tag = RecentPerformanceLabelFormatter.GetText(assessment);
             _performanceTag.Text = tag;
-            ApplyTheme(UiTheme.Palette);
+            WallpaperPainter.RefreshTheme(this);
             _performanceTip.SetToolTip(_performanceTag, $"同模式近期表现 · {assessment.Score} 分\n{assessment.Detail}");
         }
 

@@ -29,6 +29,38 @@ public sealed class OptionalFileSkinResourcesTests
     }
 
     [Fact]
+    public async Task UninstallClearsInstalledVersionsAndPreservesBundledAndUnownedFiles()
+    {
+        using var fixture = new Fixture();
+        bool gameRunning = false;
+        using var service = fixture.Service(gameRunning: () => gameRunning);
+        string bundled = Path.Combine(fixture.Root, "app");
+        ZipFile.ExtractToDirectory(fixture.Archive(), bundled);
+        await service.ImportResourcesAsync(fixture.Archive());
+        string first = service.ResourceDirectory;
+        await service.ImportResourcesAsync(fixture.Archive(extraSkin: true));
+        string second = service.ResourceDirectory;
+        string unrelated = Path.Combine(fixture.Root, "cache", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(unrelated);
+        File.WriteAllText(Path.Combine(unrelated, "keep.txt"), "user file");
+
+        Assert.True(service.CanUninstallResources);
+        gameRunning = true;
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.UninstallResourcesAsync());
+        Assert.Equal(second, service.ResourceDirectory);
+        Assert.True(Directory.Exists(first));
+        gameRunning = false;
+        await service.UninstallResourcesAsync();
+
+        Assert.False(Directory.Exists(first));
+        Assert.False(Directory.Exists(second));
+        Assert.False(service.CanUninstallResources);
+        Assert.True(File.Exists(Path.Combine(unrelated, "keep.txt")));
+        Assert.Equal(bundled, service.ResourceDirectory);
+        Assert.Single(await service.LoadCatalogAsync());
+    }
+
+    [Fact]
     public async Task CorruptReplacementKeepsPreviouslyInstalledResources()
     {
         using var fixture = new Fixture(); using var service = fixture.Service();
@@ -213,16 +245,13 @@ public sealed class OptionalFileSkinResourcesTests
                         Content = new StringContent(JsonSerializer.Serialize(new
                         { version = "26.1115", gamePatch = "16.22", sha256 = Convert.ToHexString(SHA256.HashData(zip)), urls = new[] { "https://github.com/resources.zip" } }))
                     }));
-                    using var page = new LOL_GameAssistant.BaseViewForm.FileSkinBrowserForm(service,
-                        SecondPhaseRegressionTests.Service<LOL_GameAssistant.Application.Skins.ISkinEngineCoordinator>((method, _) => method.ReturnType == typeof(bool) ? false : null),
-                        SecondPhaseRegressionTests.Service<LOL_GameAssistant.Application.Settings.IApplicationSettingsStore>((method, _) => method.Name == "Load" ? new LOL_GameAssistant.Domain.Settings.AssistantSettings() : null),
-                        new FileSkinPreferencesStore(Path.Combine(fixture.Root, "preferences.json")),
-                        SecondPhaseRegressionTests.Service<LOL_GameAssistant.Application.Skins.IFileSkinArtworkService>((_, _) => Task.FromResult<LOL_GameAssistant.Domain.GameData.GameAsset?>(null)), () => false);
+                    using var page = new LOL_GameAssistant.BaseViewForm.FileSkinDownloadControl(service);
                     using var host = new Form { ClientSize = new(1100, 820), ShowInTaskbar = false };
                     host.Controls.Add(page); host.Show(); LOL_GameAssistant.Helper.UiTheme.Apply(page);
                     SecondPhaseRegressionTests.Pump(page.CheckResourceUpdatesAsync());
                     var label = page.Controls.Find("FileSkinResourceUpdate", true).Single();
                     Assert.Contains("26.1115", label.Text); Assert.Contains("可更新", label.Text);
+                    Assert.True(label.Visible);
                     foreach (string name in new[] { "FileSkinCheckResourceUpdates", "FileSkinDownloadResources", "FileSkinImportResources" })
                     {
                         var button = page.Controls.Find(name, true).Single();
@@ -247,17 +276,11 @@ public sealed class OptionalFileSkinResourcesTests
                     requested.Add(request.RequestUri!.Host);
                     return new(HttpStatusCode.NotFound);
                 }));
-                using var page = new LOL_GameAssistant.BaseViewForm.FileSkinBrowserForm(service,
-                    SecondPhaseRegressionTests.Service<LOL_GameAssistant.Application.Skins.ISkinEngineCoordinator>((method, _) => method.ReturnType == typeof(bool) ? false : null),
-                    SecondPhaseRegressionTests.Service<LOL_GameAssistant.Application.Settings.IApplicationSettingsStore>((method, _) => method.Name == "Load" ? new LOL_GameAssistant.Domain.Settings.AssistantSettings() : null),
-                    new FileSkinPreferencesStore(Path.Combine(fixture.Root, "preferences.json")),
-                    SecondPhaseRegressionTests.Service<LOL_GameAssistant.Application.Skins.IFileSkinArtworkService>((_, _) => Task.FromResult<LOL_GameAssistant.Domain.GameData.GameAsset?>(null)), () => false);
+                using var page = new LOL_GameAssistant.BaseViewForm.FileSkinDownloadControl(service);
                 var source = (AntdUI.Select)page.Controls.Find("FileSkinResourceSource", true).Single();
                 Assert.Equal(new[] { "自动选源", "服务器", "GitHub" }, source.Items.Cast<object>().Select(item => item.ToString()));
                 source.SelectedIndex = selected;
-                var installing = (Task)typeof(LOL_GameAssistant.BaseViewForm.FileSkinBrowserForm).GetMethod("InstallResourcesAsync",
-                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(page, [service, null])!;
-                SecondPhaseRegressionTests.Pump(installing);
+                SecondPhaseRegressionTests.Pump(page.InstallResourcesAsync(null));
                 Assert.Equal(expectedHost, requested.First());
                 Assert.Equal(2, requested.Count);
                 Assert.NotEqual(requested[0], requested[1]);

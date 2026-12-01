@@ -12,6 +12,10 @@ namespace LOL_GameAssistant.Entity
 
         [JsonProperty("themeMode")]
         public string ThemeMode { get; set; } = "System";
+        public bool WallpaperEnabled { get; set; }
+        public string WallpaperId { get; set; } = "";
+        public string WallpaperName { get; set; } = "";
+        public int WallpaperStrength { get; set; } = 30;
 
         public LOL_GameAssistant.Domain.Settings.LiveGameLayout LiveGameLayout { get; set; } = LOL_GameAssistant.Domain.Settings.LiveGameLayout.Classic;
         public LOL_GameAssistant.Domain.Matches.LiveHistoryFilter LiveHistoryFilter { get; set; }
@@ -240,7 +244,9 @@ namespace LOL_GameAssistant.Entity
         public void Normalize()
         {
             if (!Enum.IsDefined(SkinCoreMode)) SkinCoreMode = LOL_GameAssistant.Domain.Skins.SkinCoreMode.Classic;
-            if (!Enum.IsDefined(SkinEngineMode)) SkinEngineMode = LOL_GameAssistant.Domain.Skins.SkinEngineMode.Memory;
+            // Value 2 was the resource-package engine. Upgrades leave skin switching off.
+            if ((int)SkinEngineMode == 2) SkinEngineMode = LOL_GameAssistant.Domain.Skins.SkinEngineMode.None;
+            else if (!Enum.IsDefined(SkinEngineMode)) SkinEngineMode = LOL_GameAssistant.Domain.Skins.SkinEngineMode.Memory;
             CslolGamePath ??= "";
             if (SkinEngineMode != LOL_GameAssistant.Domain.Skins.SkinEngineMode.Memory) { SkinCoreEnabled = false; UnlimitedZoomEnabled = false; RankBorderAutoApplyEnabled = false; }
             // The Regalia profile id is build-bound: keep an existing tier choice

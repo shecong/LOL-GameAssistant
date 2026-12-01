@@ -3,7 +3,7 @@
 param(
     [Parameter(Mandatory)][string]$AssetDirectory,
     [string]$OutputDirectory,
-    [ValidateSet('win-x64', 'win-x86', 'win-arm64')][string[]]$Runtime = @('win-x64', 'win-x86', 'win-arm64'),
+    [ValidateSet('win-x64', 'win-x86')][string[]]$Runtime = @('win-x64', 'win-x86'),
     [switch]$SkipInstaller
 )
 $ErrorActionPreference = 'Stop'

@@ -314,7 +314,11 @@ public sealed partial class LoungeClient(LoungeLcuReader local) : IDisposable
         lock (_gate)
         {
             var presence = _presence ?? new("", "未登录玩家", "", "未知大区", "未登录 LOL", false);
-            return presence with { AppVersion = LOL_GameAssistant.Domain.ApplicationInfo.AppVersion.Current.ToString(3) };
+            return presence with
+            {
+                AppVersion = LOL_GameAssistant.Domain.ApplicationInfo.AppVersion.Current.ToString(3),
+                GameMode = _settings.ShareActivity ? presence.GameMode : ""
+            };
         }
     }
 

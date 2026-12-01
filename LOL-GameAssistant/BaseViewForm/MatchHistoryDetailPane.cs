@@ -102,7 +102,8 @@ internal sealed class MatchHistoryDetailPane : UserControl, IThemeAware
         _state.Visible = false; _statistics.Visible = true; _statistics.SetDetail(detail, puuid);
         if (!detail.IsCrossRegion) _actions.Controls.Add(new MatchReplayActions(detail.GameId) { Margin = Padding.Empty });
         _actions.Controls.Add(new AntdUI.Label { Text = detail.IsCrossRegion ? "跨区回放不可用" : $"对局 {detail.GameId} · {detail.participants.Count} 人", Width = 290, Height = 32 });
-        ResizeBody(); ApplyTheme(UiTheme.Palette);
+        ResizeBody();
+        WallpaperPainter.RefreshTheme(this);
     }
 
     private void ResizeBody()

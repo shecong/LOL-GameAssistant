@@ -23,20 +23,21 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
     private static readonly string[] HeroPositions = ["", "TOP", "MIDDLE", "JUNGLE", "BOTTOM", "SUPPORT"];
     private FileSkinPreferences _preferences = new();
     private readonly CancellationTokenSource _lifetime = new();
-    private CancellationTokenSource? _cardsRequest, _heroesRequest, _applyRequest, _resourceRequest;
+    private CancellationTokenSource? _cardsRequest, _heroesRequest, _applyRequest;
     private readonly AntdUI.Input _path = new() { Name = "FileSkinGamePath", Dock = DockStyle.Fill, PlaceholderText = "选择英雄联盟 Game 目录" };
     private readonly AntdUI.Input _heroQuery = new() { Name = "FileSkinHeroSearch", Dock = DockStyle.Top, Height = 44, PlaceholderText = "英雄 · 中文 / 拼音 / 首字母 / 英文" };
     private readonly AntdUI.Select _heroLane = new() { Name = "FileSkinHeroLane", Dock = DockStyle.Top, Height = 38, List = true };
     private readonly AntdUI.Input _query = new() { Name = "FileSkinSearch", Dock = DockStyle.Fill, PlaceholderText = "在当前英雄中搜索皮肤…" };
     private readonly AntdUI.Select _filter = new() { Name = "FileSkinFilter", Width = 140, Height = 42, List = true };
-    private readonly AntdUI.Label _status = new() { Name = "FileSkinStatus", Dock = DockStyle.Top, Height = 30, Text = "加载本地皮肤资源…", TextMultiLine = false };
-    private readonly AntdUI.Label _count = new() { Name = "FileSkinCount", Dock = DockStyle.Top, Height = 34 };
+    private readonly AntdUI.Label _status = new() { Name = "FileSkinStatus", Dock = DockStyle.Top, Height = 27, Text = "加载本地皮肤资源…", TextMultiLine = false, AutoEllipsis = true };
+    private readonly AntdUI.Label _count = new() { Name = "FileSkinCount", Dock = DockStyle.Top, Height = 30 };
     private readonly FlowLayoutPanel _heroes = new() { Name = "FileSkinHeroes", Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(6) };
     private readonly FlowLayoutPanel _cards = new() { Name = "FileSkinCards", Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(12, 4, 4, 12) };
     private readonly FlowLayoutPanel _tray = new() { Name = "FileSkinSelectionTray", Dock = DockStyle.Top, Height = 40, AutoScroll = true, WrapContents = false };
     private readonly AntdUI.Label _selection = new() { Name = "FileSkinSelectionCount", Width = 160, Height = 42 };
     private readonly AntdUI.Button _apply = new() { Name = "FileSkinApply", Text = "应用所选皮肤", Width = 174, Height = 44, Type = AntdUI.TTypeMini.Primary };
     private readonly AntdUI.Button _stop = new() { Name = "FileSkinStop", Text = "停止 / 取消", Width = 120, Height = 44 };
+    private readonly AntdUI.Button _clearCache = new() { Name = "FileSkinClearCache", Text = "清理缓存", Width = 110, Height = 44 };
     private readonly AntdUI.Button _clear = new() { Name = "FileSkinClear", Text = "清除全部", Width = 100, Height = 42 };
     private readonly AntdUI.Select _presets = new() { Name = "FileSkinPresets", Width = 145, Height = 42, List = true, PlaceholderText = "恢复预设" };
     private readonly AntdUI.Input _presetName = new() { Name = "FileSkinPresetName", Width = 130, Height = 42, Text = "我的预设" };
@@ -54,21 +55,12 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
     private readonly Dictionary<FileSkinArtTile, CslolSkinEntry> _skinTiles = [];
     private readonly Dictionary<FileSkinArtTile, string> _heroTiles = [];
     private bool _loaded, _busy, _disposing;
-    private readonly AntdUI.Select _resourceSource = new() { Name = "FileSkinResourceSource", Width = 120, Height = 38, List = true };
-    private readonly AntdUI.Button _downloadResources = new() { Name = "FileSkinDownloadResources", Text = "下载资源", Width = 110, Height = 38 };
-    private readonly AntdUI.Button _importResources = new() { Name = "FileSkinImportResources", Text = "导入资源包", Width = 130, Height = 38 };
-    private readonly AntdUI.Button _checkResources = new() { Name = "FileSkinCheckResourceUpdates", Text = "检查更新", Width = 110, Height = 38 };
-    private readonly Panel _header = new() { Name = "FileSkinHeader", Dock = DockStyle.Top, Height = 136, Padding = new Padding(20, 12, 20, 8) };
-    private readonly Panel _resourceProgressPanel = new() { Name = "FileSkinResourceProgressPanel", Dock = DockStyle.Top, Height = 44, Visible = false, Padding = new Padding(4, 0, 4, 4) };
-    private readonly AntdUI.Label _resourceProgressText = new() { Name = "FileSkinResourceProgressText", Dock = DockStyle.Fill, TextMultiLine = false };
-    private readonly AntdUI.Progress _resourceProgressBar = new() { Name = "FileSkinResourceProgressBar", Dock = DockStyle.Bottom, Height = 12, UseSystemText = false, Animation = 0 };
-    private FileSkinResourceDownloadProgress? _lastResourceProgress;
-    private bool _cancellingResource, _downloadingResource;
+    private readonly AntdUI.Button _resourceToggle = new() { Name = "FileSkinResourceToggle", Dock = DockStyle.Top, Height = 36, Text = "游戏路径与资源管理" };
     private int _page;
     private readonly UiToolTip _resourceTips = new();
-    private bool _checkingResources;
-    private DateTime _lastResourceCheck;
-    private readonly AntdUI.Label _resourceUpdate = new() { Name = "FileSkinResourceUpdate", Text = "打开页面时检查资源更新", Width = 330, Height = 38, TextMultiLine = false, AutoEllipsis = true };
+    private bool _catalogRefreshPending;
+
+    internal void InvalidateCatalog() => _catalogRefreshPending = true;
 
     public FileSkinBrowserForm(ICslolSkinService files, ISkinEngineCoordinator engines, IApplicationSettingsStore settings,
         IFileSkinPreferencesStore preferences, IFileSkinArtworkService artwork, Func<bool>? gameRunning = null)
@@ -88,7 +80,11 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
         _previous.Click += (_, _) => { _page--; RenderCards(); };
         _next.Click += (_, _) => { _page++; RenderCards(); };
         _apply.Click += async (_, _) => await ApplyAsync();
-        _stop.Click += async (_, _) => { if (_resourceRequest != null) CancelResourceDownload(); else await ToggleEnabledAsync(false); };
+    _clearCache.Click += (_, _) => {
+        try { _files.ClearOverlayCache(); var cache = _files.GetOverlayCacheInfo(); _status.Text = $"已清理换肤缓存，当前占用 {cache.Bytes / 1048576d:F0} MB"; }
+        catch (Exception error) { _status.Text = "清理缓存失败：" + error.Message; }
+    };
+        _stop.Click += async (_, _) => await ToggleEnabledAsync(false);
         _enabled.CheckedChanged += async (_, _) => { if (!_syncingEnabled) await ToggleEnabledAsync(_enabled.Checked); };
         _engines.Changed += EngineChanged;
         _save.Click += (_, _) => SavePreset();
@@ -99,26 +95,98 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
             if (_preferences.Presets.TryGetValue(key, out var picks)) { _model.Restore(picks); RefreshSelection(); FilterCards(); }
         };
         _files.StatusChanged += Progress;
-        Load += async (_, _) => { await LoadCatalogAsync(); await CheckResourceUpdatesAsync(); };
-        _watch.Tick += (_, _) => { SyncEnabled(); UpdateControls(); }; _watch.Start();
-        VisibleChanged += async (_, _) => { SyncEnabled(); UpdateControls(); if (Visible && DateTime.UtcNow - _lastResourceCheck > TimeSpan.FromMinutes(10)) await CheckResourceUpdatesAsync(); };
+        Load += async (_, _) => await LoadCatalogAsync();
+        _watch.Tick += async (_, _) =>
+        {
+            SyncEnabled();
+            UpdateControls();
+            if (_catalogRefreshPending && !_busy) await LoadCatalogAsync();
+        };
+        _watch.Start();
+        VisibleChanged += (_, _) => { SyncEnabled(); UpdateControls(); };
         _cards.Resize += (_, _) => ResizeCards();
-        Resize += (_, _) => _body.ColumnStyles[0].Width = Width >= 1200 ? 300 : Width < 850 ? 170 : 260;
+        _heroes.Resize += (_, _) => ResizeHeroes();
+        Resize += (_, _) => ResizeSidebar();
+        DpiChangedAfterParent += (_, _) => { ResizeSidebar(); ResizeHeroes(); ResizeCards(); };
+        ResizeSidebar();
+        _status.TextChanged += (_, _) => _resourceTips.SetToolTip(_status, _status.Text ?? "");
         UiTheme.Apply(this); SyncEnabled(); UpdateControls();
     }
 
     private void BuildLayout()
     {
-        var header = _header;
-        var title = new TableLayoutPanel { Dock = DockStyle.Top, Height = 36, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
-        title.RowStyles.Add(new(SizeType.Percent, 100));
-        title.ColumnStyles.Add(new(SizeType.Percent, 100)); title.ColumnStyles.Add(new(SizeType.Absolute, 210));
-        title.Controls.Add(new AntdUI.Label { Dock = DockStyle.Fill, Text = "游戏外换肤", Font = new Font(UiMetrics.FontFamily, 15, FontStyle.Bold) }, 0, 0);
-        var toggleRow = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty };
-        toggleRow.Controls.Add(new AntdUI.Label { Text = "启用游戏外换肤", Width = 140, Height = 30, Margin = Padding.Empty }); toggleRow.Controls.Add(_enabled);
-        title.Controls.Add(toggleRow, 1, 0);
-        var tools = new TableLayoutPanel { Dock = DockStyle.Top, Height = 46, ColumnCount = 3 };
-        tools.ColumnStyles.Add(new(SizeType.Percent, 100)); tools.ColumnStyles.Add(new(SizeType.Absolute, 120)); tools.ColumnStyles.Add(new(SizeType.Absolute, 110));
+        _body.ColumnStyles.Add(new(SizeType.Absolute, 260)); _body.ColumnStyles.Add(new(SizeType.Percent, 100));
+        _body.RowStyles.Add(new(SizeType.Percent, 100));
+        var sidebar = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(10, 6, 10, 8), Name = "FileSkinSidebar" };
+        var all = new AntdUI.Button { Name = "FileSkinAllHeroes", Dock = DockStyle.Top, Height = 38, Text = "全部英雄 · 跨英雄搜索" };
+        all.Click += (_, _) => { _champion = null; _query.PlaceholderText = "在所有英雄中搜索皮肤…"; FilterCards(); HighlightHeroes(); };
+        var filters = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = 78, ColumnCount = 1, RowCount = 2 };
+        filters.ColumnStyles.Add(new(SizeType.Percent, 100));
+        filters.RowStyles.Add(new(SizeType.Percent, 50)); filters.RowStyles.Add(new(SizeType.Percent, 50));
+        _filter.Dock = DockStyle.Fill;
+        filters.Controls.Add(_query, 0, 0); filters.Controls.Add(_filter, 0, 1);
+        var resources = BuildResourceSection();
+        sidebar.Controls.AddRange([_heroes, filters, all, _heroLane, _heroQuery, resources]);
+        void KeepHeroRowVisible()
+        {
+            int minimum = resources.Height + all.Height + _heroLane.Height + _heroQuery.Height + filters.Height + Scale(94) + sidebar.Padding.Vertical;
+            sidebar.AutoScrollMinSize = new Size(0, minimum);
+        }
+        resources.SizeChanged += (_, _) => KeepHeroRowVisible();
+        DpiChangedAfterParent += (_, _) => KeepHeroRowVisible();
+        KeepHeroRowVisible();
+
+        var gallery = new Panel { Dock = DockStyle.Fill, Name = "FileSkinGallery" };
+        var pagination = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(12, 4, 12, 4) };
+        pagination.Controls.AddRange([_next, _pageLabel, _previous]);
+        _count.Padding = new Padding(12, 0, 0, 0);
+        gallery.Controls.AddRange([_cards, pagination, _count]);
+        _body.Controls.Add(sidebar, 0, 0); _body.Controls.Add(gallery, 1, 0);
+
+        var footer = new Panel { Name = "FileSkinFooter", Dock = DockStyle.Bottom, Height = 72, Padding = new Padding(12, 3, 12, 3) };
+        var actions = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
+        actions.ColumnStyles.Add(new(SizeType.Percent, 100)); actions.ColumnStyles.Add(new(SizeType.Absolute, 320));
+        var choices = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, AutoScroll = true };
+        var run = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, FlowDirection = FlowDirection.RightToLeft };
+        choices.Controls.AddRange([_selection, _clear, _presetName, _save, _presets]); run.Controls.AddRange([_apply, _stop, _clearCache]);
+        actions.Controls.Add(choices, 0, 0); actions.Controls.Add(run, 1, 0);
+        _tray.Height = 37;
+        _tray.Visible = false;
+        footer.Controls.AddRange([actions, _tray]);
+        void ResizeFooter() => footer.Height = Scale(_tray.Visible ? 109 : 72);
+        _tray.VisibleChanged += (_, _) => ResizeFooter();
+        DpiChangedAfterParent += (_, _) => ResizeFooter();
+        Controls.AddRange([_body, footer]);
+    }
+
+    private Control BuildResourceSection()
+    {
+        var header = new Panel { Name = "FileSkinHeader", Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+        var title = new AntdUI.Label { Dock = DockStyle.Top, Height = 30, Text = "游戏外换肤", Font = new Font(UiMetrics.FontFamily, 13, FontStyle.Bold) };
+        var toggleRow = new Panel { Dock = DockStyle.Top, Height = 30 };
+        _enabled.Dock = DockStyle.Right;
+        toggleRow.Controls.Add(new AntdUI.Label { Dock = DockStyle.Fill, Text = "启用游戏外换肤" });
+        toggleRow.Controls.Add(_enabled);
+        var tools = new TableLayoutPanel { Name = "FileSkinResourceTools", Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, Visible = false };
+        tools.ColumnStyles.Add(new(SizeType.Percent, 50)); tools.ColumnStyles.Add(new(SizeType.Percent, 50));
+        _resourceToggle.IconSvg = "DownOutlined";
+        _resourceToggle.Click += (_, _) =>
+        {
+            tools.Visible = !tools.Visible;
+            _resourceToggle.IconSvg = tools.Visible ? "UpOutlined" : "DownOutlined";
+        };
+        void AddRow(int row, int height, Control first, Control? second = null)
+        {
+            tools.RowStyles.Add(new(SizeType.Absolute, height));
+            first.Dock = DockStyle.Fill;
+            tools.Controls.Add(first, 0, row);
+            if (second is null) tools.SetColumnSpan(first, 2);
+            else
+            {
+                second.Dock = DockStyle.Fill;
+                tools.Controls.Add(second, 1, row);
+            }
+        }
         var browse = new AntdUI.Button { Text = "选择目录", Dock = DockStyle.Fill };
         var reload = new AntdUI.Button { Name = "FileSkinReload", Text = "刷新资源", Dock = DockStyle.Fill };
         browse.Click += (_, _) =>
@@ -128,60 +196,23 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
         };
         reload.Click += async (_, _) => await LoadCatalogAsync();
         var config = _settings.Load(); _path.Text = CslolSkinService.ResolveGameDirectory(config.CslolGamePath) ?? CslolSkinService.ResolveGameDirectory(config.GameClientPath) ?? config.CslolGamePath;
-        tools.Controls.Add(_path, 0, 0); tools.Controls.Add(browse, 1, 0); tools.Controls.Add(reload, 2, 0);
-        if (_files is IFileSkinResourceInstaller installer)
+        AddRow(0, 36, _path);
+        AddRow(1, 36, browse, reload);
+        if (_files is IFileSkinResourceInstaller)
         {
-            header.Height += 44;
-            var resources = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 44, WrapContents = false };
-            var download = _downloadResources;
-            var check = _checkResources;
-            check.Click += async (_, _) => await CheckResourceUpdatesAsync();
-            var import = _importResources;
-            download.Click += async (_, _) => { if (_resourceRequest != null) CancelResourceDownload(); else await InstallResourcesAsync(installer, null); };
-            import.Click += async (_, _) =>
-            {
-                if (_busy) return;
-                using var dialog = new OpenFileDialog { Title = "选择独立换肤资源包", Filter = "换肤资源包 (*.zip)|*.zip" };
-                if (dialog.ShowDialog(FindForm()) == DialogResult.OK) await InstallResourcesAsync(installer, dialog.FileName);
-            };
-            _resourceSource.Items.AddRange(["自动选源", "服务器", "GitHub"]); _resourceSource.SelectedIndex = 0;
-            resources.Controls.Add(_resourceSource); resources.Controls.Add(download); resources.Controls.Add(import);
-            resources.Controls.Add(check); resources.Controls.Add(_resourceUpdate);
-            _resourceProgressPanel.Controls.Add(_resourceProgressText);
-            _resourceProgressPanel.Controls.Add(_resourceProgressBar);
-            header.Controls.Add(_resourceProgressPanel);
-            header.Controls.Add(resources);
+            var manage = new AntdUI.Button { Text = "前往下载中心", Dock = DockStyle.Fill };
+            manage.Click += (_, _) => DownloadCenterForm.TryOpen(this, DownloadCategory.FileSkins);
+            AddRow(2, 36, manage);
         }
-        header.Controls.Add(_status); header.Controls.Add(tools); header.Controls.Add(title);
-        _body.ColumnStyles.Add(new(SizeType.Absolute, 260)); _body.ColumnStyles.Add(new(SizeType.Percent, 100));
-        _body.RowStyles.Add(new(SizeType.Percent, 100));
-        var sidebar = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12), Name = "FileSkinSidebar" };
-        var all = new AntdUI.Button { Name = "FileSkinAllHeroes", Dock = DockStyle.Top, Height = 38, Text = "全部英雄 · 跨英雄搜索" };
-        all.Click += (_, _) => { _champion = null; _query.PlaceholderText = "在所有英雄中搜索皮肤…"; FilterCards(); HighlightHeroes(); };
-        sidebar.Controls.Add(_heroes); sidebar.Controls.Add(all); sidebar.Controls.Add(_heroLane); sidebar.Controls.Add(_heroQuery);
-        var gallery = new Panel { Dock = DockStyle.Fill };
-        var filters = new TableLayoutPanel { Dock = DockStyle.Top, Height = 60, ColumnCount = 2, Padding = new Padding(16, 8, 16, 8) };
-        filters.ColumnStyles.Add(new(SizeType.Percent, 100)); filters.ColumnStyles.Add(new(SizeType.Absolute, 150));
-        filters.Controls.Add(_query, 0, 0); filters.Controls.Add(_filter, 1, 0);
-        var pagination = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(12, 4, 12, 4) };
-        pagination.Controls.AddRange([_next, _pageLabel, _previous]);
-        _count.Padding = new Padding(18, 0, 0, 0);
-        gallery.Controls.Add(_cards); gallery.Controls.Add(pagination); gallery.Controls.Add(_count); gallery.Controls.Add(filters);
-        _body.Controls.Add(sidebar, 0, 0); _body.Controls.Add(gallery, 1, 0);
-        var footer = new Panel { Name = "FileSkinFooter", Dock = DockStyle.Bottom, Height = 110, Padding = new Padding(18, 8, 18, 8) };
-        var actions = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
-        actions.ColumnStyles.Add(new(SizeType.Percent, 100)); actions.ColumnStyles.Add(new(SizeType.Absolute, 320));
-        var choices = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, AutoScroll = true };
-        var run = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, FlowDirection = FlowDirection.RightToLeft };
-        choices.Controls.AddRange([_selection, _clear, _presetName, _save, _presets]); run.Controls.AddRange([_apply, _stop]);
-        actions.Controls.Add(choices, 0, 0); actions.Controls.Add(run, 1, 0);
-        footer.Controls.Add(actions); footer.Controls.Add(_tray);
-        Controls.Add(_body); Controls.Add(footer); Controls.Add(header);
+        header.Controls.AddRange([tools, _resourceToggle]);
+        header.Controls.AddRange([_status, toggleRow, title]);
+        return header;
     }
 
     internal async Task LoadCatalogAsync()
     {
         if (_busy || _disposing) return;
+        _catalogRefreshPending = false;
         _busy = true; UpdateControls();
         try
         {
@@ -195,120 +226,6 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
         catch (OperationCanceledException) { }
         catch (Exception error) { if (!_disposing) _status.Text = "资源加载失败：" + error.Message; }
         finally { _busy = false; if (!_disposing) UpdateControls(); }
-    }
-
-    private async Task InstallResourcesAsync(IFileSkinResourceInstaller installer, string? archive)
-    {
-        if (_busy || _disposing) return;
-        _busy = true;
-        bool installed = false;
-        using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-        _resourceRequest = request;
-        _cancellingResource = false; _downloadingResource = archive == null;
-        _lastResourceProgress = null;
-        _resourceProgressPanel.Visible = _downloadingResource;
-        _header.Height = _downloadingResource ? 224 : 180;
-        _resourceProgressBar.Value = 0;
-        _resourceProgressText.Text = "正在获取资源总大小…";
-        UpdateControls();
-        Exception? failure = null;
-        try
-        {
-            if (archive == null)
-            {
-                var progress = new Progress<FileSkinResourceDownloadProgress>(value =>
-                {
-                    if (_disposing || !IsHandleCreated) return;
-                    void UpdateProgress()
-                    {
-                        if (!_disposing && ReferenceEquals(_resourceRequest, request) && !request.IsCancellationRequested)
-                            ShowResourceProgress(value);
-                    }
-                    if (!InvokeRequired) UpdateProgress();
-                    else
-                    {
-                        try { BeginInvoke(UpdateProgress); }
-                        catch (InvalidOperationException) when (_disposing || !IsHandleCreated) { }
-                    }
-                });
-                await installer.DownloadResourcesAsync(request.Token, _resourceSource.SelectedIndex == 2, progress);
-            }
-            else await Task.Run(() => installer.ImportResourcesAsync(archive, request.Token));
-            installed = true;
-        }
-        catch (Exception error) { failure = error; }
-
-        async Task CompleteAsync()
-        {
-            if (_disposing || IsDisposed) return;
-            _resourceRequest = null;
-            _cancellingResource = false;
-            _busy = false;
-            if (installed && _lastResourceProgress is { } finished)
-                ShowResourceProgress(finished with { Stage = "资源已安装" });
-            else if (failure is OperationCanceledException)
-            {
-                _status.Text = archive == null ? "下载已取消，已保留断点，再次点击下载可继续。" : "已取消资源安装。";
-                if (_lastResourceProgress is { } cancelled) ShowResourceProgress(cancelled with { Stage = "下载已取消" });
-                else _resourceProgressText.Text = "下载已取消";
-            }
-            else if (failure != null)
-            {
-                _status.Text = "资源安装失败：" + failure.Message;
-                if (_lastResourceProgress is { } failed) ShowResourceProgress(failed with { Stage = "资源获取失败" });
-            }
-            UpdateControls();
-            if (installed)
-            {
-                await LoadCatalogAsync();
-                if (!_disposing) await CheckResourceUpdatesAsync();
-            }
-        }
-
-        if (_disposing || IsDisposed) return;
-        if (!InvokeRequired) await CompleteAsync();
-        else
-        {
-            try { await this.InvokeAsync(async _ => await CompleteAsync(), _lifetime.Token); }
-            catch (OperationCanceledException) when (_disposing) { }
-            catch (InvalidOperationException) when (_disposing || !IsHandleCreated) { }
-        }
-    }
-
-    private void ShowResourceProgress(FileSkinResourceDownloadProgress value)
-    {
-        _lastResourceProgress = value;
-        _resourceProgressText.Text = value.Description;
-        _resourceProgressBar.Value = (float)((value.Percent ?? 0) / 100d);
-    }
-
-    private void CancelResourceDownload()
-    {
-        if (_resourceRequest == null || _cancellingResource) return;
-        _cancellingResource = true;
-        _status.Text = "正在取消，请稍候…";
-        _resourceRequest.Cancel();
-        UpdateControls();
-    }
-
-    internal async Task CheckResourceUpdatesAsync()
-    {
-        if (_checkingResources || _busy || _disposing || _files is not IFileSkinResourceInstaller installer) return;
-        _checkingResources = true; _resourceUpdate.Text = "正在检查资源更新…";
-        try
-        {
-            var update = await installer.CheckForUpdatesAsync(_lifetime.Token);
-            if (_disposing || update == null) return;
-            string patch = string.IsNullOrWhiteSpace(update.Release.GamePatch) ? "" : " · 游戏 " + update.Release.GamePatch;
-            _resourceUpdate.Text = !update.CheckedOnline ? update.Message + " · " + update.Release.Version
-                : update.UpdateAvailable ? $"可更新：{update.InstalledVersion} → {update.Release.Version}{patch}"
-                : $"资源已是最新：{update.Release.Version}{patch}";
-            _resourceUpdate.AccessibleDescription = update.Message + "；" + update.Release.Notes;
-            _resourceTips.SetToolTip(_resourceUpdate, _resourceUpdate.Text + "\n" + update.Release.Notes);
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception error) { if (!_disposing) _resourceUpdate.Text = "资源更新检查失败：" + error.Message; }
-        finally { _checkingResources = false; _lastResourceCheck = DateTime.UtcNow; }
     }
 
     private void RenderHeroes()
@@ -343,6 +260,7 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
             }
         }
         finally { _heroes.ResumeLayout(true); }
+        ResizeHeroes();
     }
 
     private void FilterHeroes()
@@ -376,25 +294,32 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
 
     private void RenderCards()
     {
+        _cards.AutoScrollPosition = Point.Empty;
         _cardsRequest?.Cancel(); _cardsRequest?.Dispose(); _cardsRequest = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         foreach (Control control in _cards.Controls.Cast<Control>().ToArray()) control.Dispose(); _skinTiles.Clear();
         int pages = Math.Max(1, (_filtered.Count + PageSize - 1) / PageSize); _page = Math.Clamp(_page, 0, pages - 1);
         _count.Text = $"{(_champion is null ? "全部英雄" : _names.Champion(_champion))}  ·  {_filtered.Count} 个皮肤  ·  每个英雄可选一款";
         foreach (var entry in _filtered.Skip(_page * PageSize).Take(PageSize))
         {
+            string name = _names.Display(entry);
+            string champion = _names.Champion(entry.ChampionKey);
+            string suffix = " " + champion;
             var tile = new FileSkinArtTile
             {
                 Name = "FileSkinCard_" + (entry.ChromaId ?? entry.SkinId.ToString()),
                 Width = 184,
                 Height = 200,
-                Margin = new Padding(8),
-                Caption = _names.Display(entry),
-                Badge = _names.Champion(entry.ChampionKey),
+                Margin = new Padding(6),
+                Caption = _champion != null && name.Length > suffix.Length && name.EndsWith(suffix, StringComparison.Ordinal) ? name[..^suffix.Length] : name,
+                Badge = champion,
+                Quality = FileSkinQualities.Get(entry),
                 Selected = _model.IsSelected(entry),
                 Favorite = _preferences.Favorites.Contains(entry.FileName),
-                AccessibleName = _names.Display(entry),
+                AccessibleName = name,
                 Tag = entry
             };
+            tile.AccessibleDescription = SkinQualityStyle.Label(tile.Quality);
+            _resourceTips.SetToolTip(tile, name);
             tile.SelectedByUser += () =>
             {
                 if (_busy) return; _model.Toggle(entry); RefreshSelection(); if (_filter.SelectedIndex == 3) FilterCards();
@@ -408,18 +333,46 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
             tile.ApplyTheme(UiTheme.Palette); _cards.Controls.Add(tile); _skinTiles[tile] = entry;
             _ = LoadArtAsync(tile, entry, false, _cardsRequest.Token);
         }
-        if (_filtered.Count == 0) _cards.Controls.Add(new AntdUI.Label { Text = "没有匹配的皮肤，试试其他关键词或筛选。", Width = 420, Height = 100 });
+        if (_filtered.Count == 0) _cards.Controls.Add(new AntdUI.Label { Text = "没有匹配的皮肤，试试其他关键词或筛选。", AutoSize = true, TextMultiLine = true });
         _pageLabel.Text = $"{_page + 1} / {pages}"; _previous.Enabled = _page > 0; _next.Enabled = _page + 1 < pages;
         ResizeCards();
     }
 
     private void ResizeCards()
     {
-        int available = Math.Max(166, _cards.ClientSize.Width - 30);
-        int columns = Math.Max(1, available / 198);
-        int width = Math.Min(210, available / columns - 16);
-        foreach (var tile in _skinTiles.Keys) tile.Size = new Size(width, (int)Math.Ceiling((width - 16) * 9d / 16) + 104);
+        int available = GridWidth(_cards);
+        int columns = Math.Clamp(available / Scale(208), 1, 4);
+        _cards.SuspendLayout();
+        try
+        {
+            foreach (var tile in _skinTiles.Keys)
+            {
+                int width = Math.Max(1, available / columns - tile.Margin.Horizontal);
+                tile.Size = new Size(width, (int)Math.Ceiling(width * 9d / 16) + Scale(48));
+            }
+        }
+        finally { _cards.ResumeLayout(true); }
     }
+
+    private void ResizeSidebar() => _body.ColumnStyles[0].Width = Math.Clamp((int)(ClientSize.Width * .19), Scale(190), Scale(300));
+
+    private void ResizeHeroes()
+    {
+        int column = GridWidth(_heroes) / 4;
+        _heroes.SuspendLayout();
+        try
+        {
+            foreach (var tile in _heroTiles.Keys)
+                tile.Width = Math.Clamp(column - tile.Margin.Horizontal, 20, Scale(56));
+        }
+        finally { _heroes.ResumeLayout(true); }
+    }
+
+    private int Scale(int size) => size * DeviceDpi / 96;
+
+    // Keep one scrollbar's space available whether the current page actually needs it.
+    private static int GridWidth(ScrollableControl grid) =>
+        grid.Width - grid.Padding.Horizontal - SystemInformation.VerticalScrollBarWidth;
 
     private async Task LoadArtAsync(FileSkinArtTile tile, CslolSkinEntry entry, bool hero, CancellationToken token)
     {
@@ -441,6 +394,7 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
             var chip = new AntdUI.Button { Text = _names.Display(entry) + " ×", AutoSizeMode = AntdUI.TAutoSize.Auto, Height = 32, Margin = new Padding(0, 0, 8, 0) };
             chip.Click += (_, _) => { if (_busy) return; _model.Toggle(entry); RefreshSelection(); FilterCards(); }; _tray.Controls.Add(chip);
         }
+        _tray.Visible = _model.Selected.Count > 0;
         _selection.Text = $"已选择 {_model.Selected.Count} 个英雄";
         _apply.Text = $"应用 {_model.Selected.Count} 个皮肤"; UpdateControls();
     }
@@ -482,9 +436,6 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
         _apply.Enabled = _engines.IsEnabled(SkinEngineMode.File) && _loaded && !_busy && !_switching && !running && _files.IsAvailable && _model.Selected.Count > 0;
         _enabled.Enabled = !_switching;
         _stop.Enabled = _busy || _files.IsRunning; _clear.Enabled = _save.Enabled = _presets.Enabled = !_busy;
-        _downloadResources.Text = _resourceRequest == null ? "下载资源" : _cancellingResource ? "正在取消…" : _downloadingResource ? "取消下载" : "取消安装";
-        _downloadResources.Enabled = _resourceRequest != null ? !_cancellingResource : !_busy;
-        _importResources.Enabled = _checkResources.Enabled = _resourceSource.Enabled = !_busy;
         _heroes.Enabled = _cards.Enabled = _path.Enabled = _filter.Enabled = _heroLane.Enabled = !_busy;
         if (running && !_busy) _status.Text = !CslolSkinService.HasGameWindow()
             ? "检测到游戏进程，但尚无游戏窗口。若持续无法进入，请点击停止 / 取消，退出游戏后重试。"
@@ -519,12 +470,11 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
     private void Progress(string text)
     {
         if (_disposing || !IsHandleCreated) return;
-        var request = _resourceRequest;
         try
         {
             BeginInvoke(() =>
         {
-            if (!_disposing && (request == null || ReferenceEquals(request, _resourceRequest) && !request.IsCancellationRequested))
+            if (!_disposing)
                 _status.Text = _names.TranslateStatus(text, _model.Selected);
         });
         }

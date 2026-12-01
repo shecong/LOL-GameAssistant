@@ -2,6 +2,7 @@ using LOL_GameAssistant.Application.LeagueClient;
 using LOL_GameAssistant.Application.Skins;
 using LOL_GameAssistant.Domain.Skins;
 using LOL_GameAssistant.Infrastructure.LeagueClient;
+using LOL_GameAssistant.Infrastructure.Skins;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;
@@ -10,6 +11,7 @@ public sealed class ChampionSkinResourceTests
 {
     [Theory]
     [InlineData("kNoRarity", SkinQuality.Standard)]
+    [InlineData("kRare", SkinQuality.Rare)]
     [InlineData("kEpic", SkinQuality.Epic)]
     [InlineData("kLegendary", SkinQuality.Legendary)]
     [InlineData("kUltimate", SkinQuality.Ultimate)]
@@ -22,6 +24,22 @@ public sealed class ChampionSkinResourceTests
     {
         Assert.Equal(expected, LcuChampionSkinResourceService.ReadQuality(rarity, false));
         Assert.Equal(SkinQuality.Base, LcuChampionSkinResourceService.ReadQuality(rarity, true));
+    }
+
+    [Theory]
+    [InlineData(266001, null, SkinQuality.Standard)]
+    [InlineData(266002, "266004", SkinQuality.Epic)]
+    [InlineData(266004, null, SkinQuality.Epic)]
+    [InlineData(266008, null, SkinQuality.Mythic)]
+    [InlineData(266009, null, SkinQuality.Rare)]
+    [InlineData(266033, null, SkinQuality.Legendary)]
+    [InlineData(147002, null, SkinQuality.Ultimate)]
+    [InlineData(103086, null, SkinQuality.Transcendent)]
+    [InlineData(234049, null, SkinQuality.Exalted)]
+    [InlineData(999999, null, SkinQuality.Unknown)]
+    public void FileSkinQualityUsesEmbeddedClientData(int skinId, string? chromaId, SkinQuality expected)
+    {
+        Assert.Equal(expected, FileSkinQualities.Get(new CslolSkinEntry { SkinId = skinId, ChromaId = chromaId }));
     }
 
     [Fact]

@@ -89,6 +89,7 @@ internal sealed class MatchHistoryListHeader : Control, IThemeAware
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
+        WallpaperPainter.DrawBackdrop(this, e);
         e.Graphics.TranslateTransform(4, 0);
         foreach (var column in MatchListColumns.Get(Math.Max(0, Math.Min(Width, _contentWidth?.Invoke() ?? Width) - 8), Height, DeviceDpi))
             MatchListColumns.Text(e.Graphics, UiLanguage.T(column.Title), Font, UiTheme.Palette.TextSecondary, column.Bounds);
@@ -208,10 +209,13 @@ internal sealed class MatchHistoryListRow : UserControl, IThemeAware
     protected override void OnPaint(PaintEventArgs e)
     {
         var p = UiTheme.Palette; int S(int n) => n * DeviceDpi / 96;
-        using var background = new SolidBrush(_selected ? (p.IsDark ? Color.FromArgb(22, 49, 80) : Color.FromArgb(224, 238, 255)) : _hover ? p.SurfaceRaised : p.Surface);
-        e.Graphics.FillRectangle(background, ClientRectangle);
+        if (!WallpaperPainter.DrawBackdrop(this, e))
+        {
+            using var background = new SolidBrush(_selected ? (p.IsDark ? Color.FromArgb(22, 49, 80) : Color.FromArgb(224, 238, 255)) : _hover ? p.SurfaceRaised : p.Surface);
+            e.Graphics.FillRectangle(background, ClientRectangle);
+        }
         Color resultColor = ResultText == "胜利" ? Color.FromArgb(40, 182, 143) : ResultText == "失败" ? Color.FromArgb(229, 99, 116) : p.TextSecondary;
-        using var stripe = new SolidBrush(_selected ? p.Accent : resultColor); e.Graphics.FillRectangle(stripe, 0, S(7), S(3), Height - S(14));
+        using var stripe = new SolidBrush(_selected || _hover ? p.Accent : resultColor); e.Graphics.FillRectangle(stripe, 0, S(7), S(3), Height - S(14));
         using var line = new Pen(p.Border); e.Graphics.DrawLine(line, S(10), Height - 1, Width, Height - 1);
         using var bold = new Font(Font, FontStyle.Bold);
         foreach (var column in MatchListColumns.Get(Width, Height, DeviceDpi))
@@ -278,7 +282,11 @@ internal sealed class MatchHistoryListRow : UserControl, IThemeAware
     private void DrawIcon(Graphics g, string kind, int id, Rectangle rect)
     {
         if (_images.Get(kind, id) is { } image) g.DrawImage(image, rect);
-        else { using var brush = new SolidBrush(UiTheme.Palette.SurfaceRaised); g.FillRectangle(brush, rect); }
+        else if (WallpaperPainter.For(this) == null)
+        {
+            using var brush = new SolidBrush(UiTheme.Palette.SurfaceRaised);
+            g.FillRectangle(brush, rect);
+        }
     }
 
     public void ApplyTheme(ThemePalette palette)

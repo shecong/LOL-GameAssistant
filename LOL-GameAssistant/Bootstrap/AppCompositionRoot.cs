@@ -62,18 +62,16 @@ public static class AppCompositionRoot
     public static IPenguPluginService PenguPlugin { get; } = new Infrastructure.Pengu.PenguPluginService(
             Path.Combine(AppContext.BaseDirectory, "Tools", "PenguPlugin"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "pengu-plugin.json"),
-            bundleProvider: () => Path.GetFullPath(PenguLocalLoader.SourceDirectory).Equals(
-                Path.GetFullPath(Infrastructure.Pengu.PenguReleaseInstaller.DefaultDirectory), StringComparison.OrdinalIgnoreCase)
-                ? Path.Combine(AppContext.BaseDirectory, "Tools", "PenguPlugin")
-                : Path.Combine(PenguLocalLoader.SourceDirectory, "extensions", "lol-game-assistant-visuals"));
+            bundleProvider: () => Path.Combine(PenguLocalLoader.SourceDirectory, "extensions",
+                Infrastructure.Pengu.PenguPluginService.PluginId));
 
     static AppCompositionRoot()
     {
         System.Windows.Forms.Application.ApplicationExit += (_, _) => TclsLoginLauncher.Cancel();
         System.Windows.Forms.Application.ApplicationExit += (_, _) => RankBorderLoading.Dispose();
         System.Windows.Forms.Application.ApplicationExit += (_, _) => (CslolSkins as IDisposable)?.Dispose();
-        System.Windows.Forms.Application.ApplicationExit += (_, _) => (ResourceSkins as IDisposable)?.Dispose();
-        System.Windows.Forms.Application.ApplicationExit += (_, _) => (ResourceSkinRepository as IDisposable)?.Dispose();
+        System.Windows.Forms.Application.ApplicationExit += (_, _) => SkinIntentAutoApply.Dispose();
+        SkinIntentAutoApply.Start();
         RankBorderLoading.Changed += update => LOL_GameAssistant.Helper.RuntimeDiagnostics.Report("加载边框", update.Status, update.Message);
         MatchAnalysisSettings.Policy = () =>
         {
@@ -109,19 +107,12 @@ public static class AppCompositionRoot
 
     private static readonly ILcuRequestSender LcuRequestSender = new LcuHttpRequestSender();
 
-    public static IResourceSkinLoader ResourceSkinLoader { get; } = new LOL_GameAssistant.Infrastructure.Skins.ResourceSkinLoader(
-        Path.Combine(AppContext.BaseDirectory, "Tools", "ResourceSkins", "HID.dll"), LOL_GameAssistant.Infrastructure.Skins.CslolSkinService.IsGameRunning);
-
-    public static IResourceSkinRepository ResourceSkinRepository { get; } = new LOL_GameAssistant.Infrastructure.Skins.GiteeResourceSkinRepository(
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "ResourceSkins", "downloads"));
-
-    public static IResourceSkinService ResourceSkins { get; } = new LOL_GameAssistant.Infrastructure.Skins.ResourceSkinService(
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "ResourceSkins", "mounts.json"),
-        LOL_GameAssistant.Infrastructure.Skins.CslolSkinService.IsGameRunning,
-        () => !SkinCoreService.Enabled && !CslolSkins.IsRunning && ApplicationSettingsStore.Load().SkinEngineMode == LOL_GameAssistant.Domain.Skins.SkinEngineMode.Resource);
-
     public static ISkinEngineCoordinator SkinEngines { get; } = new SkinEngineCoordinator(SkinCoreService, CslolSkins,
-        ApplicationSettingsStore, LOL_GameAssistant.Infrastructure.Skins.CslolSkinService.IsGameRunning, ResourceSkins, ResourceSkinLoader);
+        ApplicationSettingsStore, LOL_GameAssistant.Infrastructure.Skins.CslolSkinService.IsGameRunning);
+
+    /// <summary>选人页皮肤点击意图 → 游戏外 CSLOL 预挂载 / 局内内存换肤。</summary>
+    public static LOL_GameAssistant.Infrastructure.Skins.SkinIntentAutoApply SkinIntentAutoApply { get; } =
+        new(CslolSkins, SkinCoreService, ApplicationSettingsStore, () => PenguPlugin.PluginsDirectory);
 
     public static IFileSkinPreferencesStore FileSkinPreferences { get; } = new LOL_GameAssistant.Infrastructure.Skins.FileSkinPreferencesStore(
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "Cslol", "browser.json"));

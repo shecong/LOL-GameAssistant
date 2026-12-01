@@ -10,6 +10,7 @@ using LOL_GameAssistant.Domain.ChampionSelect;
 using LOL_GameAssistant.Domain.LeagueClient;
 using LOL_GameAssistant.Domain.Settings;
 using LOL_GameAssistant.Helper;
+using LOL_GameAssistant.Infrastructure.Settings;
 using GameFlowPhase = LOL_GameAssistant.Domain.LeagueClient.GameFlowPhase;
 
 namespace LOL_GameAssistant
@@ -17,6 +18,7 @@ namespace LOL_GameAssistant
     /// <summary>主窗口：管理页面切换、客户端阶段事件、托盘和自动操作。</summary>
     public partial class GameMain : BorderlessAntdWindow
     {
+        internal WallpaperPainter Wallpaper { get; }
         public readonly InfoMsgForm infoMsg = new InfoMsgForm();
         public readonly HomeForm home;
         public readonly LiveGameForm liveGameForm = new LiveGameForm();
@@ -208,6 +210,8 @@ namespace LOL_GameAssistant
             _gameClientLauncher = gameClientLauncher;
             _recommendationCoordinator = recommendationCoordinator;
             InitializeComponent();
+            Wallpaper = new WallpaperPainter(new WallpaperFiles(_settingsStore.GetStoragePath()));
+            Wallpaper.Attach(this);
             PoroShopExchangeCoordinator.For(_clientFeatureService).Changed += PoroShopExchangeChanged;
             AntdWindowChrome.Configure(this);
             Icon = AppIcon.Shared;
@@ -229,6 +233,7 @@ namespace LOL_GameAssistant
             tabs1.Pages.Add(_coachTab);
             tabs1.Controls.Add(_skinTab);
             tabs1.Pages.Add(_skinTab);
+            ConfigureDownloadCenter();
             _loungeTab = new AntdUI.TabPage { Text = "lol休息室", Name = "tabPageLounge", Dock = DockStyle.Fill };
             _loungeOnlineTimer.Tick += async (_, _) => await RefreshLoungeOnlineCountAsync();
             tabs1.Controls.Add(_loungeTab);
@@ -250,6 +255,7 @@ namespace LOL_GameAssistant
             _eventStream.Reconnecting += WebSocketReconnecting;
             Disposed += (_, _) =>
             {
+                Wallpaper.Dispose();
                 PoroShopExchangeCoordinator.For(_clientFeatureService).Changed -= PoroShopExchangeChanged;
                 // These may have been created by a shortcut before their tab was opened.
                 _battleQueryForm?.Dispose();
@@ -265,6 +271,7 @@ namespace LOL_GameAssistant
         /// <summary>应用设置页中的透明度和“按住置顶”快捷键。</summary>
         public void ApplyWindowSettings(AssistantSettings config)
         {
+            Wallpaper.Apply(config);
             ApplyJungleRouteSetting(config.EnemyJungleRouteEnabled);
             _windowHoldController.Apply(config);
             RefreshBattleOverlaySetting(config);
@@ -356,7 +363,8 @@ namespace LOL_GameAssistant
             SettingForm.ApplyStartupSetting(startupSettings.LaunchOnStartup);
             using (new StartupDiagnostics("窗口设置与快捷键")) ApplyWindowSettings(startupSettings);
             _recommendationCoordinator.Start(startupSettings);
-            _ = InitializeClientVisualsAsync(startupSettings);
+            _clientVisualInitialization = InitializeClientVisualsAsync(startupSettings);
+            _penguStartupCheck = CheckForPenguUpdateAsync(AppCompositionRoot.PenguLocalLoader);
             // 首页优先；只读页面和设置编辑器首次打开时再创建。
             using (new StartupDiagnostics("挂载页面与后台服务")) LoadAllForm();
             using (new StartupDiagnostics("界面翻译")) UiLanguage.Refresh();
@@ -378,7 +386,7 @@ namespace LOL_GameAssistant
             catch (Exception error)
             {
                 RuntimeDiagnostics.WriteException(error);
-                if (!IsDisposed) infoMsg.AddMsg("客户端视觉自动安装失败，下次启动会重试。可在设置 → 客户端工具中从 Gitee 安装：" + error.Message);
+                if (!IsDisposed) infoMsg.AddMsg("客户端视觉自动安装失败，下次启动会重试。可在下载中心 → Pengu 视觉组件中从 Gitee 安装：" + error.Message);
             }
             if (!IsDisposed) TryAutoLaunchLeagueClient(settings);
         }
@@ -620,7 +628,7 @@ namespace LOL_GameAssistant
             {
                 if (tabs1.SelectedIndex == 0) await home.RefreshAsync();
                 else if (tabs1.SelectedIndex == BattleQueryTabIndex) await battleQueryForm.PerformSearchAsync();
-                else if (tabs1.Pages[tabs1.SelectedIndex] == _loungeTab) return;
+                else if (tabs1.Pages[tabs1.SelectedIndex] == _loungeTab || tabs1.Pages[tabs1.SelectedIndex] == _downloadsTab) return;
                 else await liveGameForm.FetchAllPlayersAsync();
             }
             finally { if (!IsDisposed) dj_refresh.Loading = false; }
@@ -1449,6 +1457,11 @@ namespace LOL_GameAssistant
         /// </summary>
         private void GameMain_FormClosing(object? sender, FormClosingEventArgs e)
         {
+            if (_downloads?.IsInstallingAppUpdate == true && e.CloseReason is CloseReason.UserClosing or CloseReason.ApplicationExitCall)
+            {
+                e.Cancel = true;
+                return;
+            }
             if (e.CloseReason == CloseReason.UserClosing && _settingsStore.Load().MinimizeToTray)
             {
                 e.Cancel = true;

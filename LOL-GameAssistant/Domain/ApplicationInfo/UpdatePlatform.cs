@@ -12,8 +12,7 @@ internal static class UpdatePlatform
     {
         Architecture.X64 => "win-x64",
         Architecture.X86 => "win-x86",
-        Architecture.Arm64 => "win-arm64",
-        _ => throw new PlatformNotSupportedException("自动更新只支持 Windows x64、x86 和 ARM64 程序。")
+        _ => throw new PlatformNotSupportedException("自动更新只支持 Windows x64 和 x86 程序。")
     };
 
     internal static string Package(string runtime) => "LOL-GameAssistant-" + runtime + ".zip";
@@ -24,7 +23,7 @@ internal static class UpdatePlatform
     {
         using var stream = File.OpenRead(path);
         using var pe = new PEReader(stream);
-        Machine expected = Current switch { "win-x64" => Machine.Amd64, "win-x86" => Machine.I386, _ => Machine.Arm64 };
+        Machine expected = Current == "win-x64" ? Machine.Amd64 : Machine.I386;
         if (pe.PEHeaders.CoffHeader.Machine != expected)
             throw new InvalidDataException("更新包中的主程序架构与当前程序不一致。");
     }

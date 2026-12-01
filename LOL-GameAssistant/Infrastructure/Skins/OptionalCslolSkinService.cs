@@ -6,7 +6,7 @@ using System.Text.Json;
 namespace LOL_GameAssistant.Infrastructure.Skins;
 
 /// <summary>独立资源安装到用户目录，按版本切换；兼容已有程序目录中的完整资源。</summary>
-public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResourceInstaller, IDisposable
+public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResourceInstaller, IInstalledFileSkinResources, IDisposable
 {
     private readonly string _bundled, _cache, _work, _sourceConfig;
     private readonly Func<bool> _memoryEnabled, _gameRunning;
@@ -65,7 +65,7 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
 
     public Task<IReadOnlyList<CslolSkinEntry>> LoadCatalogAsync(CancellationToken cancellationToken = default)
     {
-        if (!IsAvailable) throw new FileNotFoundException("尚未安装文件换肤资源，请点击“下载资源”或“导入资源包”。");
+        if (!IsAvailable) throw new FileNotFoundException("尚未安装文件换肤资源，请前往下载中心下载资源或导入 ZIP。");
         return Service.LoadCatalogAsync(cancellationToken);
     }
 
@@ -78,6 +78,13 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
     }
 
     public Task<CslolApplyResult> StopAsync() => _service?.StopAsync() ?? Task.FromResult(new CslolApplyResult { Ok = true });
+
+    public (int Count, long Bytes, string Path) GetOverlayCacheInfo() => _service?.GetOverlayCacheInfo() ?? (0, 0, "");
+
+    public void ClearOverlayCache() => _service?.ClearOverlayCache();
+
+    public Task<bool> PrewarmAsync(string gamePath, IReadOnlyList<CslolSkinEntry> entries, CancellationToken cancellationToken = default) =>
+        _service?.PrewarmAsync(gamePath, entries, cancellationToken) ?? Task.FromResult(false);
 
     public Task ImportResourcesAsync(string archive, CancellationToken token = default) => ImportCoreAsync(archive, null, token);
 
@@ -162,6 +169,97 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
         {
             try { if (!committed && Directory.Exists(staging)) Directory.Delete(staging, true); }
             finally { _install.Release(); }
+        }
+    }
+
+    public string ResourceDirectory
+    {
+        get
+        {
+            string root = ResolveRoot();
+            return Required.All(path => File.Exists(Path.Combine(root, path))) ? root : _cache;
+        }
+    }
+
+    public bool CanUninstallResources
+    {
+        get
+        {
+            try { return Directory.Exists(_cache) && ManagedInstallDirectories().Any(); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
+        }
+    }
+
+    public async Task UninstallResourcesAsync(CancellationToken token = default)
+    {
+        await _download.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            await _install.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                if (_gameRunning() || IsRunning)
+                    throw new InvalidOperationException("请退出对局并停止文件换肤后再卸载资源。");
+                if (!Directory.Exists(_cache)) return;
+                EnsureRegularPath(_cache);
+                await using var lease = new FileStream(Path.Combine(_cache, "install.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+                var directories = ManagedInstallDirectories().ToArray();
+                if (directories.Length == 0) return;
+                string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_cache));
+                foreach (string directory in directories)
+                {
+                    if (!string.Equals(Path.GetDirectoryName(Path.GetFullPath(directory)), root, StringComparison.OrdinalIgnoreCase))
+                        throw new IOException("资源目录位于安装缓存之外。");
+                    ValidateRemovalDirectory(directory, token);
+                }
+                string pointer = Path.Combine(_cache, "current.txt");
+                EnsureRegularPath(pointer);
+                token.ThrowIfCancellationRequested();
+                if (_gameRunning() || IsRunning)
+                    throw new InvalidOperationException("对局已启动，请退出后再卸载资源。");
+                string current = File.Exists(pointer) ? File.ReadAllText(pointer).Trim() : "";
+                if (directories.Any(directory => Path.GetFileName(directory) == current))
+                {
+                    File.Delete(pointer);
+                    _service?.Dispose();
+                    _service = null;
+                }
+                foreach (string directory in directories) Directory.Delete(directory, recursive: true);
+                StatusChanged?.Invoke("已卸载独立安装的换肤资源。");
+            }
+            finally { _install.Release(); }
+        }
+        finally { _download.Release(); }
+    }
+
+    private IEnumerable<string> ManagedInstallDirectories() =>
+        Directory.EnumerateDirectories(_cache).Where(directory =>
+            Guid.TryParseExact(Path.GetFileName(directory), "N", out _) &&
+            (File.GetAttributes(directory) & FileAttributes.ReparsePoint) == 0 &&
+            File.Exists(Path.Combine(directory, "installed-resource.json")) &&
+            Required.All(path => File.Exists(Path.Combine(directory, path))));
+
+    private static void EnsureRegularPath(string path)
+    {
+        for (string? part = Path.GetFullPath(path); part != null; part = Path.GetDirectoryName(part))
+            if ((File.Exists(part) || Directory.Exists(part)) && (File.GetAttributes(part) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("资源目录或文件包含链接，无法卸载：" + part);
+    }
+
+    private static void ValidateRemovalDirectory(string directory, CancellationToken token)
+    {
+        // Traverse explicitly so a reparse point is rejected before entering a directory.
+        var pending = new Stack<string>();
+        pending.Push(directory);
+        while (pending.TryPop(out string? folder))
+        {
+            token.ThrowIfCancellationRequested();
+            foreach (string entry in Directory.EnumerateFileSystemEntries(folder))
+            {
+                var attributes = File.GetAttributes(entry);
+                if ((attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("资源目录包含链接，无法卸载：" + entry);
+                if ((attributes & FileAttributes.Directory) != 0) pending.Push(entry);
+            }
         }
     }
 

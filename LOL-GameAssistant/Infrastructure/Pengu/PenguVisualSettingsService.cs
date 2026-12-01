@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using LOL_GameAssistant.Infrastructure.Settings;
 
 namespace LOL_GameAssistant.Infrastructure.Pengu;
 
@@ -85,20 +86,9 @@ public sealed class PenguVisualSettingsService(Func<string> pluginsDirectory)
 
     public PenguVisualSettings ImportWallpaper(string source, PenguVisualSettings settings)
     {
-        if (new FileInfo(source).Length > 20 * 1024 * 1024) throw new InvalidOperationException("请选择不超过 20 MB 的图片。");
-        // Decode and normalize to PNG, independent of the source path or extension.
         using var stream = File.OpenRead(source);
-        using var image = System.Drawing.Image.FromStream(stream, false, true);
-        if (image.Width > 12000 || image.Height > 12000 || (long)image.Width * image.Height > 40000000)
-            throw new InvalidOperationException("图片尺寸过大，请先缩小图片。");
+        using var normalized = WallpaperFiles.Decode(stream);
         using var output = new MemoryStream();
-        double scale = Math.Min(1d, 2560d / Math.Max(image.Width, image.Height));
-        using var normalized = new System.Drawing.Bitmap(Math.Max(1, (int)(image.Width * scale)), Math.Max(1, (int)(image.Height * scale)));
-        using (var graphics = System.Drawing.Graphics.FromImage(normalized))
-        {
-            graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-            graphics.DrawImage(image, 0, 0, normalized.Width, normalized.Height);
-        }
         normalized.Save(output, System.Drawing.Imaging.ImageFormat.Png);
         byte[] bytes = output.ToArray();
         string name = "wallpaper-" + Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant() + ".png";

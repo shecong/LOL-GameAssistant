@@ -24,6 +24,7 @@ internal static class AppUpdateChecker
     internal static void ShowAvailable(Form owner, Action<string>? openUrl = null)
     {
         if (owner.IsDisposed || owner.Disposing || AvailableRelease == null) return;
+        if (DownloadCenterForm.TryOpen(owner, DownloadCategory.App)) return;
         if (_notification is { IsDisposed: false })
         {
             _notification.Activate();
@@ -57,7 +58,7 @@ internal static class AppUpdateChecker
             SetAvailableRelease(release);
             if (AvailableRelease != null)
             {
-                ShowAvailable(owner, openUrl);
+                if (!automatic || owner is not GameMain) ShowAvailable(owner, openUrl);
             }
             else if (!automatic)
             {

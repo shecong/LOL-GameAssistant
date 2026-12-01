@@ -14,7 +14,8 @@ public sealed class PenguPluginService(string bundleDirectory, string settingsFi
 {
     public const string PluginId = "lol-game-assistant-visuals";
     private static readonly string[] Payload = ["index.js", "pengu.yml", "README.md"];
-    private static readonly string[] ManagedFiles = [.. Payload, "index.js.disabled", "runtime.json"];
+    private static readonly string[] InstalledFiles = [.. Payload, "index.js.disabled"];
+    private static readonly string[] ManagedFiles = [.. InstalledFiles, "runtime.json"];
     public string PluginsDirectory { get; private set; } = ReadDirectory(settingsFile);
 
     public void SelectDirectory(string directory)
@@ -37,7 +38,7 @@ public sealed class PenguPluginService(string bundleDirectory, string settingsFi
         bool enabled = File.Exists(Path.Combine(target, "index.js"));
         bool installed = enabled || File.Exists(Path.Combine(target, "index.js.disabled"));
         if (!installed) return new(false, false, false, "尚未安装客户端视觉插件。");
-        VerifyOwned(target);
+        string? version = VerifyOwned(target);
         string runtime = Path.Combine(target, "runtime.json");
         if (File.Exists(runtime) && new FileInfo(runtime).Length <= 16384)
         {
@@ -72,14 +73,14 @@ public sealed class PenguPluginService(string bundleDirectory, string settingsFi
                     }
                     string Detail(string key) => state.TryGetProperty(key, out var value) ? value.ToString() : "-";
                     return new(installed, enabled, true, $"{summary}{applied} · v{Detail("version")} · 模式 {Detail("mode")} · 头像 {Detail("targets")} / 角标 {Detail("badges")}\n{Detail("error")} {Detail("configError")} {Detail("wallpaper")}" +
-                        (enabled ? "" : "\n下次启动已停用；当前客户端仍在运行，请重启客户端。"));
+                        (enabled ? "" : "\n下次启动已停用；当前客户端仍在运行，请重启客户端。")) { Version = version };
                 }
             }
             catch (JsonException) { /* A stale or incomplete diagnostic is not proof of loading. */ }
         }
         return new(installed, enabled, false, enabled
             ? "已安装并启用。首次接入或升级内核后请重启 LOL 客户端，等待状态回传。"
-            : "已停用，下次启动生效；如客户端仍有面板，请重启客户端。");
+            : "已停用，下次启动生效；如客户端仍有面板，请重启客户端。") { Version = version };
     }
 
     public PenguPluginStatus Check()
@@ -168,7 +169,8 @@ public sealed class PenguPluginService(string bundleDirectory, string settingsFi
     public void Install()
     {
         string target = Target();
-        if (Directory.Exists(target) && ManagedFiles.Any(name => File.Exists(Path.Combine(target, name)))) VerifyOwned(target);
+        // The client can write a heartbeat after uninstalling the entry files.
+        if (InstalledFiles.Any(name => File.Exists(Path.Combine(target, name)))) VerifyOwned(target);
         // Read the complete payload before touching an existing installation.
         string source = bundleProvider?.Invoke() ?? bundleDirectory;
         var files = Payload.ToDictionary(name => name, name => File.ReadAllText(Path.Combine(source, name)));
@@ -208,13 +210,17 @@ public sealed class PenguPluginService(string bundleDirectory, string settingsFi
         return target;
     }
 
-    private static void VerifyOwned(string target)
+    private static string? VerifyOwned(string target)
     {
         string manifest = Path.Combine(target, "pengu.yml");
         string entry = Path.Combine(target, File.Exists(Path.Combine(target, "index.js")) ? "index.js" : "index.js.disabled");
-        if (!File.Exists(manifest) || !File.ReadAllLines(manifest).Any(line => line.Trim() == $"id: {PluginId}") ||
+        string[] metadata = File.Exists(manifest) ? File.ReadAllLines(manifest) : [];
+        if (!metadata.Any(line => line.Trim() == $"id: {PluginId}") ||
             !File.Exists(entry) || !File.ReadAllText(entry).Contains("lol-game-assistant-visual-root", StringComparison.Ordinal))
             throw new InvalidOperationException("同名目录不是可识别的助手插件，未覆盖其中的文件。请另选 Loader 目录或手动检查。");
+        const string prefix = "version:";
+        string? version = metadata.FirstOrDefault(line => line.StartsWith(prefix, StringComparison.Ordinal))?[prefix.Length..].Trim().Trim('"', '\'');
+        return version is { Length: > 0 and <= 64 } ? version : null;
     }
 
     private static void EnsureRegularPath(string path)

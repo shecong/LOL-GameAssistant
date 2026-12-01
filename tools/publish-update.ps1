@@ -4,7 +4,7 @@ param(
     [string]$Tag,
     [string]$OutputDirectory,
     [string]$PublishDirectory,
-    [ValidateSet('win-x64', 'win-x86', 'win-arm64')][string]$Runtime = 'win-x64',
+    [ValidateSet('win-x64', 'win-x86')][string]$Runtime = 'win-x64',
     [string]$ServerBaseUrl,
     [string]$ReleaseNotesFile,
     [switch]$AllowHttpServer,

@@ -64,7 +64,7 @@ public sealed class SgpClient
         if (platform == null || !System.Text.RegularExpressions.Regex.IsMatch(platform, "^[A-Z0-9_-]{2,24}$") || string.IsNullOrWhiteSpace(address))
             throw new NotSupportedException($"当前大区 {platform ?? "未知"} 尚无经过验证的 SGP 地址，不能读取云端战绩。");
         if (!Uri.TryCreate(address, UriKind.Absolute, out var server) || !IsTrustedServer(server))
-            throw new InvalidOperationException("SGP 地址必须是受信任的 Riot/腾讯 HTTPS 服务。");
+            throw new InvalidOperationException($"SGP 地址必须是受信任的 Riot/腾讯 HTTPS 服务（大区：{platform}，主机：{server?.IdnHost ?? "未知"}）。");
         if (session != PlayerHistorySession.Key) throw new OperationCanceledException("客户端会话已变化。");
         return new(platform, server, session) { LoginPlatform = loginPlatform };
     }
@@ -107,6 +107,10 @@ public sealed class SgpClient
 
     private static bool IsTrustedServer(Uri server) => server.IsAbsoluteUri && server.Scheme == "https" &&
         server.UserInfo.Length == 0 && server.AbsolutePath == "/" && server.Query.Length == 0 && server.Fragment.Length == 0 &&
-        server.Host.Contains("sgp", StringComparison.OrdinalIgnoreCase) &&
-        (server.Host.EndsWith(".lol.qq.com", StringComparison.OrdinalIgnoreCase) || server.Host.EndsWith(".riotgames.com", StringComparison.OrdinalIgnoreCase));
+        ((server.Host.Contains("sgp", StringComparison.OrdinalIgnoreCase) &&
+          (server.Host.EndsWith(".lol.qq.com", StringComparison.OrdinalIgnoreCase) || server.Host.EndsWith(".riotgames.com", StringComparison.OrdinalIgnoreCase))) ||
+         (server.IsDefaultPort &&
+          (server.Host.EndsWith(".lol.sgp.pvp.net", StringComparison.OrdinalIgnoreCase) ||
+           server.Host.EndsWith(".pp.sgp.pvp.net", StringComparison.OrdinalIgnoreCase) ||
+           server.Host.EndsWith(".pp.riotgames.com", StringComparison.OrdinalIgnoreCase))));
 }

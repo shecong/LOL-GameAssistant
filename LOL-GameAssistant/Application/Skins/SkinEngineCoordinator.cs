@@ -5,14 +5,13 @@ namespace LOL_GameAssistant.Application.Skins;
 
 /// <summary>Skin pages share engine ownership, never catalog or selection state.</summary>
 public sealed class SkinEngineCoordinator(ISkinCoreService memory, ICslolSkinService files,
-    IApplicationSettingsStore settings, Func<bool> gameRunning, IResourceSkinService? resources = null,
-    IResourceSkinLoader? resourceLoader = null) : ISkinEngineCoordinator
+    IApplicationSettingsStore settings, Func<bool> gameRunning) : ISkinEngineCoordinator
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     public event Action? Changed;
 
-    public bool IsEnabled(SkinEngineMode mode) => mode != SkinEngineMode.None && settings.Load().SkinEngineMode == mode
+    public bool IsEnabled(SkinEngineMode mode) => mode is SkinEngineMode.Memory or SkinEngineMode.File && settings.Load().SkinEngineMode == mode
         && (mode != SkinEngineMode.Memory || memory.Enabled);
 
     public async Task SelectAsync(SkinEngineMode mode, CancellationToken token = default)
@@ -45,8 +44,6 @@ public sealed class SkinEngineCoordinator(ISkinCoreService memory, ICslolSkinSer
                 // Turning an inactive page off must never disable the active page.
                 if (settings.Load().SkinEngineMode != mode) return;
                 // Stopping CSLOL only stops our overlay process; allow recovery even when the game has no window.
-                if (gameRunning() && mode == SkinEngineMode.Resource) throw new InvalidOperationException("请先退出对局，再关闭此换肤功能");
-                if (mode == SkinEngineMode.Resource) await StopResourcesAsync(token).ConfigureAwait(false);
                 if (mode == SkinEngineMode.File) await StopFilesAsync().ConfigureAwait(false);
                 await memory.SuspendAsync(token).ConfigureAwait(false);
                 SaveMode(SkinEngineMode.None);
@@ -60,34 +57,15 @@ public sealed class SkinEngineCoordinator(ISkinCoreService memory, ICslolSkinSer
         if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
         var current = settings.Load().SkinEngineMode;
         bool otherEnginesOff = (mode == SkinEngineMode.Memory || !memory.Enabled)
-            && (mode == SkinEngineMode.File || !files.IsRunning)
-            && (mode == SkinEngineMode.Resource || resources?.State.Files.Count is not > 0);
+            && (mode == SkinEngineMode.File || !files.IsRunning);
         if (current == mode && otherEnginesOff) return;
-        // The native feature can be toggled during a match when neither file engine owns resources.
+        // The native feature can be toggled during a match when the file engine is off.
         bool nativeFromOff = mode == SkinEngineMode.Memory && current == SkinEngineMode.None && otherEnginesOff;
         if (gameRunning() && !nativeFromOff) throw new InvalidOperationException("请先退出对局，再切换换肤模式");
         if (mode == SkinEngineMode.File && !files.IsAvailable) throw new InvalidOperationException("游戏外换肤组件或资源缺失");
-        if (mode != SkinEngineMode.Resource)
-        {
-            if (nativeFromOff && gameRunning())
-            {
-                // Preserve native toggling during a match without touching installed files.
-                if (resources != null) await resources.ClearAsync(token).ConfigureAwait(false);
-            }
-            else await StopResourcesAsync(token).ConfigureAwait(false);
-        }
         if (mode != SkinEngineMode.File) await StopFilesAsync().ConfigureAwait(false);
         await memory.SuspendAsync(token).ConfigureAwait(false);
         SaveMode(mode);
-    }
-
-    private async Task StopResourcesAsync(CancellationToken token)
-    {
-        var games = new[] { resources?.State.GameDirectory, settings.Load().CslolGamePath }
-            .Where(game => !string.IsNullOrWhiteSpace(game)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        if (resources != null) await resources.ClearAsync(token).ConfigureAwait(false);
-        if (resourceLoader != null)
-            foreach (var game in games) await resourceLoader.DisableAsync(game!, token).ConfigureAwait(false);
     }
 
     private async Task StopFilesAsync()

@@ -14,7 +14,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Platforms>AnyCPU;x64;x86;ARM64</Platforms>
+    <Platforms>AnyCPU;x64;x86</Platforms>
     <UpdaterRuntime Condition="'$(RuntimeIdentifier)' == ''">win-x64</UpdaterRuntime>
     <UpdaterRuntime Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</UpdaterRuntime>
     <ApplicationIcon>Resources\Brand\sc-icon.ico</ApplicationIcon>
@@ -45,11 +45,6 @@
   <ItemGroup>
     <Content Include="..\PenguPlugin\index.js;..\PenguPlugin\pengu.yml;..\PenguPlugin\README.md">
       <Link>Tools\PenguPlugin\%(Filename)%(Extension)</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
-    </Content>
-    <Content Include="Tools\ResourceSkins\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
@@ -99,6 +94,9 @@
   <Target Name="RequireNativeGameOverlayForPublish" BeforeTargets="PrepareForPublish">
     <Error Condition="!Exists('$(MSBuildProjectDirectory)\Tools\GameOverlay\sc-game-overlay.dll') Or !Exists('$(MSBuildProjectDirectory)\Tools\GameOverlay\sc-game-overlay-host.exe')" Text="Game overlay binaries are missing. Run native/GameOverlay/build.ps1 or publish with -p:BuildGameOverlay=true." />
   </Target>
+  <Target Name="ValidatePublishRuntime" BeforeTargets="PrepareForPublish">
+    <Error Condition="'$(RuntimeIdentifier)' != '' And '$(RuntimeIdentifier)' != 'win-x64' And '$(RuntimeIdentifier)' != 'win-x86'" Text="Publishing supports only win-x64 and win-x86." />
+  </Target>
   <ItemGroup>
     <InternalsVisibleTo Include="LOL-GameAssistant.UiTests" />
     <Compile Include="../Shared/LoungeProtocol.cs" Link="Lounge/LoungeProtocol.cs" />
@@ -124,6 +122,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Resources\augment-names.json" LogicalName="LOL_GameAssistant.Resources.AugmentNames.json" />
     <EmbeddedResource Include="Resources\cslol-names.zh-CN.json" LogicalName="LOL_GameAssistant.Resources.CslolNamesZhCN.json" WithCulture="false" />
+    <EmbeddedResource Include="Resources\file-skin-qualities.json" LogicalName="LOL_GameAssistant.Resources.FileSkinQualities.json" />
     <EmbeddedResource Include="Resources\cslol-champion-search.json" LogicalName="LOL_GameAssistant.Resources.CslolChampionSearch.json" WithCulture="false" />
     <EmbeddedResource Include="Resources\Maps\summoners-rift-base.png" LogicalName="LOL_GameAssistant.Resources.Maps.SummonersRift.png" />
     <EmbeddedResource Include="Resources\augment-descriptions.json" LogicalName="LOL_GameAssistant.Resources.AugmentDescriptions.json" />

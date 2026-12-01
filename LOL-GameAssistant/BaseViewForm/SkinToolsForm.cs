@@ -54,7 +54,7 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
     {
         _core = core; _settings = settings; _skinResources = skinResources ?? LOL_GameAssistant.Bootstrap.AppCompositionRoot.ChampionSkinResourceService; Dock = DockStyle.Fill;
         _skinEngines = engines ?? new SkinEngineCoordinator(core, LOL_GameAssistant.Bootstrap.AppCompositionRoot.CslolSkins,
-            settings, LOL_GameAssistant.Infrastructure.Skins.CslolSkinService.IsGameRunning, LOL_GameAssistant.Bootstrap.AppCompositionRoot.ResourceSkins);
+            settings, LOL_GameAssistant.Infrastructure.Skins.CslolSkinService.IsGameRunning);
         _clientRegalia = clientRegalia ?? LOL_GameAssistant.Bootstrap.AppCompositionRoot.ClientRegaliaService;
         _skinPopularity = skinPopularity ?? LOL_GameAssistant.Bootstrap.AppCompositionRoot.SkinPopularityService;
         _cameraOverlay = cameraOverlay ?? LOL_GameAssistant.Bootstrap.AppCompositionRoot.GameOverlay;
@@ -331,9 +331,19 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
         {
             if (!IsDisposed && revision == Interlocked.Read(ref _revision))
             {
+                // A timeout during the loading screen is normal: the injected core is not
+                // pumping messages yet. Keep retrying instead of failing the panel.
+                bool loadingTimeout = ex is SkinCoreException { OutcomeUnknown: false } timeout &&
+                    timeout.Code is "core_response_timeout" or "request_expired" or "host_response_timeout";
                 _retryCatalogRead = !catalogRead && ex is SkinCoreException { OutcomeUnknown: false } error &&
-                    error.Code is "game_window_not_found" or "local_player_unavailable" or "profile_code_not_ready";
-                ResetSession(); ShowError(ex);
+                    error.Code is "game_window_not_found" or "local_player_unavailable" or "profile_code_not_ready"
+                        or "core_response_timeout" or "request_expired" or "host_response_timeout";
+                ResetSession();
+                if (loadingTimeout)
+                {
+                    _status.Text = UiLanguage.T("游戏加载中，等待核心就绪后自动读取英雄与皮肤…");
+                }
+                else ShowError(ex);
             }
         }
         finally { _refreshing = false; if (!IsDisposed) UpdateButtons(); }
@@ -480,7 +490,7 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
         BackColor = palette.Surface; ForeColor = palette.TextPrimary;
         _skinNavigation.BackColor = palette.SurfaceMuted;
         _skinNavigation.ForeColor = palette.TextPrimary;
-        foreach (var button in new[] { _heroSkinTab, _resourceSkinTab, _fileSkinTab, _objectSkinTab, _rankBorderTab, _otherSettingsTab })
+        foreach (var button in new[] { _heroSkinTab, _fileSkinTab, _objectSkinTab, _rankBorderTab, _otherSettingsTab })
         {
             button.BackColor = palette.Accent;
             button.DefaultBack = palette.SurfaceRaised;

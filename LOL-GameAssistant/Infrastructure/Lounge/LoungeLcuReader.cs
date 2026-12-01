@@ -1,6 +1,7 @@
 using LOL.Lounge;
 using LOL_GameAssistant.Application.LeagueClient;
 using LOL_GameAssistant.Domain.LeagueClient;
+using LOL_GameAssistant.Domain.Matches;
 using Newtonsoft.Json.Linq;
 
 namespace LOL_GameAssistant.Infrastructure.Lounge;
@@ -78,7 +79,9 @@ public sealed class LoungeLcuReader(ILcuRequestSender lcu,
         }
         string? phaseRaw = await lcu.GetStringAsync("/lol-gameflow/v1/gameflow-phase", token);
         string phase = ParsePlatform(phaseRaw);
-        JObject? session = await ReadObjectAsync("/lol-gameflow/v1/session", token);
+        JObject? session = phase is "GameStart" or "InProgress" or "Reconnect"
+            ? await ReadObjectAsync("/lol-gameflow/v1/session", token)
+            : null;
         long gameId = session?.SelectToken("gameData.gameId")?.Value<long?>() ?? 0;
         int queue = session?.SelectToken("gameData.queue.id")?.Value<int?>() ?? 0;
         bool custom = session?.SelectToken("gameData.isCustomGame")?.Value<bool?>() ?? false;
@@ -94,10 +97,24 @@ public sealed class LoungeLcuReader(ILcuRequestSender lcu,
         string name = player?.Value<string>("gameName") ?? player?.Value<string>("displayName") ?? "玩家";
         string tag = player?.Value<string>("tagLine") ?? "";
         if (!string.IsNullOrWhiteSpace(tag)) name += "#" + tag;
-        return new(new(puuid, name, _platform, RegionName(_platform), Status(me?.Value<string>("availability"), phase, shareActivity),
-            shareActivity && !string.Equals(me?.Value<string>("availability"), "offline", StringComparison.OrdinalIgnoreCase), _rank),
+        string? availability = me?.Value<string>("availability");
+        bool activityVisible = shareActivity && !string.Equals(availability, "offline", StringComparison.OrdinalIgnoreCase);
+        string gameMode = activityVisible ? ReadGameMode(session, queue, custom) : "";
+        return new(new(puuid, name, _platform, RegionName(_platform), Status(availability, phase, shareActivity),
+            activityVisible, _rank, GameMode: gameMode),
             phase, gameId, queue, custom, _partyQueue == queue && _party.Contains(puuid) &&
                 DateTimeOffset.UtcNow - _partySeen < TimeSpan.FromMinutes(15) ? _party.ToArray() : [], new(_rankScores));
+    }
+
+    private static string ReadGameMode(JObject? session, int queue, bool custom)
+    {
+        if (custom) return "自定义对局";
+        string? mode = session?.SelectToken("gameData.gameMode")?.Value<string>();
+        if (string.IsNullOrWhiteSpace(mode))
+            mode = session?.SelectToken("gameData.queue.gameMode")?.Value<string>();
+        return queue > 0 || !string.IsNullOrWhiteSpace(mode)
+            ? LolGameModeNames.GetModeText(queue > 0 ? queue.ToString() : null, mode)
+            : "";
     }
 
     public static Dictionary<string, int> ReadRankScores(JObject? data)

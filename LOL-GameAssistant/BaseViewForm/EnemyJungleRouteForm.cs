@@ -50,7 +50,7 @@ internal sealed class EnemyJungleRouteForm : BorderlessAntdWindow, IThemeAware
         Controls.Add(body);
         Controls.Add(_status);
         Controls.Add(toolbar);
-        _header = AntdWindowChrome.AddHeader(this);
+        _header = AntdWindowChrome.AddHeader(this, useWallpaper: false);
         _events.Columns.Add(new AntdUI.Column(nameof(EvidenceRow.Node), "节点") { Width = "12%" });
         _events.Columns.Add(new AntdUI.Column(nameof(EvidenceRow.Time), "时间") { Width = "18%" });
         _events.Columns.Add(new AntdUI.Column(nameof(EvidenceRow.Region), "区域") { Width = "28%", LineBreak = true });

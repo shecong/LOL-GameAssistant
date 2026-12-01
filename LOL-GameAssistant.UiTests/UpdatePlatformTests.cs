@@ -10,7 +10,6 @@ public sealed class UpdatePlatformTests
     [Theory]
     [InlineData(Architecture.X64, "win-x64")]
     [InlineData(Architecture.X86, "win-x86")]
-    [InlineData(Architecture.Arm64, "win-arm64")]
     public void ProcessArchitectureSelectsMatchingPackage(Architecture architecture, string runtime)
     {
         Assert.Equal(runtime, UpdatePlatform.ForArchitecture(architecture));
@@ -34,9 +33,11 @@ public sealed class UpdatePlatformTests
         finally { File.Delete(path); }
     }
 
-    [Fact]
-    public void UnsupportedArchitectureIsRejected() => Assert.Throws<PlatformNotSupportedException>(
-        () => UpdatePlatform.ForArchitecture(Architecture.Arm));
+    [Theory]
+    [InlineData(Architecture.Arm)]
+    [InlineData(Architecture.Arm64)]
+    public void UnsupportedArchitectureIsRejected(Architecture architecture) => Assert.Throws<PlatformNotSupportedException>(
+        () => UpdatePlatform.ForArchitecture(architecture));
 
     [Theory]
     [InlineData("win-x64")]

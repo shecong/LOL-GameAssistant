@@ -171,7 +171,8 @@ public sealed partial class ClientToolsForm : UserControl, IThemeAware
         body.Controls.Add(Button("下载回放", async (_, _) =>
         {
             if (!TryParsePositive(_replayGameId, "对局 ID", out long gameId)) return;
-            await RunAsync(() => _features.DownloadReplayAsync(gameId));
+            if (!DownloadCenterForm.TryOpen(this, DownloadCategory.Replays, gameId))
+                await RunAsync(() => _features.DownloadReplayAsync(gameId));
         }));
         body.Controls.Add(Button("观看回放", async (_, _) =>
         {

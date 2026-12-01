@@ -106,7 +106,6 @@ internal sealed class RewardSelectionForm : BorderlessAntdWindow, IThemeAware
                 }
             }
             _status.Text = grants.Count == 0 ? "暂无已确认可领取的奖励；各来源扫描状态见上方" : $"{grants.Count(g => !g.RequiresSelection)} 组可直接领取，{grants.Count(g => g.RequiresSelection)} 组需要自行选择"; UiTheme.Apply(_content);
-            AntdContentTheme.Apply(_content, UiTheme.Palette);
         }
         catch (OperationCanceledException) { }
         catch (Exception e) { if (!IsDisposed) _status.Text = e.Message; }

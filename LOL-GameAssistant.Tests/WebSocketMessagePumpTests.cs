@@ -92,14 +92,20 @@ public sealed class WebSocketMessagePumpTests
     {
         byte[] bytes = Encoding.UTF8.GetBytes("选人");
         using var socket = new Socket((bytes[..2], false, WebSocketMessageType.Text), (bytes[2..], true, WebSocketMessageType.Text));
-        Assert.Equal("选人", await WebSocketMessagePump.ReadAsync(socket, new(), default));
+        Assert.Equal(("选人", false), await WebSocketMessagePump.ReadAsync(socket, new(), default));
     }
 
     [Fact]
-    public async Task MessageLimitIncludesAllFragments()
+    public async Task OversizedMessageIsDrainedAndLaterEventsAreDelivered()
     {
-        using var socket = new Socket(Text("123", false), Text("456"));
-        await Assert.ThrowsAsync<InvalidDataException>(() => WebSocketMessagePump.ReadAsync(socket, new() { MaxMessageBytes = 5 }, default));
+        using var socket = new Socket(Text("123", false), Text("456", false), Text("7"), Text("later"), Close);
+        var events = new List<string>();
+        var errors = new List<Exception>();
+        await WebSocketMessagePump.RunAsync(socket,
+            (message, _) => { events.Add(message); return Task.CompletedTask; },
+            (_, _) => Task.CompletedTask, new() { MaxMessageBytes = 5 }, default, errors.Add);
+        Assert.Equal(new[] { "later" }, events);
+        Assert.IsType<InvalidDataException>(Assert.Single(errors));
     }
 
     [Fact]

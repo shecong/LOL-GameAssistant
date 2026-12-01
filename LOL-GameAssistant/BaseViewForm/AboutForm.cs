@@ -48,6 +48,7 @@ namespace LOL_GameAssistant.BaseViewForm
         /// <summary>响应更新检查按钮，查询可用版本。</summary>
         private async void btn_update_Click(object sender, EventArgs e)
         {
+            if (DownloadCenterForm.TryOpen(this, DownloadCategory.App)) return;
             btn_update.Enabled = false;
             btn_update.Text = "检查中...";
 

@@ -92,23 +92,7 @@ public sealed partial class ClientToolsForm
             Run(() => { Install(); settingsService.Save(Values()); }, "视觉设置已更新。");
         }
 
-        bool installing = false;
-        body.Controls.Add(Button("从 Gitee 安装 / 更新视觉组件", async (_, _) =>
-        {
-            if (installing) return;
-            installing = true;
-            status.Text = "正在从 Gitee 下载并校验视觉组件…";
-            try
-            {
-                await loader.InstallFromGiteeAsync();
-                if (IsDisposed) return;
-                Run(() => { Install(); ReadSettings(); }, "Gitee 视觉组件已安装，请重新激活客户端加载并重启 LOL 客户端。");
-            }
-            catch (Exception error) { if (!IsDisposed) { status.Text = error.Message; SetStatus(error.Message, false); } }
-            finally { installing = false; }
-        }));
-        body.Controls.Add(Button("Gitee 下载页面", (_, _) =>
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(PenguReleaseInstaller.ReleasePageUrl) { UseShellExecute = true })));
+        body.Controls.Add(Button("前往下载中心", (_, _) => DownloadCenterForm.TryOpen(this, DownloadCategory.Pengu)));
         body.Controls.Add(Button("激活客户端加载", (_, _) => Run(() => { Install(); settingsService.Save(Values()); loader.SetActivated(true); }, "已激活，请重启 LOL 客户端。此后直接从本软件控制视觉功能。")));
         body.Controls.Add(Button("停用客户端加载", (_, _) => Run(() => loader.SetActivated(false), "已停用加载入口，下次启动客户端生效。")));
         body.SetFlowBreak(body.Controls[^1], true);

@@ -1,7 +1,7 @@
 #requires -Version 7.0
 [CmdletBinding()]
 param(
-    [Parameter(Position = 0)][ValidateSet('x64', 'x86', 'arm64', 'all')][string]$Architecture,
+    [Parameter(Position = 0)][ValidateSet('x64', 'x86', 'all')][string]$Architecture,
     [ValidateSet('Existing', 'Build')][string]$Mode = 'Existing',
     [string]$PublishDirectory,
     [string]$PublishRoot = 'E:\releases',
@@ -21,10 +21,10 @@ try {
     $releaseEntryName = Get-UpdateEntryExecutable -Repository $releaseRepository
     $releaseInteractive = -not $Architecture
     if ($releaseInteractive) {
-        Write-Host '更新包与安装包：1=x64，2=x86（32 位），3=ARM64，4=全部架构'
+        Write-Host '更新包与安装包：1=x64，2=x86（32 位），3=x64 和 x86'
         $releaseChoice = Read-Host '请选择'
-        $Architecture = @{ '1'='x64'; '2'='x86'; '3'='arm64'; '4'='all' }[$releaseChoice]
-        if (-not $Architecture) { throw '选择无效，请输入 1、2、3 或 4。' }
+        $Architecture = @{ '1'='x64'; '2'='x86'; '3'='all' }[$releaseChoice]
+        if (-not $Architecture) { throw '选择无效，请输入 1、2 或 3。' }
         Write-Host '1=打包 VS 已发布的文件夹（默认），2=自动构建主程序并打包'
         $releaseMode = Read-Host '请选择发布方式'
         if ($releaseMode -eq '2') { $Mode = 'Build' }
@@ -45,7 +45,7 @@ try {
     }
     $releaseIndex = New-UpdateIndexJson -Version $releaseVersion -ReleaseNotesFile $ReleaseNotesFile
     $releaseSettings = Get-Content -LiteralPath (Join-Path $releaseRepository 'LOL-GameAssistant\update-source.json') -Raw | ConvertFrom-Json
-    $releaseArchitectures = if ($Architecture -eq 'all') { @('x64','x86','arm64') } else { @($Architecture) }
+    $releaseArchitectures = if ($Architecture -eq 'all') { @('x64','x86') } else { @($Architecture) }
     if ($PublishDirectory -and ($Architecture -eq 'all' -or $Mode -eq 'Build')) {
         throw '-PublishDirectory 仅用于单个架构的 Existing 模式；全部架构请设置 -PublishRoot。'
     }
@@ -89,20 +89,9 @@ try {
             if ($releaseInfo.FileVersion -ne "$releaseVersion.0") {
                 throw "$releaseEntry 版本是 $($releaseInfo.FileVersion)，配置要求 $releaseVersion.0，请重新发布。"
             }
-            $releaseStream = [IO.File]::OpenRead($releaseEntry)
-            $releaseReader = [IO.BinaryReader]::new($releaseStream)
-            try {
-                if ($releaseReader.ReadUInt16() -ne 0x5a4d) { throw '主程序不是有效的 Windows EXE。' }
-                $releaseStream.Position = 0x3c
-                $releaseOffset = $releaseReader.ReadInt32()
-                if ($releaseOffset -lt 0x40 -or $releaseOffset -gt $releaseStream.Length - 6) { throw '主程序 PE 头无效。' }
-                $releaseStream.Position = $releaseOffset
-                if ($releaseReader.ReadUInt32() -ne 0x4550) { throw '主程序 PE 签名无效。' }
-                $releaseMachine = $releaseReader.ReadUInt16()
-                if ($releaseMachine -ne @{ 'x64'=0x8664; 'x86'=0x14c; 'arm64'=0xaa64 }[$releaseArch]) {
-                    throw "$releaseEntry 实际架构与 $releaseRuntime 不同，不能共用其他架构的发布包。"
-                }
-            } finally { $releaseReader.Dispose(); $releaseStream.Dispose() }
+            if ((Get-UpdateExecutableRuntime -Path $releaseEntry) -ne $releaseRuntime) {
+                throw "$releaseEntry 实际架构与 $releaseRuntime 不同，不能共用其他架构的发布包。"
+            }
         }
         else {
             # Build 模式的原生依赖由仓库复制；预检也必须发现缺失文件。
@@ -141,7 +130,7 @@ try {
     Write-Host '改名前仍运行 LOL-GameGUI.exe 的旧客户端需先下载一次完整包，无法直接自动更新到新入口。'
     $releaseTasks | Format-Table Runtime,Source,Updater -AutoSize | Out-Host
     Write-Host "本次输出目录：$releaseRunRoot"
-    if ($Architecture -in @('arm64','all')) { Write-Host '默认复用对应架构的现成更新器，无需 C++ 编译器；各架构的 OCR、SkinCore、GameOverlay 依赖仍需兼容性验收。' }
+    if ($Architecture -eq 'all') { Write-Host '默认复用对应架构的现成更新器，无需 C++ 编译器；各架构的 OCR、SkinCore、GameOverlay 依赖仍需兼容性验收。' }
     if ($CheckOnly) { Write-Host '发布配置检查完成。'; exit 0 }
 
     $releaseSummary = @("版本：$releaseVersion", "主程序入口：$releaseEntryName", "下载服务器：$($releaseSettings.serverBaseUrl)", '改名前仍运行 LOL-GameGUI.exe 的旧客户端需先下载一次完整包。', '请先上传所有版本/架构目录，验证后最后更新 IIS 根目录 update.json。', '')

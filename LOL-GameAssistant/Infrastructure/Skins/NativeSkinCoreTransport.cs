@@ -90,8 +90,10 @@ public sealed class NativeSkinCoreTransport(string directory, bool kernelRelay =
             catch { /* Best-effort metadata must not hide the original failure. */ }
         }
         // Reporting must never replace the original transport failure.
-        bool expectedLoadingWait = arguments.Count > 0 && arguments[0] == "rank-border-auto" && !error.OutcomeUnknown &&
-            error.Code is "game_window_not_found" or "rank_border_not_ready" or "rank_border_loading_assets_unavailable";
+        bool loadingCommand = arguments.Count > 0 && arguments[0] is "rank-border-auto" or "camera-status" or "camera" or "camera-view" or "catalog" or "status";
+        bool transient = error.Code is "game_window_not_found" or "rank_border_not_ready" or "rank_border_loading_assets_unavailable"
+            or "camera_unavailable" or "camera_view_unavailable" or "core_response_timeout" or "request_expired";
+        bool expectedLoadingWait = loadingCommand && !error.OutcomeUnknown && transient;
         try { if (!expectedLoadingWait) diagnostic?.Invoke(error); }
         catch { }
     }
@@ -121,10 +123,12 @@ public sealed class NativeSkinCoreTransport(string directory, bool kernelRelay =
         using var process = Process.Start(info) ?? throw new SkinCoreException("host_start_failed");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(9));
+        Task<string>? output = null;
+        Task<string>? errors = null;
         try
         {
-            Task<string> output = ReadBoundedAsync(process.StandardOutput, timeout.Token);
-            Task<string> errors = ReadBoundedAsync(process.StandardError, timeout.Token);
+            output = ReadBoundedAsync(process.StandardOutput, timeout.Token);
+            errors = ReadBoundedAsync(process.StandardError, timeout.Token);
             await Task.WhenAll(output, errors, process.WaitForExitAsync(timeout.Token)).ConfigureAwait(false);
             var reply = ParseReply(await output.ConfigureAwait(false), write);
             if (!reply.Ok) throw ReplyFailure(reply, process.ExitCode);
@@ -138,11 +142,16 @@ public sealed class NativeSkinCoreTransport(string directory, bool kernelRelay =
         }
         catch (OperationCanceledException)
         {
-            TryKill(process);
-            if (write) throw new SkinCoreException("request_outcome_unknown", true,
-                new SkinCoreFailureDetails { Stage = "host_wait" });
-            if (cancellationToken.IsCancellationRequested) throw;
-            throw new SkinCoreException("host_response_timeout", details: new SkinCoreFailureDetails { Stage = "host_wait" });
+            if (!write && cancellationToken.IsCancellationRequested) throw;
+            var details = new SkinCoreFailureDetails
+            {
+                Stage = "host_wait",
+                HostPid = process.Id,
+                ExitCode = TryGetExitCode(process),
+                HostStdoutCompleted = output?.IsCompletedSuccessfully,
+                HostStderrCompleted = errors?.IsCompletedSuccessfully
+            };
+            throw new SkinCoreException(write ? "request_outcome_unknown" : "host_response_timeout", write, details);
         }
         catch (JsonException)
         {
@@ -150,6 +159,13 @@ public sealed class NativeSkinCoreTransport(string directory, bool kernelRelay =
             new SkinCoreFailureDetails { Stage = "reply_parse", ExitCode = process.HasExited ? process.ExitCode : null });
         }
         finally { TryKill(process); }
+    }
+
+    private static int? TryGetExitCode(Process process)
+    {
+        try { return process.HasExited ? process.ExitCode : null; }
+        catch (InvalidOperationException) { return null; }
+        catch (System.ComponentModel.Win32Exception) { return null; }
     }
 
     private static async Task<string> ReadBoundedAsync(StreamReader reader, CancellationToken token)

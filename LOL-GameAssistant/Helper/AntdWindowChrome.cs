@@ -22,18 +22,20 @@ internal static class AntdWindowChrome
     private static readonly ConditionalWeakTable<AntdUI.Window, WindowRegistration> Registrations = new();
 
     /// <summary>配置无边框窗口及其绘制恢复、任务栏行为。</summary>
-    internal static void Configure(AntdUI.Window window, bool fitWorkingArea = true)
+    internal static void Configure(AntdUI.Window window, bool fitWorkingArea = true, bool useWallpaper = true)
     {
         window.FormBorderStyle = FormBorderStyle.None;
         ((Form)window).FormBorderStyle = FormBorderStyle.None;
         // 同一窗体只注册一次；重复配置不会叠加句柄事件，也不会重复安装原生消息处理。
         Registrations.GetValue(window, owner => new WindowRegistration(owner, fitWorkingArea));
+        if (fitWorkingArea && useWallpaper && window is not GameMain)
+            Program.GameMain?.Wallpaper.Attach(window);
     }
 
     /// <summary>为普通 AntdUI 弹窗添加支持拖动和窗口按钮的标题栏。</summary>
-    internal static AntdUI.PageHeader AddHeader(AntdUI.Window window, bool fitWorkingArea = true)
+    internal static AntdUI.PageHeader AddHeader(AntdUI.Window window, bool fitWorkingArea = true, bool useWallpaper = true)
     {
-        Configure(window, fitWorkingArea);
+        Configure(window, fitWorkingArea, useWallpaper);
         if (window.Controls.OfType<AntdUI.PageHeader>().FirstOrDefault() is { } existing) return existing;
         window.Icon ??= AppIcon.Shared;
         var header = new AntdUI.PageHeader

@@ -32,6 +32,16 @@ public interface ICslolSkinService
 
     /// <summary>停止 runoverlay 并清理 mod-tools 进程。</summary>
     Task<CslolApplyResult> StopAsync();
+
+    /// <summary>覆盖层缓存占用（条目数、字节数、目录）。</summary>
+    (int Count, long Bytes, string Path) GetOverlayCacheInfo() => (0, 0, "");
+
+    /// <summary>清理覆盖层缓存；下一次应用会重新生成。</summary>
+    void ClearOverlayCache() { }
+
+    /// <summary>选人阶段后台预热：提前把覆盖层生成好，点击时只需启动注入。</summary>
+    Task<bool> PrewarmAsync(string gamePath, IReadOnlyList<CslolSkinEntry> entries, CancellationToken cancellationToken = default) =>
+        Task.FromResult(false);
 }
 
 /// <summary>一条皮肤（对应加密包里的一个 fantome）。</summary>

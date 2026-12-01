@@ -17,7 +17,7 @@ function Assert-Rejected {
     if (-not $rejected) { throw "Expected rejection: $Message" }
 }
 try {
-    foreach ($runtime in @('win-x64', 'win-x86', 'win-arm64')) {
+    foreach ($runtime in @('win-x64', 'win-x86')) {
         $path = Join-Path $testDirectory "$runtime.exe"
         foreach ($name in @('LOL-GameGUI.exe', $entry)) {
             # Minimal PE fixture: exercise architecture and embedded entry checks without executing it.
@@ -25,7 +25,7 @@ try {
             [BitConverter]::GetBytes([uint16]0x5a4d).CopyTo($bytes, 0)
             [BitConverter]::GetBytes([int32]0x80).CopyTo($bytes, 0x3c)
             [BitConverter]::GetBytes([uint32]0x4550).CopyTo($bytes, 0x80)
-            $machine = @{ 'win-x64'=0x8664; 'win-x86'=0x014c; 'win-arm64'=0xaa64 }[$runtime]
+            $machine = @{ 'win-x64'=0x8664; 'win-x86'=0x014c }[$runtime]
             [BitConverter]::GetBytes([uint16]$machine).CopyTo($bytes, 0x84)
             # Deliberately unaligned UTF-16 string.
             [Text.Encoding]::Unicode.GetBytes($name + [char]0).CopyTo($bytes, 0x101)
@@ -40,6 +40,9 @@ try {
             }
         }
     }
+    [BitConverter]::GetBytes([uint16]0xaa64).CopyTo($bytes, 0x84)
+    [IO.File]::WriteAllBytes($path, $bytes)
+    Assert-Rejected { Resolve-UpdateUpdater -Repository $repository -Runtime 'win-x86' -UpdaterPath $path } 'Unsupported executable architecture'
     Write-Host 'PASS: all architectures reject old entry names, accept the current entry, and reject wrong architectures.'
     # A complete app EXE is insufficient: an incomplete package would delete managed cores.
     $dependencyRoot = Join-Path $testDirectory 'dependencies'
@@ -76,6 +79,12 @@ try {
     [IO.File]::WriteAllText((Join-Path $incompleteSource $entry), 'fixture')
     $preflightOutput = Join-Path $testDirectory 'preflight-output'
     $shellPath = (Get-Process -Id $PID).Path
+    $unsupportedResult = & $shellPath -NoProfile -File (Join-Path $repository 'tools/publish-update-menu.ps1') `
+        arm64 -CheckOnly -SkipInstaller -OutputRoot $preflightOutput 2>&1
+    if ($LASTEXITCODE -eq 0 -or ($unsupportedResult | Out-String) -notmatch 'x64,x86,all') {
+        throw 'The publish menu did not reject ARM64 at parameter validation.'
+    }
+    if (Test-Path -LiteralPath $preflightOutput) { throw 'The publish menu created output for ARM64.' }
     $preflightResult = & $shellPath -NoProfile -File (Join-Path $repository 'tools/publish-update-menu.ps1') `
         x64 -CheckOnly -SkipInstaller -PublishDirectory $incompleteSource -OutputRoot $preflightOutput 2>&1
     if ($LASTEXITCODE -eq 0 -or ($preflightResult | Out-String) -notlike '*换肤依赖*') {
@@ -97,7 +106,7 @@ try {
         Remove-Item -LiteralPath $resolvedDependencies -Recurse
     }
     # Only the exact, uniquely created test files and their empty directory are removed.
-    foreach ($runtime in @('win-x64', 'win-x86', 'win-arm64')) {
+    foreach ($runtime in @('win-x64', 'win-x86')) {
         $path = Join-Path $testDirectory "$runtime.exe"
         if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path }
     }

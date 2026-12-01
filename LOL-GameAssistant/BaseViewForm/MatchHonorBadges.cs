@@ -21,6 +21,7 @@ internal sealed class MatchHonorBadges : Control, IThemeAware
 
     protected override void OnPaint(PaintEventArgs e)
     {
+        WallpaperPainter.DrawBackdrop(this, e);
         if (Honors.Labels.Count > 0) Draw(e.Graphics, Honors, Font, ClientRectangle);
         else MatchListColumns.Text(e.Graphics, StatusText, Font, UiTheme.Palette.TextSecondary, ClientRectangle);
     }

@@ -78,10 +78,10 @@ public sealed class WindowAuditTests
             [typeof(ProfileAppearancePickerForm)] = () => new ProfileAppearancePickerForm(features, Empty<IProfileIconService>(), true),
             [typeof(ReplayManagerForm)] = () => new ReplayManagerForm(1, features),
             [typeof(RewardSelectionForm)] = () => new RewardSelectionForm(features),
-            [typeof(ResourceOnlineLibraryForm)] = () => new ResourceOnlineLibraryForm(Empty<IResourceSkinRepository>()),
             [typeof(RunePresetManagerForm)] = () => new RunePresetManagerForm(settings, Empty<IOpggBuildApplyService>(), Empty<IAiCoachingService>(), assets),
             [typeof(TclsAccountsForm)] = () => new TclsAccountsForm(Empty<ITclsAccountStore>(), null),
             [typeof(UpdateAvailableForm)] = () => new UpdateAvailableForm(new(new Version(99, 0), "验收版本", "https://example.invalid", "更新说明\n这是布局验收数据"), _ => { }),
+            [typeof(WallpaperPosterPickerForm)] = () => new WallpaperPosterPickerForm(catalog, Empty<IChampionSkinResourceService>()),
             [typeof(AntdContentWindow)] = () => ContentWindow()
         };
     }

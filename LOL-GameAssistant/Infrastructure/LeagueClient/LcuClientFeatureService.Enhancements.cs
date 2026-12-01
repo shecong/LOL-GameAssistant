@@ -17,6 +17,22 @@ public sealed partial class LcuClientFeatureService
         return ParseReplay(gameId, json);
     }
 
+    public async Task<string?> GetReplayDirectoryAsync(CancellationToken token = default)
+    {
+        string? response = await _lcu.GetStringAsync("/lol-replays/v1/rofls/path", token).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(response)) return null;
+        string? directory;
+        try { directory = JsonConvert.DeserializeObject<string>(response); }
+        catch (JsonException) { return null; }
+        return !string.IsNullOrWhiteSpace(directory) && Path.IsPathFullyQualified(directory) ? directory : null;
+    }
+
+    public async Task RescanLocalReplaysAsync(CancellationToken token = default)
+    {
+        if (!await _lcu.PostAsync("/lol-replays/v1/rofls/scan", "{}", token).ConfigureAwait(false))
+            throw new IOException("LOL 客户端未接受刷新回放请求。");
+    }
+
     internal static ClientReplayState ParseReplay(long gameId, string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return new(gameId, ReplayAvailability.Unknown, null, "未取得回放元数据，无法确认下载状态");

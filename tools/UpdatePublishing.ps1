@@ -15,7 +15,7 @@ function Export-UpdateServerLayout {
     param(
         [Parameter(Mandatory)][string]$AssetDirectory,
         [string]$OutputDirectory,
-        [ValidateSet('win-x64', 'win-x86', 'win-arm64')][string[]]$Runtime = @('win-x64', 'win-x86', 'win-arm64'),
+        [ValidateSet('win-x64', 'win-x86')][string[]]$Runtime = @('win-x64', 'win-x86'),
         [switch]$SkipInstaller
     )
     $assets = [IO.Path]::GetFullPath($AssetDirectory)
@@ -79,7 +79,7 @@ function Assert-UpdateUpdaterEntry {
     $binary = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($Path))
     $expected = [Text.Encoding]::Latin1.GetString([Text.Encoding]::Unicode.GetBytes($EntryExecutable + [char]0))
     if (-not $binary.Contains($expected, [StringComparison]::Ordinal)) {
-        throw "更新器未包含当前入口 $EntryExecutable，可能仍为改名前的旧版：$Path。请使用 -RebuildUpdater 重新编译对应架构，或通过 -UpdaterPath 指定已同步名称的更新器；ARM64 构建需要安装 MSVC ARM64 工具。"
+        throw "更新器未包含当前入口 $EntryExecutable，可能仍为改名前的旧版：$Path。请使用 -RebuildUpdater 重新编译对应架构，或通过 -UpdaterPath 指定已同步名称的更新器。"
     }
 }
 
@@ -110,7 +110,6 @@ function Get-UpdateExecutableRuntime {
         switch ($reader.ReadUInt16()) {
             0x8664 { 'win-x64' }
             0x014c { 'win-x86' }
-            0xaa64 { 'win-arm64' }
             default { throw "Unsupported executable architecture: $Path" }
         }
     } finally { $reader.Dispose(); $binary.Dispose() }
@@ -146,7 +145,7 @@ function Assert-UpdateSkinDependencies {
 function Resolve-UpdateUpdater {
     param(
         [Parameter(Mandatory)][string]$Repository,
-        [Parameter(Mandatory)][string]$Runtime,
+        [Parameter(Mandatory)][ValidateSet('win-x64', 'win-x86')][string]$Runtime,
         [string]$PublishDirectory,
         [string]$UpdaterPath
     )

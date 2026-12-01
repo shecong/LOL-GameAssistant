@@ -258,9 +258,15 @@ public sealed partial class SkinToolsForm
         catch (Exception error)
         {
             if (_disposing || revision != Interlocked.Read(ref _revision)) return;
-            // Loading may precede camera availability; read-only discovery can retry.
-            _cameraFaulted = error is not SkinCoreException { Code: "camera_unavailable" or "camera_view_unavailable" or "game_window_not_found" };
-            _cameraStatus.Text = "视距操作未完成：" + error.Message + "。可重新读取后重试。";
+            // Loading may precede camera availability; the 2s poll retries automatically.
+            _cameraFaulted = error is not SkinCoreException
+            {
+                Code: "camera_unavailable" or "camera_view_unavailable" or "game_window_not_found"
+                    or "core_response_timeout" or "request_expired" or "host_response_timeout"
+            };
+            _cameraStatus.Text = _cameraFaulted
+                ? "视距操作未完成：" + error.Message + "。可重新读取后重试。"
+                : "游戏加载中，等待核心就绪后自动连接视距…";
         }
         finally { _cameraBusy = false; if (!_disposing) UpdateButtons(); }
     }

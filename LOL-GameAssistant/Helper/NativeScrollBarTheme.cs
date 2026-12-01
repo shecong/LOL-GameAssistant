@@ -109,8 +109,7 @@ internal static class NativeScrollBarTheme
                 Rectangle horizontal = PaintBar(graphics, window, false);
                 if (!vertical.IsEmpty && !horizontal.IsEmpty)
                 {
-                    using var brush = new SolidBrush(_palette.SurfaceMuted);
-                    graphics.FillRectangle(brush, new Rectangle(vertical.Left, horizontal.Top, vertical.Width, horizontal.Height));
+                    PaintTrack(graphics, window, new Rectangle(vertical.Left, horizontal.Top, vertical.Width, horizontal.Height));
                 }
             }
             finally { ReleaseDC(Handle, dc); }
@@ -126,11 +125,10 @@ internal static class NativeScrollBarTheme
             var bounds = Rectangle.FromLTRB(info.Bounds.Left - window.Left, info.Bounds.Top - window.Top,
                 info.Bounds.Right - window.Left, info.Bounds.Bottom - window.Top);
             if (bounds.Width <= 0 || bounds.Height <= 0) return Rectangle.Empty;
-            using var track = new SolidBrush(_palette.SurfaceMuted);
             using var thumb = new SolidBrush(_hoveredBar == (vertical ? -5 : -6)
                 ? _palette.TextSecondary : _palette.Border);
             using var arrow = new SolidBrush(_palette.TextSecondary);
-            graphics.FillRectangle(track, bounds);
+            PaintTrack(graphics, window, bounds);
             Rectangle thumbBounds = vertical
                 ? new Rectangle(bounds.Left + 3, bounds.Top + info.ThumbTop, Math.Max(1, bounds.Width - 6), info.ThumbBottom - info.ThumbTop)
                 : new Rectangle(bounds.Left + info.ThumbTop, bounds.Top + 3, info.ThumbBottom - info.ThumbTop, Math.Max(1, bounds.Height - 6));
@@ -147,6 +145,13 @@ internal static class NativeScrollBarTheme
             graphics.FillPolygon(arrow, firstArrow);
             graphics.FillPolygon(arrow, lastArrow);
             return bounds;
+        }
+
+        private void PaintTrack(Graphics graphics, NativeRect window, Rectangle bounds)
+        {
+            if (WallpaperPainter.DrawNonClientBackdrop(_control, graphics, bounds, new Point(window.Left, window.Top))) return;
+            using var track = new SolidBrush(_palette.SurfaceMuted);
+            graphics.FillRectangle(track, bounds);
         }
     }
 

@@ -159,6 +159,7 @@ internal sealed class LocalDataCache<T> : ILocalCacheStore where T : class
                     {
                         lock (_diskSync)
                         {
+                            if (!File.Exists(file)) return null;
                             using var stream = File.OpenRead(file);
                             return stream.Length <= 8 * 1024 * 1024 ? JsonSerializer.Deserialize<Entry>(stream) : null;
                         }

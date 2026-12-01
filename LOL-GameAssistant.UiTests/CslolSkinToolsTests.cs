@@ -165,36 +165,39 @@ public sealed class CslolSkinToolsTests
             });
 
     [Fact]
-    public void SharedSwitchesUpdateOtherPagesAndRestoreStateAfterBlockedDisable() => MatchListScrollingTests.OnUiThread(() =>
+    public void FileSwitchFollowsSharedModeAndRestoresStateAfterBlockedEnable() => MatchListScrollingTests.OnUiThread(() =>
             {
-                var files = new Files(); var settings = new Settings(); bool gameRunning = false;
+                var files = new Files();
+                var settings = new Settings();
+                bool gameRunning = false;
                 var memory = new LOL_GameAssistant.Infrastructure.Skins.NativeSkinCoreService(new NoNativeRequests());
-                using var resources = new LOL_GameAssistant.Infrastructure.Skins.ResourceSkinService(
-                    Path.Combine(Path.GetTempPath(), "switch-tests-" + Guid.NewGuid().ToString("N"), "mounts.json"), () => gameRunning, monitor: false);
-                var engines = new SkinEngineCoordinator(memory, files, settings, () => gameRunning, resources);
-                using var host = new Form { Width = 1250, Height = 1100 };
-                var layout = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 2, ColumnCount = 1 };
-                layout.RowStyles.Add(new(SizeType.Percent, 50)); layout.RowStyles.Add(new(SizeType.Percent, 50)); layout.ColumnStyles.Add(new(SizeType.Percent, 100));
+                var engines = new SkinEngineCoordinator(memory, files, settings, () => gameRunning);
+                using var host = new Form { Width = 1250, Height = 900 };
                 using var browser = new FileSkinBrowserForm(files, engines, settings, new Preferences(), new Artwork(), () => gameRunning);
-                using var resourcePage = new ResourceSkinForm(resources, engines, settings);
-                layout.Controls.Add(browser, 0, 0); layout.Controls.Add(resourcePage, 0, 1); host.Controls.Add(layout); host.Show();
+                host.Controls.Add(browser);
+                host.Show();
                 var fileSwitch = Find<AntdUI.Switch>(browser, "FileSkinEnabled");
-                var resourceSwitch = Find<AntdUI.Switch>(resourcePage, "ResourceSkinEnabled");
-                Assert.False(fileSwitch.Checked); Assert.False(resourceSwitch.Checked);
-                Assert.False(Find<AntdUI.Button>(resourcePage, "ResourceApply").Enabled);
-                fileSwitch.Checked = true; Assert.True(fileSwitch.Checked); Assert.False(resourceSwitch.Checked);
-                resourceSwitch.Checked = true; Assert.False(resourceSwitch.Checked); Assert.True(fileSwitch.Checked);
-                Assert.Contains("功能尚未完善", Find<AntdUI.Label>(resourcePage, "ResourceSkinStatus").Text);
+
+                Assert.False(fileSwitch.Checked);
+                fileSwitch.Checked = true;
+                Assert.True(fileSwitch.Checked);
                 Assert.Equal(SkinEngineMode.File, settings.Value.SkinEngineMode);
+
                 SecondPhaseRegressionTests.Pump(engines.SetEnabledAsync(SkinEngineMode.Memory, true));
-                Assert.True(memory.Enabled); Assert.False(fileSwitch.Checked); Assert.False(resourceSwitch.Checked);
-                fileSwitch.Checked = true; Assert.True(fileSwitch.Checked); Assert.False(memory.Enabled);
-                fileSwitch.Checked = false; Assert.Equal(SkinEngineMode.None, settings.Value.SkinEngineMode);
-                SecondPhaseRegressionTests.Pump(engines.SetEnabledAsync(SkinEngineMode.Resource, true)); gameRunning = true;
-                resourceSwitch.Checked = false;
-                Assert.True(resourceSwitch.Checked); Assert.True(engines.IsEnabled(SkinEngineMode.Resource));
-                Assert.Contains("退出对局", Find<AntdUI.Label>(resourcePage, "ResourceSkinStatus").Text);
-                gameRunning = false; resourceSwitch.Checked = false; Assert.False(resourceSwitch.Checked);
+                Assert.True(memory.Enabled);
+                Assert.False(fileSwitch.Checked);
+
+                gameRunning = true;
+                fileSwitch.Checked = true;
+                Assert.False(fileSwitch.Checked);
+                Assert.True(memory.Enabled);
+                Assert.Equal(SkinEngineMode.Memory, settings.Value.SkinEngineMode);
+
+                gameRunning = false;
+                fileSwitch.Checked = true;
+                Assert.True(fileSwitch.Checked);
+                Assert.False(memory.Enabled);
+                fileSwitch.Checked = false;
                 Assert.Equal(SkinEngineMode.None, settings.Value.SkinEngineMode);
             });
 

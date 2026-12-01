@@ -1,3 +1,4 @@
+using LOL_GameAssistant.Domain.Skins;
 using LOL_GameAssistant.Helper;
 using System.Drawing.Drawing2D;
 
@@ -10,6 +11,7 @@ internal sealed class FileSkinArtTile : Control, IThemeAware
     private ThemePalette _palette = UiTheme.Palette;
     [System.ComponentModel.DefaultValue("")] public string Caption { get; set; } = "";
     [System.ComponentModel.DefaultValue("")] public string Badge { get; set; } = "";
+    [System.ComponentModel.DefaultValue(SkinQuality.Unknown)] public SkinQuality Quality { get; init; }
     [System.ComponentModel.DefaultValue(false)] public bool Selected { get; set; }
     [System.ComponentModel.DefaultValue(false)] public bool Favorite { get; set; }
     [System.ComponentModel.DefaultValue(false)] public bool Compact { get; init; }
@@ -34,10 +36,15 @@ internal sealed class FileSkinArtTile : Control, IThemeAware
     public void ApplyTheme(ThemePalette palette)
     { _palette = palette; BackColor = palette.Surface; Invalidate(); }
 
+    private int Scale(int size) => size * DeviceDpi / 96;
+    internal Rectangle ArtworkBounds => new(4, 4, Width - 8, Height - Scale(47));
+    private Rectangle FavoriteBounds => new(Width - Scale(64), Height - Scale(35), Scale(27), Scale(27));
+    private Rectangle SelectionBounds => new(Width - Scale(33), Height - Scale(35), Scale(27), Scale(27));
+
     protected override void OnMouseClick(MouseEventArgs e)
     {
         base.OnMouseClick(e); Focus();
-        if (!Compact && e.X > Width - 40 && e.Y < 40) FavoriteByUser?.Invoke(); else SelectedByUser?.Invoke();
+        if (!Compact && FavoriteBounds.Contains(e.Location)) FavoriteByUser?.Invoke(); else SelectedByUser?.Invoke();
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -49,9 +56,12 @@ internal sealed class FileSkinArtTile : Control, IThemeAware
 
     protected override void OnPaint(PaintEventArgs e)
     {
+        bool hasWallpaper = WallpaperPainter.DrawBackdrop(this, e);
+        if (Width < 20 || Height <= (Compact ? 24 : Scale(55))) return;
         var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
         var bounds = new Rectangle(2, 2, Width - 5, Height - 5);
-        using var background = new SolidBrush(Selected ? Color.FromArgb(25, _palette.Accent) : _palette.SurfaceRaised);
+        using var background = new SolidBrush(Selected ? Color.FromArgb(25, _palette.Accent)
+            : hasWallpaper ? Color.Transparent : _palette.SurfaceRaised);
         using var border = new Pen(Selected ? _palette.Accent : _palette.Border, Selected ? 2 : 1);
         using var shape = Rounded(bounds, Compact ? 10 : 15);
         g.FillPath(background, shape);
@@ -60,35 +70,56 @@ internal sealed class FileSkinArtTile : Control, IThemeAware
             int size = Math.Min(44, Width - 16); var image = new Rectangle((Width - size) / 2, 9, size, size);
             using var circle = new GraphicsPath(); circle.AddEllipse(image);
             var clip = g.Save(); g.SetClip(circle);
-            DrawArt(g, image); g.Restore(clip);
+            DrawArt(g, image, hasWallpaper); g.Restore(clip);
             TextRenderer.DrawText(g, Caption, Font, new Rectangle(2, size + 15, Width - 4, 24), Selected ? _palette.Accent : _palette.TextPrimary,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
         }
         else
         {
-            var art = new Rectangle(8, 42, Width - 16, Height - 104);
-            var clip = g.Save(); g.SetClip(shape); g.SetClip(art, CombineMode.Intersect); DrawArt(g, art); g.Restore(clip);
-            using var badgeBack = new SolidBrush(Color.FromArgb(190, 28, 34, 44));
-            var badge = new Rectangle(10, 12, Math.Min(Width - 65, Math.Max(42, TextRenderer.MeasureText(Badge, Font).Width + 10)), 24);
-            g.FillRectangle(badgeBack, badge);
-            TextRenderer.DrawText(g, Badge, Font, badge, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-            using var heartFont = new Font("Segoe UI Symbol", 16);
-            TextRenderer.DrawText(g, Favorite ? "♥" : "♡", heartFont, new Rectangle(Width - 38, 10, 30, 30), Favorite ? Color.Coral : Color.White,
-                Color.FromArgb(45, 48, 56), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-            TextRenderer.DrawText(g, Caption, Font, new Rectangle(10, Height - 54, Width - 48, 44), _palette.TextPrimary,
-                TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis);
-            var check = new Rectangle(Width - 34, Height - 44, 23, 23);
-            using var brush = new SolidBrush(Selected ? _palette.Accent : Color.FromArgb(170, 35, 40, 50));
-            g.FillEllipse(brush, check);
-            TextRenderer.DrawText(g, Selected ? "✓" : "+", Font, check, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            var art = ArtworkBounds;
+            var clip = g.Save(); g.SetClip(shape); g.SetClip(art, CombineMode.Intersect); DrawArt(g, art, hasWallpaper); g.Restore(clip);
+            using var heartFont = new Font("Segoe UI Symbol", 13);
+            var actionFlags = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter;
+            g.DrawEllipse(border, FavoriteBounds);
+            g.DrawEllipse(border, SelectionBounds);
+            TextRenderer.DrawText(g, Favorite ? "♥" : "♡", heartFont, FavoriteBounds,
+                Favorite ? Color.Coral : _palette.TextPrimary, actionFlags);
+            TextRenderer.DrawText(g, Selected ? "✓" : "+", Font, SelectionBounds,
+                Selected ? _palette.Accent : _palette.TextPrimary, actionFlags);
+            DrawCaption(g, art.Bottom);
         }
-        if (Selected || Focused) g.DrawPath(border, shape);
+        if (hasWallpaper || Selected || Focused) g.DrawPath(border, shape);
     }
 
-    private void DrawArt(Graphics g, Rectangle bounds)
+    private void DrawCaption(Graphics graphics, int top)
     {
-        using var gradient = new LinearGradientBrush(bounds, _palette.SurfaceMuted, Color.FromArgb(65, 77, 104), 70);
-        g.FillRectangle(gradient, bounds);
+        const TextFormatFlags textFlags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine;
+        int left = Scale(10);
+        int width = FavoriteBounds.Left - Scale(4) - left;
+        if (width <= 0) return;
+
+        var quality = SkinQualityStyle.Label(Quality);
+        int gap = Scale(6);
+        var unconstrained = new Size(int.MaxValue, int.MaxValue);
+        int qualityWidth = Math.Min(TextRenderer.MeasureText(graphics, quality, Font, unconstrained, textFlags).Width, width);
+        int nameWidth = Math.Min(TextRenderer.MeasureText(graphics, Caption, Font, unconstrained, textFlags).Width,
+            Math.Max(0, width - gap - qualityWidth));
+        var drawFlags = textFlags | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
+        int height = Scale(38);
+        if (nameWidth > 0)
+            TextRenderer.DrawText(graphics, Caption, Font, new Rectangle(left, top, nameWidth, height), _palette.TextPrimary, drawFlags);
+        int qualityLeft = left + (nameWidth > 0 ? nameWidth + gap : 0);
+        TextRenderer.DrawText(graphics, quality, Font, new Rectangle(qualityLeft, top, qualityWidth, height),
+            SkinQualityStyle.Foreground(Quality, _palette), drawFlags);
+    }
+
+    private void DrawArt(Graphics g, Rectangle bounds, bool hasWallpaper)
+    {
+        if (!hasWallpaper)
+        {
+            using var gradient = new LinearGradientBrush(bounds, _palette.SurfaceMuted, Color.FromArgb(65, 77, 104), 70);
+            g.FillRectangle(gradient, bounds);
+        }
         if (_image is null)
         {
             using var font = new Font(UiMetrics.FontFamily, Compact ? 14 : 26, FontStyle.Bold);

@@ -422,10 +422,31 @@ public sealed class SgpDataSourceTests
     }
 
     [Theory]
+    [InlineData("https://jp-blue.lol.sgp.pvp.net")]
+    [InlineData("https://apne1-green.pp.sgp.pvp.net")]
+    [InlineData("https://apne.pp.riotgames.com")]
+    public async Task JapanClientCanUseTrustedRiotServiceFromItsConfiguration(string address)
+    {
+        using var http = new HttpClient(new Handler((request, _) =>
+        {
+            Assert.Equal(new Uri(address).Host, request.RequestUri!.Host);
+            Assert.Equal("entitlements-test", request.Headers.Authorization!.Parameter);
+            return Task.FromResult(Json(new JObject()));
+        }));
+        var client = new SgpClient(Lcu("JP1", address), http);
+        var context = await client.GetContextAsync(default);
+        Assert.Equal("JP1", context.Platform);
+        await client.ReadAsync(context, "/test", false, default);
+    }
+
+    [Theory]
     [InlineData("http://hn1-k8s-sgp.lol.qq.com:21019")]
     [InlineData("https://sgp.lol.qq.com.attacker.example")]
     [InlineData("https://sgp.lol.qq.com/path")]
     [InlineData("https://user@sgp.lol.qq.com")]
+    [InlineData("https://jp-blue.lol.sgp.pvp.net.attacker.example")]
+    [InlineData("https://other.pvp.net")]
+    [InlineData("https://jp-blue.lol.sgp.pvp.net:8443")]
     public async Task UntrustedConfigurationCannotReceiveCredentials(string address)
     {
         await Assert.ThrowsAsync<InvalidOperationException>(() => new SgpClient(Lcu(address: address)).GetContextAsync(default));

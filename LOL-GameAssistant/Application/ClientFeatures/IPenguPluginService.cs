@@ -1,6 +1,9 @@
 namespace LOL_GameAssistant.Application.ClientFeatures;
 
-public sealed record PenguPluginStatus(bool Installed, bool Enabled, bool Loaded, string Message);
+public sealed record PenguPluginStatus(bool Installed, bool Enabled, bool Loaded, string Message)
+{
+    public string? Version { get; init; }
+}
 
 /// <summary>管理用户选定的 Pengu 插件目录，不安装或激活 Loader。</summary>
 public interface IPenguPluginService

@@ -13,12 +13,131 @@ const STORAGE_KEY = 'lol-game-assistant.visuals.v1';
 const LOCAL_WALLPAPER_KEY = 'lol-game-assistant.wallpaper.local.v1';
 const BADGE_ATTR = 'data-lol-game-assistant-tier-badge';
 const POSITION_ATTR = 'data-lol-game-assistant-original-position';
+const NOTICE_ID = 'lol-game-assistant-loaded-notice';
+const NOTICE_SEEN_KEY = 'lol-game-assistant.notice.shown.v1';
 const VERSION = '0.4.5';
+const SKIN_INTENT_FILE = 'skin-intent.json';
 let managedConfig = null;
 let managedText = '';
 let configTimer = 0;
 let configError = '';
 let visualFrame = null;
+let intentInstalled = false;
+let intentRestore = null;
+let lastIntentSkinId = 0;
+let skinIntent = null;
+let hookState = { phase: 'idle' };
+
+/**
+ * Champion-select skin clicks end up as a PATCH on my-selection with selectedSkinId.
+ * The client may use fetch or XHR and may run the page in a same-origin frame, so the
+ * hook is installed into the top window and every reachable frame.
+ */
+const intentWindows = new WeakSet();
+const intentTimers = [];
+
+function captureIntentBody(body) {
+  if (!body) return;
+  let payload = body;
+  try {
+    if (typeof body === 'string') payload = JSON.parse(body);
+  } catch { return; }
+  if (!payload || typeof payload !== 'object') return;
+  const skinId = Number(payload.selectedSkinId || 0);
+  if (skinId > 0) writeSkinIntent(skinId);
+}
+
+function writeHookState(extra) {
+  hookState = Object.assign({ at: Date.now(), version: VERSION }, extra);
+  try { void reportRuntime(); } catch { /* ignore */ }
+}
+
+function tryDefine(target, name, value) {
+  try {
+    Object.defineProperty(target, name, { value, configurable: true, writable: true });
+    return true;
+  } catch {
+    try { target[name] = value; return true; } catch { return false; }
+  }
+}
+
+function installIntoWindow(win) {
+  if (!win || intentWindows.has(win)) return 'seen';
+  const errors = [];
+  try {
+    const xhr = win.XMLHttpRequest && win.XMLHttpRequest.prototype;
+    if (xhr && typeof xhr.send === 'function' && typeof xhr.open === 'function') {
+      const originalOpen = xhr.open;
+      const originalSend = xhr.send;
+      if (!tryDefine(xhr, 'open', function (method, url, ...rest) {
+        try {
+          this.__lgaIntentMethod = String(method || '').toUpperCase();
+          this.__lgaIntentUrl = String(url || '');
+        } catch { /* ignore */ }
+        return originalOpen.call(this, method, url, ...rest);
+      })) errors.push('xhr.open');
+      if (!tryDefine(xhr, 'send', function (body) {
+        try {
+          if (this.__lgaIntentMethod === 'PATCH'
+            && String(this.__lgaIntentUrl || '').includes('/lol-champ-select/v1/session/my-selection')) {
+            captureIntentBody(body);
+          }
+        } catch { /* ignore */ }
+        return originalSend.call(this, body);
+      })) errors.push('xhr.send');
+    } else {
+      errors.push('xhr.missing');
+    }
+    if (typeof win.fetch === 'function') {
+      const originalFetch = win.fetch;
+      const patched = function (input, init) {
+        try {
+          const url = typeof input === 'string' ? input : (input && input.url) || '';
+          const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+          if (method === 'PATCH' && String(url).includes('/lol-champ-select/v1/session/my-selection')) {
+            captureIntentBody(init && init.body);
+          }
+        } catch { /* ignore */ }
+        return originalFetch.apply(this, arguments);
+      };
+      if (!tryDefine(win, 'fetch', patched)) errors.push('fetch');
+    } else {
+      errors.push('fetch.missing');
+    }
+    intentWindows.add(win);
+    return errors.length ? 'partial:' + errors.join(',') : 'ok';
+  } catch (error) {
+    return 'error:' + String((error && error.message) || error);
+  }
+}
+
+function installSkinIntentHook() {
+  writeHookState({ phase: 'enter' });
+  const scan = () => {
+    if (!active) return;
+    const results = [];
+    results.push('top=' + installIntoWindow(window));
+    try {
+      for (let index = 0; index < window.frames.length; index++) {
+        try { results.push('frame' + index + '=' + installIntoWindow(window.frames[index])); }
+        catch { results.push('frame' + index + '=blocked'); }
+      }
+    } catch { /* ignore */ }
+    writeHookState({ phase: 'scan', windows: results });
+  };
+  scan();
+  intentTimers.push(window.setInterval(scan, 2000));
+  intentRestore = () => { for (const timer of intentTimers) window.clearInterval(timer); intentTimers.length = 0; };
+  intentInstalled = true;
+}
+
+function writeSkinIntent(skinId) {
+  if (skinId === lastIntentSkinId) return;
+  lastIntentSkinId = skinId;
+  skinIntent = { skinId, championId: Math.floor(skinId / 1000), at: Date.now() };
+  try { localStorage.setItem('lol-game-assistant.skin-intent.v1', JSON.stringify(skinIntent)); } catch { /* ignore */ }
+  try { void reportRuntime(); } catch { /* ignore */ }
+}
 
 function pollManagedConfig() {
   if (!context?.visualControl || !active) return;
@@ -139,6 +258,7 @@ export function load() {
   if (active) return;
   active = true;
   lifecycle++;
+  writeHookState({ phase: 'load-start', frames: (() => { try { return window.frames.length; } catch { return -1; } })() });
   if (context?.visualControl) {
     pollManagedConfig();
     configTimer = window.setInterval(pollManagedConfig, 1000);
@@ -166,6 +286,7 @@ export function load() {
   }
   startCounters();
   startPlayerStats();
+  installSkinIntentHook();
   void detectMode();
   refreshTimer = window.setInterval(() => {
     void detectMode();
@@ -175,10 +296,15 @@ export function load() {
   window.addEventListener('beforeunload', unload);
   window.addEventListener('storage', onStorage);
   void reportRuntime();
+  window.setTimeout(() => { if (active) { ensureStyle(); showLoadedNotice(); } }, 2500);
 }
 
 export function unload() {
   active = false;
+  intentRestore?.();
+  intentRestore = null;
+  intentInstalled = false;
+  lastIntentSkinId = 0;
   stopCounters();
   stopPlayerStats();
   stopWallpaper();
@@ -472,6 +598,7 @@ function runtimeSnapshot() {
     playerPanels: document.querySelectorAll(`[${PLAYER_ATTR}]`).length, playerError,
     entries: tierCache.size, updatedAt: tierUpdatedAt ? new Date(tierUpdatedAt).toISOString() : null,
     error: lastError || storageError,
+    skinIntent, hookState,
   };
 }
 
@@ -586,7 +713,53 @@ function ensureStyle() {
     [${PLAYER_ATTR}] .lga-party[data-group="1"] { color: #72ddcf; }
     [${PLAYER_ATTR}] .lga-party[data-group="2"] { color: #d1a1ff; }
     [${BADGE_ATTR}] { position: absolute; z-index: 8; padding: 1px 2px; border: 0; color: #ffd56a; background: transparent; font: 700 10px/1 Arial; pointer-events: none; filter: drop-shadow(0 1px 2px rgba(0,0,0,.95)); }
+    #${NOTICE_ID} { position: fixed; right: 18px; top: 18px; z-index: 2147483647; min-width: 236px; max-width: 340px; padding: 14px 16px; border: 1px solid #c9a227; border-radius: 10px; background: linear-gradient(160deg, rgba(10,22,34,.96), rgba(6,16,26,.96)); color: #f0e6d2; box-shadow: 0 10px 30px rgba(0,0,0,.55); font: 12px/1.5 "Microsoft YaHei", "Segoe UI", sans-serif; cursor: pointer; transition: opacity .5s ease, transform .5s ease; }
+    #${NOTICE_ID}.lga-loaded-fade { opacity: 0; transform: translateY(-6px); }
+    #${NOTICE_ID} .lga-loaded-title { margin-bottom: 8px; font-size: 13px; font-weight: 600; color: #e5c77b; }
+    #${NOTICE_ID} .lga-loaded-list { margin: 0; padding-left: 16px; color: #cfe3f2; }
+    #${NOTICE_ID} .lga-loaded-list li { margin: 2px 0; }
+    #${NOTICE_ID} .lga-loaded-tip { margin-top: 10px; color: #8fa7ba; font-size: 11px; }
   `;
+}
+
+/** Startup notice: list what the plugin actually enabled for this launch. */
+function showLoadedNotice() {
+  if (!active || !document.body) return null;
+  try {
+    if (window.sessionStorage.getItem(NOTICE_SEEN_KEY)) return null;
+    window.sessionStorage.setItem(NOTICE_SEEN_KEY, '1');
+  } catch { /* storage can be unavailable; still show once per load */ }
+  if (document.getElementById(NOTICE_ID)) return null;
+  const config = readConfig();
+  const features = ['选人页皮肤解锁（皮肤 + 炫彩）', '皮肤选择上报（助手预挂载）'];
+  if (config.showBadges) features.push('段位徽章');
+  if (config.showPlayerStats) features.push('队友 KDA / 胜率');
+  if (config.showCounters) features.push('英雄计数面板');
+  if (config.hideNavigation) features.push('隐藏导航栏');
+  if (config.wallpaperUrl) features.push('自定义壁纸');
+  const node = document.createElement('div');
+  node.id = NOTICE_ID;
+  const title = document.createElement('div');
+  title.className = 'lga-loaded-title';
+  title.textContent = `sc助手视觉组件 v${VERSION} 已加载`;
+  const list = document.createElement('ul');
+  list.className = 'lga-loaded-list';
+  for (const feature of features) {
+    const item = document.createElement('li');
+    item.textContent = feature;
+    list.appendChild(item);
+  }
+  const tip = document.createElement('div');
+  tip.className = 'lga-loaded-tip';
+  tip.textContent = '点击关闭 · 每次启动提示一次';
+  node.append(title, list, tip);
+  node.addEventListener('click', () => node.remove());
+  document.body.appendChild(node);
+  window.setTimeout(() => {
+    node.classList.add('lga-loaded-fade');
+    window.setTimeout(() => node.remove(), 600);
+  }, 9000);
+  return node;
 }
 
 let badgeTimer = 0;

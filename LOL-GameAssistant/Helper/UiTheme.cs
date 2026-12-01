@@ -79,7 +79,9 @@ public static class UiTheme
     {
         if (root.IsDisposed) return;
         ThemePalette palette = Palette;
+        var wallpaper = WallpaperPainter.For(root);
         root.SuspendLayout();
+        wallpaper?.BeginThemeUpdate(root);
         try
         {
             ApplyCore(root, palette);
@@ -89,6 +91,7 @@ public static class UiTheme
         }
         finally
         {
+            wallpaper?.EndThemeUpdate(root);
             root.ResumeLayout(true);
             root.Invalidate(true);
         }
@@ -201,7 +204,7 @@ public static class UiTheme
             : palette.SurfaceRaised;
         using var brush = new SolidBrush(background);
         e.Graphics.FillRectangle(brush, e.Bounds);
-        TextRenderer.DrawText(e.Graphics, combo.Items[e.Index]?.ToString() ?? "", combo.Font,
+        TextRenderer.DrawText(e.Graphics, combo.GetItemText(combo.Items[e.Index]), combo.Font,
             e.Bounds, palette.TextPrimary, TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
             TextFormatFlags.EndEllipsis);
         e.DrawFocusRectangle();

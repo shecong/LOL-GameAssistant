@@ -113,7 +113,7 @@ public class WebSocketClient : IDisposable, IAsyncDisposable
                     delay = Math.Min(_reconnectDelayMs, _maxReconnectDelayMs);
                     heartbeat = HeartbeatAsync(socket, session);
                     await WebSocketMessagePump.RunAsync(socket, DispatchMessageAsync,
-                        (message, token) => SendOnSocketAsync(socket, message, token), _options, session.Token)
+                        (message, token) => SendOnSocketAsync(socket, message, token), _options, session.Token, ReportError)
                         .ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }

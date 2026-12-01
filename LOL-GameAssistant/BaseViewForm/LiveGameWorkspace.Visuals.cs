@@ -18,6 +18,7 @@ internal sealed partial class LiveGameWorkspace
         protected readonly Font Bold = new(UiMetrics.FontFamily, 10.5f, FontStyle.Bold);
         protected readonly Font Large = new(UiMetrics.FontFamily, 22f, FontStyle.Bold);
         protected ThemePalette Palette => UiTheme.Palette;
+        protected bool HasWallpaper { get; private set; }
         protected float W => Width / ScaleFactor;
         protected float H => Height / ScaleFactor;
         private float ScaleFactor => DeviceDpi / 96f;
@@ -32,11 +33,12 @@ internal sealed partial class LiveGameWorkspace
         protected override void OnPaint(PaintEventArgs e)
         {
             Canvas = e.Graphics;
+            HasWallpaper = WallpaperPainter.DrawBackdrop(this, e);
             var state = Canvas.Save();
             Canvas.ScaleTransform(ScaleFactor, ScaleFactor);
             Canvas.SmoothingMode = SmoothingMode.AntiAlias;
             Canvas.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
-            Canvas.Clear(Palette.Surface);
+            if (!HasWallpaper) Canvas.Clear(Palette.Surface);
             Render();
             Canvas.Restore(state);
         }
@@ -66,8 +68,12 @@ internal sealed partial class LiveGameWorkspace
             path.AddArc(x, y, d, d, 180, 90); path.AddArc(x + width - d, y, d, d, 270, 90);
             path.AddArc(x + width - d, y + height - d, d, d, 0, 90); path.AddArc(x, y + height - d, d, d, 90, 90);
             path.CloseFigure();
-            using var brush = new SolidBrush(fill);
-            Canvas.FillPath(brush, path);
+            if (!HasWallpaper || (fill.ToArgb() != Palette.Surface.ToArgb() &&
+                fill.ToArgb() != Palette.SurfaceRaised.ToArgb() && fill.ToArgb() != Palette.SurfaceMuted.ToArgb()))
+            {
+                using var brush = new SolidBrush(fill);
+                Canvas.FillPath(brush, path);
+            }
             if (stroke.HasValue) { using var pen = new Pen(stroke.Value); Canvas.DrawPath(pen, path); }
         }
 
@@ -160,7 +166,7 @@ internal sealed partial class LiveGameWorkspace
     {
         protected override void Render()
         {
-            Canvas.Clear(Palette.SurfaceRaised);
+            if (!HasWallpaper) Canvas.Clear(Palette.SurfaceRaised);
             if (roles)
             {
                 Cell("玩家", 0, .37f); Cell("段位", .37f, .27f); Cell("KDA", .64f, .18f); Cell("胜率", .82f, .18f);
@@ -364,7 +370,7 @@ internal sealed partial class LiveGameWorkspace
     {
         protected override void Render()
         {
-            Canvas.Clear(Palette.SurfaceMuted);
+            if (!HasWallpaper) Canvas.Clear(Palette.SurfaceMuted);
             Cell("英雄", .02f, .23f); Cell("结果", .27f, .10f); Cell("K / D / A", .38f, .18f);
             Cell("模式", .57f, .17f); Cell("时长", Width >= 612 ? .75f : .81f, .10f);
             if (Width >= 612) Cell("时间", .85f, .15f);

@@ -67,6 +67,29 @@ public sealed class LoungeTests
             });
 
     [Fact]
+    public void MemberRowsRefreshWhenOnlyTheCurrentModeChanges() => MatchListScrollingTests.OnUiThread(() =>
+            {
+                using var client = new LoungeClient(new LoungeLcuReader(new LocalRequests()));
+                using var page = new LoungeForm(client);
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                var table = (AntdUI.Table)typeof(LoungeForm).GetField("_members", flags)!.GetValue(page)!;
+                var update = typeof(LoungeClient).GetMethod("UpdateMembers", flags)!;
+                var refresh = typeof(LoungeForm).GetMethod("RefreshView", flags)!;
+                var member = new LoungeMember("other", "玩家", "艾欧尼亚", "忙碌", AppVersion: "1.2.3");
+
+                string Row(LoungeMember value)
+                {
+                    update.Invoke(client, [new[] { value }]);
+                    refresh.Invoke(page, null);
+                    return Assert.Single(((Array)table.DataSource!).Cast<object>()).ToString()!;
+                }
+
+                Assert.Contains("忙碌 · 程序 v1.2.3", Row(member));
+                Assert.Contains($"忙碌 · {UiLanguage.T("海克斯大乱斗")} · 程序 v1.2.3", Row(member with { GameMode = "海克斯大乱斗" }));
+                Assert.Contains("忙碌 · 程序 v1.2.3", Row(member));
+            });
+
+    [Fact]
     public void LoungeMenuImmediatelyPrecedesAboutAndPageSupportsBothThemes() => MatchListScrollingTests.OnUiThread(() =>
             {
                 using var main = new GameMain();
@@ -192,6 +215,48 @@ public sealed class LoungeTests
         Assert.Empty(loggedOut.Presence.Puuid);
         Assert.Empty(loggedOut.Presence.Platform);
         Assert.Equal(0, loggedOut.GameId);
+    }
+
+    [Fact]
+    public async Task IdleAndLobbyPresenceDoNotRequestGameSession()
+    {
+        const string phaseEndpoint = "/lol-gameflow/v1/gameflow-phase";
+        const string sessionEndpoint = "/lol-gameflow/v1/session";
+        var lcu = new LocalRequests();
+        lcu.Responses["/lol-summoner/v1/current-summoner"] = """{"puuid":"alice"}""";
+        lcu.Responses["/lol-chat/v1/me"] = """{"availability":"dnd","platformId":"HN1"}""";
+        var reader = new LoungeLcuReader(lcu);
+
+        foreach (string phase in new[] { "None", "Lobby", "Matchmaking", "ReadyCheck", "ChampSelect", "EndOfGame" })
+        {
+            lcu.Responses[phaseEndpoint] = $"\"{phase}\"";
+            var state = await reader.ReadAsync(true, default);
+            Assert.Equal(phase, state.Phase);
+            Assert.Equal(0, state.GameId);
+            Assert.Empty(state.Presence.GameMode);
+        }
+        Assert.DoesNotContain(sessionEndpoint, lcu.Requests);
+        Assert.Contains("/lol-lobby/v2/lobby", lcu.Requests);
+
+        lcu.Responses[sessionEndpoint] = """{"gameData":{"gameId":42,"queue":{"id":2400}}}""";
+        foreach (string phase in new[] { "GameStart", "InProgress", "Reconnect" })
+        {
+            lcu.Responses[phaseEndpoint] = $"\"{phase}\"";
+            var active = await reader.ReadAsync(true, default);
+            Assert.Equal(42, active.GameId);
+            Assert.Equal(2400, active.QueueId);
+            Assert.Equal("忙碌", active.Presence.Status);
+            Assert.Equal("海克斯大乱斗", active.Presence.GameMode);
+        }
+        Assert.Equal(3, lcu.Requests.Count(endpoint => endpoint == sessionEndpoint));
+        lcu.Responses[sessionEndpoint] = """{"gameData":{"gameId":42,"queue":{"gameMode":"KIWI"}}}""";
+        Assert.Equal("海克斯大乱斗", (await reader.ReadAsync(true, default)).Presence.GameMode);
+        Assert.Empty((await reader.ReadAsync(false, default)).Presence.GameMode);
+        lcu.Responses["/lol-chat/v1/me"] = """{"availability":"offline","platformId":"HN1"}""";
+        Assert.Empty((await reader.ReadAsync(true, default)).Presence.GameMode);
+        lcu.Responses[phaseEndpoint] = "\"EndOfGame\"";
+        lcu.Responses["/lol-chat/v1/me"] = """{"availability":"dnd","platformId":"HN1"}""";
+        Assert.Empty((await reader.ReadAsync(true, default)).Presence.GameMode);
     }
 
     [Fact]
@@ -415,8 +480,13 @@ public sealed class LoungeTests
     private sealed class LocalRequests : ILcuRequestSender
     {
         public Dictionary<string, string> Responses { get; } = [];
+        public System.Collections.Concurrent.ConcurrentQueue<string> Requests { get; } = new();
 
-        public Task<string?> GetStringAsync(string endpoint, CancellationToken cancellationToken = default) => Task.FromResult(Responses.GetValueOrDefault(endpoint));
+        public Task<string?> GetStringAsync(string endpoint, CancellationToken cancellationToken = default)
+        {
+            Requests.Enqueue(endpoint);
+            return Task.FromResult(Responses.GetValueOrDefault(endpoint));
+        }
 
         public Task<byte[]?> GetBytesAsync(string endpoint, CancellationToken cancellationToken = default) => Task.FromResult<byte[]?>(null);
 

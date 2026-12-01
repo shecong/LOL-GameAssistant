@@ -11,6 +11,10 @@ public sealed class AssistantSettings
 {
     /// <summary>界面配色：跟随系统、浅色或深色。</summary>
     public string ThemeMode { get; set; } = "System";
+    public bool WallpaperEnabled { get; set; }
+    public string WallpaperId { get; set; } = "";
+    public string WallpaperName { get; set; } = "";
+    public int WallpaperStrength { get; set; } = 30;
 
     public LiveGameLayout LiveGameLayout { get; set; } = LiveGameLayout.Classic;
     public LOL_GameAssistant.Domain.Matches.LiveHistoryFilter LiveHistoryFilter { get; set; }
@@ -143,6 +147,9 @@ public sealed class AssistantSettings
     {
         Ai ??= new CloudAiSettings();
         ThemeMode = ThemeMode is "Light" or "Dark" or "System" ? ThemeMode : "System";
+        WallpaperId ??= "";
+        WallpaperName ??= "";
+        WallpaperStrength = Math.Clamp(WallpaperStrength, 10, 100);
         if (!Enum.IsDefined(LiveGameLayout)) LiveGameLayout = LiveGameLayout.Classic;
         if (!Enum.IsDefined(LiveHistoryFilter)) LiveHistoryFilter = LOL_GameAssistant.Domain.Matches.LiveHistoryFilter.Latest;
         HonorStrategy = HonorStrategy is "friends" or "manual" ? HonorStrategy : "random";
@@ -150,7 +157,9 @@ public sealed class AssistantSettings
         GameClientPath ??= "";
         RememberedHeroSkins ??= new();
         if (!Enum.IsDefined(SkinCoreMode)) SkinCoreMode = LOL_GameAssistant.Domain.Skins.SkinCoreMode.Classic;
-        if (!Enum.IsDefined(SkinEngineMode)) SkinEngineMode = LOL_GameAssistant.Domain.Skins.SkinEngineMode.Memory;
+        // Value 2 was the resource-package engine. Upgrades leave skin switching off.
+        if ((int)SkinEngineMode == 2) SkinEngineMode = LOL_GameAssistant.Domain.Skins.SkinEngineMode.None;
+        else if (!Enum.IsDefined(SkinEngineMode)) SkinEngineMode = LOL_GameAssistant.Domain.Skins.SkinEngineMode.Memory;
         CslolGamePath ??= "";
         if (SkinEngineMode != LOL_GameAssistant.Domain.Skins.SkinEngineMode.Memory) { SkinCoreEnabled = false; UnlimitedZoomEnabled = false; RankBorderAutoApplyEnabled = false; }
         if (RememberedCameraDistance is float distance && (!float.IsFinite(distance) || distance is < 600 or > 1700)) RememberedCameraDistance = null;

@@ -13,6 +13,10 @@ internal static class LegacySettingsMapper
         var settings = new AssistantSettings
         {
             ThemeMode = source.ThemeMode,
+            WallpaperEnabled = source.WallpaperEnabled,
+            WallpaperId = source.WallpaperId,
+            WallpaperName = source.WallpaperName,
+            WallpaperStrength = source.WallpaperStrength,
             LiveGameLayout = source.LiveGameLayout,
             LiveHistoryFilter = source.LiveHistoryFilter,
             LanguageMode = source.LanguageMode,
@@ -111,6 +115,10 @@ internal static class LegacySettingsMapper
         var settings = new SettingConfig
         {
             ThemeMode = source.ThemeMode,
+            WallpaperEnabled = source.WallpaperEnabled,
+            WallpaperId = source.WallpaperId,
+            WallpaperName = source.WallpaperName,
+            WallpaperStrength = source.WallpaperStrength,
             LiveGameLayout = source.LiveGameLayout,
             LiveHistoryFilter = source.LiveHistoryFilter,
             LanguageMode = source.LanguageMode,

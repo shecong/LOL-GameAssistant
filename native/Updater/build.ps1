@@ -1,4 +1,4 @@
-param([switch]$Test, [ValidateSet('win-x64', 'win-x86', 'win-arm64')][string]$Runtime = 'win-x64', [switch]$CheckOnly)
+param([switch]$Test, [ValidateSet('win-x64', 'win-x86')][string]$Runtime = 'win-x64', [switch]$CheckOnly)
 $ErrorActionPreference = 'Stop'
 $updaterArch = $Runtime.Substring(4)
 $updaterVsWhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"

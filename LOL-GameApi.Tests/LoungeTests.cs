@@ -218,12 +218,17 @@ public sealed class LoungeTests
         var online = new TaskCompletionSource<LoungeOnlineNotice>(TaskCreationOptions.RunContinuationsAsynchronously);
         int onlineCount = 0;
         bob.On<LoungeOnlineNotice>("Online", notice => { Interlocked.Increment(ref onlineCount); online.TrySetResult(notice); });
-        var player = new LoungePresence("puuid", "Alice#123", "HN1", "艾欧尼亚", "游戏中", Rank: "单双排 黄金II 50点", AppVersion: "1.2.3");
+        var player = new LoungePresence("puuid", "Alice#123", "HN1", "艾欧尼亚", "游戏中", Rank: "单双排 黄金II 50点",
+            AppVersion: "1.2.3", GameMode: "极地大乱斗");
         await alice.InvokeAsync("UpdatePresence", player);
         var notice = await online.Task.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(player.Name, notice.Name);
         Assert.Equal(player.Region, notice.Region);
         Assert.Equal(player.Rank, notice.Rank);
+        await alice.InvokeAsync("UpdatePresence", player with { ShareActivity = false });
+        var hidden = Assert.Single((await bob.InvokeAsync<LoungeSnapshot>("ConnectOnly")).Members, m => m.Name == player.Name);
+        Assert.Equal("活动已隐藏", hidden.Status);
+        Assert.Empty(hidden.GameMode);
         await bob.InvokeAsync("UpdatePresence", player); // Same account, two installations.
         Assert.Single((await alice.InvokeAsync<LoungeSnapshot>("Sync", 0L)).Members);
         await alice.InvokeAsync("UpdatePresence", player);
@@ -231,8 +236,18 @@ public sealed class LoungeTests
         Assert.Equal(LoungeRules.ProtocolVersion, joined.ProtocolVersion);
         Assert.Equal(player.Rank, joined.Members.Single().Rank);
         Assert.Equal("1.2.3", joined.Members.Single().AppVersion);
+        Assert.Equal(player.GameMode, joined.Members.Single().GameMode);
         Assert.Empty(joined.Messages);
         Assert.Equal(1, onlineCount);
+
+        var modeChanged = new TaskCompletionSource<LoungeMember>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var memberUpdates = bob.On<LoungeMember[]>("Members", members =>
+        {
+            if (members.FirstOrDefault(m => m.Name == player.Name && m.GameMode == "海克斯大乱斗") is { } member)
+                modeChanged.TrySetResult(member);
+        });
+        await alice.InvokeAsync("UpdatePresence", player with { GameMode = "海克斯大乱斗\n" });
+        Assert.Equal(player.Status, (await modeChanged.Task.WaitAsync(TimeSpan.FromSeconds(5))).Status);
 
         var received = new TaskCompletionSource<LoungeMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
         bob.On<LoungeMessage>("Message", m => { if (m.Kind == "chat") received.TrySetResult(m); });

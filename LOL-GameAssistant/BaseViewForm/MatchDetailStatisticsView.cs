@@ -192,6 +192,7 @@ internal sealed class MatchDetailStatisticsView : Control, IThemeAware
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e); _hits.Clear();
+        WallpaperPainter.DrawBackdrop(this, e);
         if (_detail == null || Players.Count == 0) return;
         using var font = new Font(UiMetrics.FontFamily, 9F);
         using var small = new Font(UiMetrics.FontFamily, 8.25F);
@@ -229,7 +230,11 @@ internal sealed class MatchDetailStatisticsView : Control, IThemeAware
     private void TeamHeading(Graphics g, IGrouping<int, MatchParticipant> team, Rectangle bounds, Font font)
     {
         bool own = team.Key == _detail!.GetParticipant(_viewer)?.teamId;
-        using var fill = new SolidBrush(_palette.SurfaceMuted); g.FillRectangle(fill, bounds);
+        if (WallpaperPainter.For(this) == null)
+        {
+            using var fill = new SolidBrush(_palette.SurfaceMuted);
+            g.FillRectangle(fill, bounds);
+        }
         string teamName = Teams.Length > 2 ? $"队伍 {team.Key}" : own ? "我方" : "敌方";
         var result = team.Select(p => p.stats).FirstOrDefault(s => s?.HasWinResult == true);
         string outcome = result == null ? "胜负未提供" : result.Win ? "胜利" : "失败";
@@ -246,7 +251,16 @@ internal sealed class MatchDetailStatisticsView : Control, IThemeAware
     private void DrawPlayer(Graphics g, MatchParticipant p, Rectangle b, bool paired, Font font, Font small, Font bold)
     {
         bool self = _detail!.GetParticipant(_viewer)?.participantId == p.participantId;
-        using var fill = new SolidBrush(self ? _palette.SurfaceMuted : _palette.SurfaceRaised); g.FillRectangle(fill, b);
+        if (WallpaperPainter.For(this) == null)
+        {
+            using var fill = new SolidBrush(self ? _palette.SurfaceMuted : _palette.SurfaceRaised);
+            g.FillRectangle(fill, b);
+        }
+        else if (self)
+        {
+            using var marker = new SolidBrush(_palette.Accent);
+            g.FillRectangle(marker, b.X, b.Y, S(2), b.Height);
+        }
         using var line = new Pen(_palette.Border); g.DrawLine(line, b.Left, b.Bottom - 1, b.Right, b.Bottom - 1);
         int x = b.X + S(6), y = b.Y + S(4), inner = b.Width - S(12);
         Icon(g, "champion", p.championId, new(x, y, S(30), S(30)));
@@ -311,7 +325,11 @@ internal sealed class MatchDetailStatisticsView : Control, IThemeAware
         if (image != null) g.DrawImage(image, b);
         else
         {
-            using var fill = new SolidBrush(_palette.SurfaceMuted); g.FillRectangle(fill, b);
+            if (WallpaperPainter.For(this) == null)
+            {
+                using var fill = new SolidBrush(_palette.SurfaceMuted);
+                g.FillRectangle(fill, b);
+            }
             using var font = new Font(UiMetrics.FontFamily, 7F);
             DrawText(g, id <= 0 ? "—" : kind == "rune" && RuneStatShards.Find(id) is { } shard ? shard.ShortName : kind == "champion" ? _champions.GetDisplayName(id) is { Length: > 0 } name ? name[..1] : "?" : id.ToString(), b, font, _palette.TextSecondary, true);
         }

@@ -113,10 +113,18 @@ internal sealed class PoroShopForm : BorderlessAntdWindow, IThemeAware
             if (preview.Items.Count == 0) _balance.Text += " · " + preview.Message;
             RenderExchangeStatus();
             UiTheme.Apply(_items); UiTheme.Apply(_categories);
-            AntdContentTheme.Apply(_items, UiTheme.Palette);
         }
         catch (OperationCanceledException) { }
-        catch (Exception) { if (!IsDisposed) { _preview = null; _balance.Text = "商店读取失败，请确认客户端已登录后刷新"; } }
+        catch (Exception e)
+        {
+            RuntimeDiagnostics.Report("魄罗商店", "读取失败", e.Message);
+            RuntimeDiagnostics.WriteException(e);
+            if (!IsDisposed)
+            {
+                _preview = null;
+                _balance.Text = "商店读取失败：" + (string.IsNullOrWhiteSpace(e.Message) ? "接口未返回原因，请查看诊断日志" : e.Message);
+            }
+        }
         finally { if (!IsDisposed) SetBusy(false); }
     }
 

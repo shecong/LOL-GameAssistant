@@ -17,7 +17,7 @@ public sealed class PenguPluginTests : IDisposable
         Directory.CreateDirectory(bundle);
         Directory.CreateDirectory(plugins);
         File.WriteAllText(Path.Combine(bundle, "index.js"), "const ROOT_ID = 'lol-game-assistant-visual-root';");
-        File.WriteAllText(Path.Combine(bundle, "pengu.yml"), $"id: {PenguPluginService.PluginId}");
+        File.WriteAllText(Path.Combine(bundle, "pengu.yml"), $"id: {PenguPluginService.PluginId}\nversion: 0.4.5");
         File.WriteAllText(Path.Combine(bundle, "README.md"), "test");
         _service = new(bundle, Path.Combine(_root, "settings.json"));
         _service.SelectDirectory(Path.GetDirectoryName(plugins)!);
@@ -30,6 +30,7 @@ public sealed class PenguPluginTests : IDisposable
         Assert.False(_service.Inspect().Installed);
         _service.Install();
         Assert.True(_service.Inspect().Enabled);
+        Assert.Equal("0.4.5", _service.Inspect().Version);
         Assert.False(_service.Inspect().Loaded);
         File.WriteAllText(Path.Combine(_target, "my-notes.txt"), "keep");
         _service.SetEnabled(false);
@@ -45,6 +46,28 @@ public sealed class PenguPluginTests : IDisposable
         _service.Install();
         Assert.True(_service.Inspect().Enabled);
         Assert.Equal("keep", File.ReadAllText(Path.Combine(_target, "my-notes.txt")));
+    }
+
+    [Fact]
+    public void ReinstallPreservesSettingsAndWallpaperWhenTheClientRecreatesAHeartbeat()
+    {
+        _service.Install();
+        string settings = Path.Combine(_target, "settings.json");
+        string wallpaper = Path.Combine(_target, "wallpaper.png");
+        File.WriteAllText(settings, "{\"wallpaperEnabled\":true}");
+        File.WriteAllText(wallpaper, "wallpaper");
+        _service.Uninstall();
+        string runtime = Path.Combine(_target, "runtime.json");
+        File.WriteAllText(runtime, "{}");
+
+        Assert.False(_service.Inspect().Installed);
+        _service.Install();
+
+        Assert.True(_service.Inspect().Enabled);
+        Assert.Equal("0.4.5", _service.Inspect().Version);
+        Assert.Equal("{\"wallpaperEnabled\":true}", File.ReadAllText(settings));
+        Assert.Equal("wallpaper", File.ReadAllText(wallpaper));
+        Assert.Equal("{}", File.ReadAllText(runtime));
     }
 
     [Fact]
