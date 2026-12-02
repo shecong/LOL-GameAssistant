@@ -257,6 +257,57 @@ public sealed class SettingsAutoSaveAndCacheTests
     }
 
     [Fact]
+    public async Task ResourceInventoryCountsNonSettingsFilesOnceAndRejectsReadOnlyClears()
+    {
+        using var folder = new TemporaryDirectory();
+        var data = Path.Combine(folder.Path, "data");
+        var cache = Path.Combine(data, "cache", "v1");
+        var install = Path.Combine(folder.Path, "install");
+        (string Path, LocalCacheCategory? Category, int Bytes)[] files =
+        [
+            (Path.Combine(cache, "assets", "icon.json"), LocalCacheCategory.GameAssets, 1),
+            (Path.Combine(cache, "future", "asset.dat"), LocalCacheCategory.OtherAppData, 2),
+            (Path.Combine(data, "Cslol", "artwork", "preview.img"), LocalCacheCategory.SkinArtwork, 3),
+            (Path.Combine(data, "Cslol", "local-packs", "skin.wad.client"), LocalCacheCategory.SkinResources, 4),
+            (Path.Combine(data, "FileSkinResources", "current.txt"), LocalCacheCategory.SkinResources, 5),
+            (Path.Combine(data, "mayhem-augments-cache.json"), LocalCacheCategory.AugmentCatalog, 6),
+            (Path.Combine(data, "PenguLoader", "gitee", "release.zip"), LocalCacheCategory.PenguResources, 7),
+            (Path.Combine(data, "GameOverlay", "runtime", "overlay.dll"), LocalCacheCategory.OverlayRuntime, 8),
+            (Path.Combine(data, "diagnostics.log.old"), LocalCacheCategory.Logs, 9),
+            (Path.Combine(data, "favorites.json"), LocalCacheCategory.UserData, 10),
+            (Path.Combine(data, "new-feature", "settings.json"), LocalCacheCategory.OtherAppData, 11),
+            (Path.Combine(install, ".update", "package.zip"), LocalCacheCategory.UpdatePackages, 12),
+            (Path.Combine(data, "settings.json"), null, 13),
+            (Path.Combine(data, "settings.json.bak"), null, 14),
+            (Path.Combine(data, "settings.json.pending.tmp"), null, 15),
+            (Path.Combine(install, "game-settings-backups", "account", "backup.json"), LocalCacheCategory.InstallData, 16),
+            (Path.Combine(install, "ranked_debug.log"), LocalCacheCategory.InstallData, 17),
+            (Path.Combine(install, "Tools", "PenguPlugin", "index.js"), LocalCacheCategory.BundledResources, 18),
+            (Path.Combine(install, "settings.json"), null, 19),
+            (Path.Combine(install, "assistant.exe"), null, 20)
+        ];
+        foreach (var file in files)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file.Path)!);
+            await File.WriteAllBytesAsync(file.Path, new byte[file.Bytes]);
+        }
+
+        var service = new LocalCacheManagementService(cache, appDataRoot: data, installRoot: install);
+        var rows = await service.GetUsageAsync();
+        Assert.Equal(Enum.GetValues<LocalCacheCategory>(), rows.Select(row => row.Category));
+        foreach (var row in rows)
+        {
+            var expected = files.Where(file => file.Category == row.Category).ToArray();
+            Assert.Equal(expected.Length, row.FileCount);
+            Assert.Equal(expected.Sum(file => file.Bytes), row.DiskBytes);
+            if (!row.CanClear)
+                await Assert.ThrowsAsync<InvalidOperationException>(() => service.ClearAsync(row.Category));
+        }
+        await service.ClearAsync(LocalCacheCategory.GameAssets);
+        Assert.All(files.Skip(1), file => Assert.True(File.Exists(file.Path), file.Path));
+    }
+
+    [Fact]
     public async Task ClearingDuringDownloadDoesNotRestoreOldDataOrEvictNewRequest()
     {
         using var folder = new TemporaryDirectory();
@@ -387,8 +438,11 @@ public sealed class SettingsAutoSaveAndCacheTests
     public void CachePanelShowsSizesAndKeepsClearButtonsInsideRows(int width) => MatchListScrollingTests.OnUiThread(() =>
             {
                 var clears = new List<LocalCacheCategory>();
+                LocalCacheCategory[] clearable = [LocalCacheCategory.GameAssets, LocalCacheCategory.OpggBuilds,
+                    LocalCacheCategory.MatchDetails, LocalCacheCategory.AugmentIcons];
                 var usage = Enum.GetValues<LocalCacheCategory>().Select(category => new LocalCacheUsage(category, category.ToString(),
-                    "C:\\Users\\测试用户\\AppData\\Local\\LOL-GameAssistant\\cache\\v1\\assets", 1024 * 1024, 5, 1024, 2)).ToArray();
+                    "C:\\Users\\测试用户\\AppData\\Local\\LOL-GameAssistant\\cache\\v1\\assets", 1024 * 1024, 5, 1024, 2,
+                    CanClear: clearable.Contains(category))).ToArray();
                 var service = Service<ILocalCacheManagementService>((method, args) =>
                 {
                     if (method.Name == "GetUsageAsync") return Task.FromResult<IReadOnlyList<LocalCacheUsage>>(usage);
@@ -401,10 +455,12 @@ public sealed class SettingsAutoSaveAndCacheTests
                 Pump(panel.RefreshUsageAsync());
                 var buttons = Children(panel).OfType<AntdUI.Button>().Where(button => button.Tag is LocalCacheCategory).ToArray();
                 Assert.Equal(4, buttons.Length);
+                Assert.Equal(clearable, buttons.Select(button => (LocalCacheCategory)button.Tag!).Order());
                 foreach (var button in buttons) Assert.True(button.Parent!.ClientRectangle.Contains(button.Bounds));
                 Assert.Contains(Children(panel).OfType<AntdUI.Label>(), label => (label.Text ?? "").Contains("1 MB") && (label.Text ?? "").Contains("1 KB"));
-                foreach (var category in Enum.GetValues<LocalCacheCategory>()) Pump(panel.ClearCategoryAsync(category));
-                Assert.Equal(Enum.GetValues<LocalCacheCategory>(), clears);
+                Assert.Contains(Children(panel).OfType<AntdUI.Label>(), label => (label.Text ?? "").Contains("仅统计"));
+                foreach (var category in clearable) Pump(panel.ClearCategoryAsync(category));
+                Assert.Equal(clearable, clears);
                 string? preview = Environment.GetEnvironmentVariable("CACHE_TOOLS_PREVIEW");
                 if (width == 1100 && !string.IsNullOrEmpty(preview))
                 {

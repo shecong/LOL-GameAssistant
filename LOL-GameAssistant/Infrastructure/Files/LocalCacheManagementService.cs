@@ -5,9 +5,16 @@ using LOL_GameAssistant.LoLApi;
 namespace LOL_GameAssistant.Infrastructure.Files;
 
 internal sealed class LocalCacheManagementService(string? root = null,
-    IReadOnlyList<(Func<(int Entries, long Bytes)> Measure, Action Clear)>? matchCaches = null) : ILocalCacheManagementService
+    IReadOnlyList<(Func<(int Entries, long Bytes)> Measure, Action Clear)>? matchCaches = null,
+    string? appDataRoot = null, string? installRoot = null) : ILocalCacheManagementService
 {
-    private readonly string _root = Path.GetFullPath(root ?? LocalDataCache<string>.Root);
+    private readonly string _root = Normalize(root ?? LocalDataCache<string>.Root);
+    private readonly string _appDataRoot = Normalize(appDataRoot ?? root ?? Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant"));
+    private readonly string? _installRoot = installRoot is not null ? Normalize(installRoot)
+        : root is null && appDataRoot is null ? Normalize(AppContext.BaseDirectory) : null;
+
+    private static string Normalize(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 
     public Task<IReadOnlyList<LocalCacheUsage>> GetUsageAsync(CancellationToken cancellationToken = default) =>
         Task.Run<IReadOnlyList<LocalCacheUsage>>(() =>
@@ -34,6 +41,7 @@ internal sealed class LocalCacheManagementService(string? root = null,
                 matches.Entries + additional.Sum(cache => cache.Entries) + playerMemory.Sum(cache => cache.Entries), playerDisk.Errors));
             var augments = AugmentCatalog.MeasureIconCache();
             result.Add(new(LocalCacheCategory.AugmentIcons, "强化图标", "仅内存，退出助手后释放", 0, 0, augments.Bytes, augments.Entries));
+            LocalResourceInventory.AppendUsage(result, _appDataRoot, _root, _installRoot, cancellationToken);
             return result;
         }, cancellationToken);
 
@@ -56,6 +64,7 @@ internal sealed class LocalCacheManagementService(string? root = null,
                 LocalCacheCategory.GameAssets => "assets",
                 LocalCacheCategory.OpggBuilds => "builds",
                 LocalCacheCategory.MatchDetails => "player-data",
+                _ when Enum.IsDefined(category) => throw new InvalidOperationException("此类资源仅统计，不支持在此页清理。"),
                 _ => throw new ArgumentOutOfRangeException(nameof(category))
             };
             string directory = Path.Combine(_root, folder);

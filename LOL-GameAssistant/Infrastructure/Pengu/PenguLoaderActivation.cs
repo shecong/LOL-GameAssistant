@@ -50,4 +50,30 @@ public sealed record PenguLoaderActivation(bool? Activated, string Message)
 
     internal static bool MatchesDebugger(string? value, string core) =>
         string.Equals(value?.Trim(), $"rundll32 \"{core}\", #6000", StringComparison.OrdinalIgnoreCase);
+
+    internal static string? GetRegisteredCorePath(string? debugger)
+    {
+        string command = debugger?.Trim() ?? "";
+        const string prefix = "rundll32 \"";
+        const string suffix = "\", #6000";
+        if (command.Length <= prefix.Length + suffix.Length ||
+            !command.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
+            !command.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) return null;
+
+        string path = command[prefix.Length..^suffix.Length];
+        return Path.IsPathFullyQualified(path) && !path.Contains('"') ? path : null;
+    }
+
+    internal static bool IsLocalPenguRegistration(string debugger)
+    {
+        string? core = GetRegisteredCorePath(debugger);
+        if (core is null || !Path.GetFileName(core).Equals("core.dll", StringComparison.OrdinalIgnoreCase) || !File.Exists(core))
+            return false;
+
+        string directory = Path.GetDirectoryName(core)!;
+        if (File.Exists(Path.Combine(directory, "pengu-loader.exe"))) return true;
+
+        return Path.GetFileName(directory).Equals("bin", StringComparison.OrdinalIgnoreCase) &&
+            File.Exists(Path.Combine(directory, "..", "loader", "src-tauri", "tauri.conf.json"));
+    }
 }

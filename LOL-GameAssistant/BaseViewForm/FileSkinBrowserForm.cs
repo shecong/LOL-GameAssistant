@@ -3,6 +3,8 @@ using LOL_GameAssistant.Application.Skins;
 using LOL_GameAssistant.Domain.Skins;
 using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Infrastructure.Skins;
+using System.Diagnostics;
+using System.Text;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -16,6 +18,9 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
     private readonly IApplicationSettingsStore _settings;
     private readonly IFileSkinPreferencesStore _store;
     private readonly IFileSkinArtworkService _artwork;
+    private readonly AntdUI.Progress _taskProgress = new() { Name = "FileSkinTaskProgress", Dock = DockStyle.Fill, Height = 12, UseSystemText = false, Animation = 0 };
+    private DateTime _taskStart = DateTime.UtcNow;
+    private string _taskEta = "";
     private readonly Func<bool> _gameRunning;
     private readonly FileSkinBrowserModel _model = new();
     private readonly CslolSkinNames _names = new();
@@ -207,12 +212,20 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
         var config = _settings.Load(); _path.Text = CslolSkinService.ResolveGameDirectory(config.CslolGamePath) ?? CslolSkinService.ResolveGameDirectory(config.GameClientPath) ?? config.CslolGamePath;
         AddRow(0, 36, _path);
         AddRow(1, 36, browse, reload);
+        int nextRow = 2;
         if (_files is IFileSkinResourceInstaller)
         {
             var manage = new AntdUI.Button { Text = "前往下载中心", Dock = DockStyle.Fill };
             manage.Click += (_, _) => DownloadCenterForm.TryOpen(this, DownloadCategory.FileSkins);
-            AddRow(2, 36, manage);
+            AddRow(nextRow++, 36, manage);
         }
+        var generate = new AntdUI.Button { Name = "FileSkinGeneratePacks", Text = "生成 / 更新皮肤包", Dock = DockStyle.Fill };
+        generate.Click += async (_, _) => await GenerateSkinPacksAsync(generate);
+        AddRow(nextRow++, 36, generate);
+        var cleanup = new AntdUI.Button { Name = "FileSkinCleanupHistory", Text = "清理历史垃圾", Dock = DockStyle.Fill };
+        cleanup.Click += async (_, _) => await CleanupHistoryAsync();
+        AddRow(nextRow++, 36, cleanup);
+        AddRow(nextRow++, 14, _taskProgress);
         header.Controls.AddRange([tools, _resourceToggle]);
         header.Controls.AddRange([_status, toggleRow, title]);
         return header;
@@ -533,6 +546,78 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
         _count.BackColor = palette.SurfaceMuted;
         _status.ForeColor = palette.TextSecondary;
         foreach (var tile in _skinTiles.Keys.Concat(_heroTiles.Keys)) tile.ApplyTheme(palette);
+    }
+
+    /// <summary>调用共用工具增量生成全部英雄的皮肤包（逻辑在 <see cref="SkinPackTooling"/>）。</summary>
+    private async Task GenerateSkinPacksAsync(AntdUI.Button button)
+    {
+        button.Enabled = false;
+        _status.Text = "正在生成皮肤包，可继续游戏；进度会显示在本行…";
+        try
+        {
+            _taskStart = DateTime.UtcNow;
+            _taskEta = "计算中…";
+            int code = await SkinPackTooling.GenerateAsync(line =>
+            {
+                if (_disposing) return;
+                try { BeginInvoke(() => { if (!_disposing) _status.Text = "生成皮肤包：" + line + (_taskEta.Length == 0 ? "" : " · " + _taskEta); }); }
+                catch (InvalidOperationException) { }
+            }, (current, total) =>
+            {
+                if (_disposing) return;
+                try
+                {
+                    BeginInvoke(() =>
+                    {
+                        if (_disposing) return;
+                        _taskProgress.Value = total > 0 ? (float)current / total : 0f;
+                        _taskEta = FormatEta(_taskStart, current, total);
+                        _status.Text = $"生成皮肤包 {current}/{total} · {_taskEta}";
+                    });
+                }
+                catch (InvalidOperationException) { }
+            }, _lifetime.Token).ConfigureAwait(true);
+            _status.Text = code == 0 ? "皮肤包生成完成，选人页可直接点皮肤" : $"生成中止（退出码 {code}）";
+        }
+        catch (System.ComponentModel.Win32Exception) { _status.Text = "找不到 python，请安装 Python 3.10+ 后再试"; }
+        catch (OperationCanceledException) { _status.Text = "皮肤包生成已取消"; }
+        catch (Exception error) { _status.Text = "生成失败：" + error.Message; }
+        finally { if (!_disposing) button.Enabled = true; }
+    }
+
+    /// <summary>清理旧流程残骸、实验备份与索引镜像；基座与皮肤包保留。</summary>
+    private async Task CleanupHistoryAsync()
+    {
+        _taskProgress.Value = 0;
+        try
+        {
+            _taskStart = DateTime.UtcNow;
+            (int removed, long freed) = await Task.Run(() => SkinPackTooling.CleanupHistory(null, (current, total) =>
+            {
+                if (_disposing) return;
+                try
+                {
+                    BeginInvoke(() =>
+                    {
+                        if (_disposing) return;
+                        _taskProgress.Value = total > 0 ? (float)current / total : 0f;
+                        _status.Text = $"清理历史垃圾 {current}/{total}";
+                    });
+                }
+                catch (InvalidOperationException) { }
+            })).ConfigureAwait(true);
+            _status.Text = removed == 0 ? "没有需要清理的历史文件" : $"已清理 {removed} 项，释放 {freed / 1048576d:F0} MB";
+        }
+        catch (Exception error) { _status.Text = "清理失败：" + error.Message; }
+    }
+
+    private static string FormatEta(DateTime started, int current, int total)
+    {
+        if (current <= 0 || total <= 0) return "预计剩余 —";
+        double per = (DateTime.UtcNow - started).TotalSeconds / current;
+        var remain = TimeSpan.FromSeconds(Math.Max(0, per * (total - current)));
+        string text = remain.TotalHours >= 1 ? remain.ToString(@"h\:mm\:ss") : remain.ToString(@"m\:ss");
+        return "预计剩余 " + text;
     }
 
     protected override void Dispose(bool disposing)

@@ -51,8 +51,13 @@ public sealed class CslolToolRunner(string executable) : ICslolToolRunner
             var session = new OverlaySession(process, status);
             try
             {
-                await Task.Delay(750, token).ConfigureAwait(false);
-                if (!session.IsRunning) throw new IOException("文件换肤进程启动后退出：" + await session.Output.ConfigureAwait(false));
+                // 原先是盲等 750 ms 来判断"起住了没有"。改成 25 ms 探活、连续 10 次存活即返回，
+                // 上限仍是 750 ms：立退的进程会被立刻抓到，正常进程省掉约 500 ms。
+                for (int stable = 0; stable < 10; stable++)
+                {
+                    await Task.Delay(25, token).ConfigureAwait(false);
+                    if (!session.IsRunning) throw new IOException("文件换肤进程启动后退出：" + await session.Output.ConfigureAwait(false));
+                }
                 return session;
             }
             catch { session.Dispose(); throw; }

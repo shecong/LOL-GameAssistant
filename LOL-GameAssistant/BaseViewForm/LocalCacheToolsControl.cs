@@ -4,7 +4,7 @@ using Panel = AntdUI.Panel;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
-/// <summary>显示可重建缓存的磁盘大小与内存数据量，按类别清理。</summary>
+/// <summary>显示助手本地资源用量，按类别清理可安全重建的缓存。</summary>
 internal sealed class LocalCacheToolsControl : UserControl, IThemeAware
 {
     private readonly ILocalCacheManagementService _service;
@@ -25,7 +25,7 @@ internal sealed class LocalCacheToolsControl : UserControl, IThemeAware
         {
             Dock = DockStyle.Top,
             Height = 68,
-            Text = "分别清理可重新获取的数据。设置、密钥、收藏、符文及游戏设置备份保留。\n内存大小为数据量估算；清理不关闭当前页面，后续查询会重新获取缓存。"
+            Text = "统计助手本地资源，基础设置不计入。只有标有清理按钮的类别可在此页清除。\n已安装组件、个人数据和其他文件仅统计；内存大小为估算值。"
         };
         var viewport = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
         viewport.Controls.Add(_rows);
@@ -97,14 +97,19 @@ internal sealed class LocalCacheToolsControl : UserControl, IThemeAware
                 row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
                 row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
                 var title = new AntdUI.Label { Text = UiLanguage.T(item.Name), AutoSize = true, Font = new Font(Font, FontStyle.Bold), Dock = DockStyle.Fill };
-                string detail = $"磁盘 {SizeText(item.DiskBytes)} · {item.FileCount} 个文件    内存数据约 {SizeText(item.MemoryDataBytes)} · {item.MemoryEntries} 条";
+                string detail = $"磁盘 {SizeText(item.DiskBytes)} · {item.FileCount} 个文件";
+                detail += item.CanClear ? $"    内存数据约 {SizeText(item.MemoryDataBytes)} · {item.MemoryEntries} 条" : "    仅统计";
                 if (item.UnavailableFiles > 0) detail += $" · {item.UnavailableFiles} 项不可读取";
                 var size = new AntdUI.Label { Text = detail, AutoSize = true, Dock = DockStyle.Fill };
                 var location = new AntdUI.Label { Text = item.Location, AutoSize = true, MaximumSize = new Size(Math.Max(220, Width - 150), 0), Dock = DockStyle.Fill };
-                var clear = new AntdUI.Button { Text = "清除此类缓存", AutoSize = true, Height = 36, Tag = item.Category };
-                clear.Click += async (_, _) => await ClearCategoryAsync(item.Category);
-                _clearButtons.Add(clear);
-                row.Controls.Add(title, 0, 0); row.Controls.Add(clear, 1, 0);
+                row.Controls.Add(title, 0, 0);
+                if (item.CanClear)
+                {
+                    var clear = new AntdUI.Button { Text = "清除此类缓存", AutoSize = true, Height = 36, Tag = item.Category };
+                    clear.Click += async (_, _) => await ClearCategoryAsync(item.Category);
+                    _clearButtons.Add(clear);
+                    row.Controls.Add(clear, 1, 0);
+                }
                 row.Controls.Add(size, 0, 1); row.SetColumnSpan(size, 2);
                 row.Controls.Add(location, 0, 2); row.SetColumnSpan(location, 2);
                 int index = _rows.RowCount++;

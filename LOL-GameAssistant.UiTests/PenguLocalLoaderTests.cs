@@ -1,4 +1,5 @@
 using LOL_GameAssistant.Infrastructure.Pengu;
+using Microsoft.Win32;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;
@@ -61,6 +62,82 @@ public sealed class PenguLocalLoaderTests : IDisposable
         Assert.False(PenguReleaseInstaller.CanReplacePreviousActivation(debugger, Path.Combine(_root, "other", "core.dll"), _root));
         File.WriteAllText(previousMarker, new string('0', 64));
         Assert.False(PenguReleaseInstaller.CanReplacePreviousActivation(debugger, currentCore, _root));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ActivationConflictIdentifiesBothLoadersAndExplainsTheNextStep(bool enabling)
+    {
+        string previous = Path.Combine(_root, "local clone", "bin", "core.dll");
+        string selected = Path.Combine(_root, "managed release", "bin", "core.dll");
+
+        var conflict = new PenguLoaderConflictException($" RUNDLL32 \"{previous}\", #6000 ", selected, enabling);
+
+        Assert.Contains(previous, conflict.Message);
+        Assert.Contains(selected, conflict.Message);
+        Assert.Contains("重启 LOL 客户端", conflict.Message);
+        Assert.Equal(enabling, conflict.Message.Contains("「激活客户端加载」"));
+    }
+
+    [Fact]
+    public void ActivationConflictDoesNotDisplayAnUnrecognizedCommand()
+    {
+        const string debugger = "another-tool.exe --argument";
+        var conflict = new PenguLoaderConflictException(debugger, Path.Combine(_root, "bin", "core.dll"), true);
+
+        Assert.Contains("未知程序", conflict.Message);
+        Assert.DoesNotContain(debugger, conflict.Message);
+    }
+
+    [Theory]
+    [InlineData(true, true, true, true)]
+    [InlineData(false, true, true, true)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, false, true, false)]
+    public void LocalPenguRegistrationIsReplacedOnlyOnExplicitActivation(
+        bool hasLauncher, bool enabling, bool replaceLocalPengu, bool shouldReplace)
+    {
+        string previous = CreateClone();
+        if (!hasLauncher) File.Delete(Path.Combine(previous, "bin", "pengu-loader.exe"));
+        string original = $"rundll32 \"{Path.Combine(previous, "bin", "core.dll")}\", #6000";
+        string selected = Path.Combine(CreateClone("selected"), "bin", "core.dll");
+        VerifyActivationChange(original, selected, enabling, replaceLocalPengu, shouldReplace);
+    }
+
+    [Fact]
+    public void ExplicitActivationPreservesUnknownRegistrations()
+    {
+        string selected = Path.Combine(CreateClone("selected"), "bin", "core.dll");
+        string unknown = Path.Combine(_root, "unknown", "core.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(unknown)!);
+        File.WriteAllText(unknown, "unrelated module");
+        VerifyActivationChange($"rundll32 \"{unknown}\", #6000", selected, true, true, false);
+        VerifyActivationChange("another-tool.exe", selected, true, true, false);
+    }
+
+    private static void VerifyActivationChange(string original, string selected, bool enabling, bool replaceLocalPengu, bool shouldReplace)
+    {
+        string keyPath = $@"Software\sc-pengu-test-{Guid.NewGuid():N}";
+        try
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(keyPath);
+            key.SetValue("Debugger", original);
+            if (shouldReplace)
+            {
+                PenguLocalLoaderService.ApplyActivation(key, selected, enabling, replaceLocalPengu);
+                Assert.Equal($"rundll32 \"{selected}\", #6000", key.GetValue("Debugger"));
+                PenguLocalLoaderService.ApplyActivation(key, selected, enabled: false, replaceLocalPengu: false);
+                Assert.Null(key.GetValue("Debugger"));
+            }
+            else
+            {
+                Assert.Throws<PenguLoaderConflictException>(() =>
+                    PenguLocalLoaderService.ApplyActivation(key, selected, enabling, replaceLocalPengu));
+                Assert.Equal(original, key.GetValue("Debugger"));
+            }
+        }
+        finally { Registry.CurrentUser.DeleteSubKey(keyPath, throwOnMissingSubKey: false); }
     }
 
     [Fact]

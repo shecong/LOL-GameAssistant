@@ -19,5 +19,5 @@ public interface IPenguLocalLoaderService
 
     Task<PreparedPenguLoader> InstallFromGiteeAsync(CancellationToken cancellationToken = default, PenguGiteeRelease? release = null);
 
-    void SetActivated(bool enabled);
+    void SetActivated(bool enabled, bool replaceLocalPengu = false);
 }

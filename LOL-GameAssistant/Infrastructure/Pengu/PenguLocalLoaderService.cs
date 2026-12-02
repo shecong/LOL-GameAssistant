@@ -1,4 +1,5 @@
 using LOL_GameAssistant.Application.ClientFeatures;
+using Microsoft.Win32;
 using System.Text.Json;
 
 namespace LOL_GameAssistant.Infrastructure.Pengu;
@@ -58,15 +59,22 @@ public sealed class PenguLocalLoaderService(string settingsFile, string? default
         File.WriteAllText(file, string.Join(Environment.NewLine, lines));
     }
 
-    public void SetActivated(bool enabled)
+    public void SetActivated(bool enabled, bool replaceLocalPengu = false)
     {
         string core = Prepare().CorePath;
-        using var machine = Microsoft.Win32.RegistryKey.OpenBaseKey(Microsoft.Win32.RegistryHive.LocalMachine, Microsoft.Win32.RegistryView.Registry64);
+        using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
         using var key = machine.CreateSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\LeagueClientUx.exe", true);
+        ApplyActivation(key, core, enabled, replaceLocalPengu);
+    }
+
+    internal static void ApplyActivation(RegistryKey key, string core, bool enabled, bool replaceLocalPengu)
+    {
         string? current = key.GetValue("Debugger") as string;
-        if (!string.IsNullOrWhiteSpace(current) && !PenguLoaderActivation.MatchesDebugger(current, core)
-            && !PenguReleaseInstaller.CanReplacePreviousActivation(current, core))
-            throw new InvalidOperationException("客户端加载入口由其他程序占用，请先停用原来的加载器。");
+        if (!string.IsNullOrWhiteSpace(current) &&
+            !PenguLoaderActivation.MatchesDebugger(current, core) &&
+            !PenguReleaseInstaller.CanReplacePreviousActivation(current, core) &&
+            !(enabled && replaceLocalPengu && PenguLoaderActivation.IsLocalPenguRegistration(current)))
+            throw new PenguLoaderConflictException(current, core, enabled);
         if (enabled) key.SetValue("Debugger", $"rundll32 \"{core}\", #6000");
         else key.DeleteValue("Debugger", false);
     }

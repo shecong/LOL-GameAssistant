@@ -43,6 +43,11 @@ public sealed partial class ClientToolsForm
         void Run(Action action, string message)
         {
             try { action(); status.Text = plugin.Inspect().Message; SetStatus(message, true); }
+            catch (PenguLoaderConflictException error)
+            {
+                SetStatus(PenguLoaderConflictException.Summary, false);
+                MessageBox.Show(FindForm(), error.Message, "客户端加载冲突", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
             catch (Exception error) { status.Text = error.Message; SetStatus(error.Message, false); }
         }
         PenguVisualSettings Values() => new()
@@ -93,7 +98,12 @@ public sealed partial class ClientToolsForm
         }
 
         body.Controls.Add(Button("前往下载中心", (_, _) => DownloadCenterForm.TryOpen(this, DownloadCategory.Pengu)));
-        body.Controls.Add(Button("激活客户端加载", (_, _) => Run(() => { Install(); settingsService.Save(Values()); loader.SetActivated(true); }, "已激活，请重启 LOL 客户端。此后直接从本软件控制视觉功能。")));
+        body.Controls.Add(Button("激活客户端加载", (_, _) => Run(() =>
+        {
+            Install();
+            settingsService.Save(Values());
+            loader.SetActivated(true, replaceLocalPengu: true);
+        }, "已激活，请重启 LOL 客户端。此后直接从本软件控制视觉功能。")));
         body.Controls.Add(Button("停用客户端加载", (_, _) => Run(() => loader.SetActivated(false), "已停用加载入口，下次启动客户端生效。")));
         body.SetFlowBreak(body.Controls[^1], true);
         body.Controls.Add(enabled); body.Controls.Add(badges); body.Controls.Add(players); body.Controls.Add(counters);

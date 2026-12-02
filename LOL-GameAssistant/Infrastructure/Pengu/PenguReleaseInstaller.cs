@@ -70,13 +70,8 @@ public sealed class PenguReleaseInstaller
     internal static bool CanReplacePreviousActivation(string? debugger, string selectedCore, string? managedRoot = null)
     {
         string? selectedTag = ReadCoreTag(selectedCore);
-        if (selectedTag == null || string.IsNullOrWhiteSpace(debugger)) return false;
-        string command = debugger.Trim();
-        const string prefix = "rundll32 \"";
-        const string suffix = "\", #6000";
-        if (!command.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
-            !command.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) return false;
-        string? earlierTag = ReadCoreTag(command[prefix.Length..^suffix.Length]);
+        if (selectedTag == null || PenguLoaderActivation.GetRegisteredCorePath(debugger) is not { } previousCore) return false;
+        string? earlierTag = ReadCoreTag(previousCore);
         return PenguGiteeReleases.ParseVersion(earlierTag) is { } earlier && earlier < PenguGiteeReleases.ParseVersion(selectedTag);
 
         string? ReadCoreTag(string core)
