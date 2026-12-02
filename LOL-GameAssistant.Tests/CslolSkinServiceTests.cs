@@ -1,6 +1,7 @@
 using LOL_GameAssistant.Application.Skins;
 using LOL_GameAssistant.Domain.Skins;
 using LOL_GameAssistant.Infrastructure.Skins;
+using LOL_GameAssistant.Infrastructure.Skins.Wad;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -10,6 +11,182 @@ namespace LOL_GameAssistant.Tests;
 
 public sealed class CslolSkinServiceTests
 {
+    [Fact]
+    public async Task ManualShacoSlotBuildsCorrectArchiveAndDoesNotReuseSkin0Cache()
+    {
+        using var fixture = new Fixture();
+        var entry = fixture.Entry with { ChampionKey = "Shaco", SkinId = 35071, SkinNum = 71 };
+        File.WriteAllText(fixture.Manifest, JsonSerializer.Serialize(new { files = new[] { entry } }));
+        File.WriteAllText(Path.Combine(fixture.Root, "tools", "hashes.game.txt"),
+            "0000000000000006 data/characters/shaco/skins/skin6.bin\n0000000000000047 data/characters/shaco/skins/skin71.bin");
+        string wad = Path.Combine(fixture.Game, "DATA", "FINAL", "Champions", "Shaco.wad.client");
+        Directory.CreateDirectory(Path.GetDirectoryName(wad)!);
+        static byte[] Bin(int slot, uint link)
+        {
+            using var ms = new MemoryStream();
+            using var writer = new BinaryWriter(ms);
+            writer.Write(SkinPackKeys.Fnv1a32(SkinPackKeys.Key1Path("shaco", slot)));
+            writer.Write(SkinPackKeys.LinkProperty);
+            writer.Write((byte)0);
+            writer.Write(link);
+            return ms.ToArray();
+        }
+        byte[] source = Bin(6, 123), target = Bin(71, 999);
+        using (var writer = new BinaryWriter(File.Create(wad)))
+        {
+            writer.Write(new byte[] { (byte)'R', (byte)'W', 3, 0 });
+            writer.Write(new byte[WadFile.TocCountOffset - 4]);
+            writer.Write(2u);
+            uint offset = WadFile.TocStart + 2 * WadFile.EntrySize;
+            foreach (var item in new[] { (Hash: 6ul, Data: source), (Hash: 71ul, Data: target) })
+            {
+                writer.Write(item.Hash);
+                writer.Write(offset);
+                writer.Write((uint)item.Data.Length);
+                writer.Write((uint)item.Data.Length);
+                writer.Write(0u);
+                writer.Write(0ul);
+                offset += (uint)item.Data.Length;
+            }
+            writer.Write(source);
+            writer.Write(target);
+        }
+        byte[] original = File.ReadAllBytes(wad);
+        fixture.Runner.Champion = "Shaco";
+        int slotImports = 0;
+        fixture.Runner.Result = args =>
+        {
+            if (args[0] == "import" && Path.GetFileName(args[1]) == "slot.zip")
+            {
+                slotImports++;
+                using var archive = System.IO.Compression.ZipFile.OpenRead(args[1]);
+                Assert.Null(archive.GetEntry("raw/data/characters/shaco/skins/skin0.bin"));
+                using var stream = archive.GetEntry("raw/data/characters/shaco/skins/skin6.bin")!.Open();
+                using var reader = new BinaryReader(stream);
+                Assert.Equal(source, reader.ReadBytes(source.Length));
+            }
+            return new(true, "");
+        };
+        using var service = fixture.Service();
+        var catalog = await service.LoadCatalogAsync();
+        var ordinary = await service.ApplyAsync(fixture.Game, catalog);
+        var manual = await service.ApplyForSlotAsync(fixture.Game, catalog[0], 6);
+        Assert.True(ordinary.Ok, ordinary.Message);
+        Assert.True(manual.Ok, manual.Message);
+        Assert.NotEqual(ordinary.OverlayPath, manual.OverlayPath);
+        Assert.Equal(manual.OverlayPath, (await service.ApplyForSlotAsync(fixture.Game, catalog[0], 6)).OverlayPath);
+        Assert.Equal(1, slotImports);
+        Assert.Equal(original, File.ReadAllBytes(wad));
+    }
+
+    [Fact]
+    public async Task InvalidPrewarmOutputIsNotPublishedAndRetryBuildsAValidOverlay()
+    {
+        using var fixture = new Fixture(); using var service = fixture.Service();
+        var entry = Assert.Single(await service.LoadCatalogAsync());
+        var store = new ChampionBaseStore(Path.Combine(fixture.Work, "champions"));
+        fixture.Runner.Result = args =>
+        {
+            if (args[0] == "mkoverlay")
+            {
+                Directory.CreateDirectory(args[2]);
+                File.WriteAllBytes(Path.Combine(args[2], "Map11.wad.client"), new byte[1024]);
+            }
+            return new(true, "");
+        };
+        Assert.Equal("mkoverlay", (await service.EnsureBaseAsync(fixture.Game, entry))?.Stage);
+        Assert.Null(store.Read(entry.ChampionKey));
+        Assert.DoesNotContain(fixture.Runner.Calls, args => args[0] == "runoverlay");
+
+        fixture.Runner.Result = null;
+        var applied = await service.ApplyChampionBaseAsync(fixture.Game, entry);
+        Assert.True(applied?.Ok == true, applied?.Message);
+        Assert.Equal(2, fixture.Runner.Calls.Count(args => args[0] == "import"));
+        Assert.Equal(applied!.OverlayPath, store.Read(entry.ChampionKey)?.OverlayDirectory);
+        Assert.NotNull(WadFile.Read(Path.Combine(applied.OverlayPath, "Annie.wad.client")));
+    }
+
+    [Fact]
+    public async Task CancelledPrewarmPreservesPublishedBaseAndRunningOverlay()
+    {
+        using var fixture = new Fixture(); using var service = fixture.Service();
+        var entry = Assert.Single(await service.LoadCatalogAsync());
+        var first = await service.ApplyChampionBaseAsync(fixture.Game, entry);
+        Assert.True(first?.Ok == true, first?.Message);
+        File.SetLastWriteTimeUtc(Path.Combine(fixture.Game, "League of Legends.exe"), DateTime.UtcNow.AddHours(-1));
+        using var cancel = new CancellationTokenSource();
+        fixture.Runner.Result = args =>
+        {
+            if (args[0] == "mkoverlay") cancel.Cancel();
+            return new(true, "");
+        };
+        Assert.Equal("cancelled", (await service.EnsureBaseAsync(fixture.Game, entry, cancel.Token))?.Stage);
+        var store = new ChampionBaseStore(Path.Combine(fixture.Work, "champions"));
+        Assert.Equal(first!.OverlayPath, store.Read(entry.ChampionKey)?.OverlayDirectory);
+        Assert.True(service.IsRunning);
+        Assert.True(File.Exists(Path.Combine(first.OverlayPath, "Annie.wad.client")));
+
+        fixture.Runner.Result = null;
+        var warm = await service.EnsureBaseAsync(fixture.Game, entry);
+        Assert.True(warm?.Ok == true, warm?.Message);
+        Assert.NotEqual(first.OverlayPath, warm!.OverlayPath);
+        Assert.True(service.IsRunning);
+        Assert.True(Directory.Exists(first.OverlayPath));
+        Assert.Single(fixture.Runner.Calls, args => args[0] == "runoverlay");
+    }
+
+    [Fact]
+    public async Task CorruptedPublishedBaseIsRebuiltInsteadOfReused()
+    {
+        using var fixture = new Fixture(); using var service = fixture.Service();
+        var entry = Assert.Single(await service.LoadCatalogAsync());
+        var warm = await service.EnsureBaseAsync(fixture.Game, entry);
+        Assert.True(warm?.Ok == true, warm?.Message);
+        File.WriteAllBytes(Path.Combine(warm!.OverlayPath, "Annie.wad.client"), new byte[1024]);
+
+        var result = await service.ApplyChampionBaseAsync(fixture.Game, entry);
+        Assert.True(result?.Ok == true, result?.Message);
+        Assert.NotEqual(warm.OverlayPath, result!.OverlayPath);
+        Assert.False(Directory.Exists(warm.OverlayPath));
+        Assert.Equal(2, fixture.Runner.Calls.Count(args => args[0] == "mkoverlay"));
+    }
+
+    [Fact]
+    public async Task OrdinaryFallbackDoesNotStartAnInvalidOverlay()
+    {
+        using var fixture = new Fixture(); using var service = fixture.Service();
+        var entries = await service.LoadCatalogAsync();
+        fixture.Runner.Result = args =>
+        {
+            if (args[0] == "mkoverlay")
+            {
+                Directory.CreateDirectory(args[2]);
+                File.WriteAllBytes(Path.Combine(args[2], "Annie.wad.client"), new byte[1024]);
+            }
+            return new(true, "");
+        };
+        Assert.Equal("mkoverlay", (await service.ApplyAsync(fixture.Game, entries)).Stage);
+        Assert.DoesNotContain(fixture.Runner.Calls, args => args[0] == "runoverlay");
+    }
+
+    [Fact]
+    public async Task OrdinaryApplyReusesCompleteOverlayWithoutRewritingWad()
+    {
+        using var fixture = new Fixture(); using var service = fixture.Service();
+        var entries = await service.LoadCatalogAsync();
+        var first = await service.ApplyAsync(fixture.Game, entries);
+        Assert.True(first.Ok, first.Message);
+        string path = Path.Combine(first.OverlayPath, "Annie.wad.client");
+        byte[] original = File.ReadAllBytes(path);
+
+        var second = await service.ApplyAsync(fixture.Game, entries);
+        Assert.True(second.Ok, second.Message);
+        Assert.Equal(first.OverlayPath, second.OverlayPath);
+        Assert.Equal(original, File.ReadAllBytes(path));
+        Assert.Single(fixture.Runner.Calls, args => args[0] == "mkoverlay");
+        Assert.Equal(2, fixture.Runner.Calls.Count(args => args[0] == "runoverlay"));
+    }
+
     [Fact]
     public async Task OverlayKeepsStdinOpenAndDisposesItsOwnProcess()
     {
@@ -27,9 +204,9 @@ public sealed class CslolSkinServiceTests
     public async Task OverlayEarlyExitIsReportedInsteadOfSuccessfulApplication()
     {
         if (!OperatingSystem.IsWindows()) return;
-        var shell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
+        var shell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe");
         var runner = new CslolToolRunner(shell);
-        var error = await Assert.ThrowsAsync<IOException>(() => runner.StartOverlayAsync(["-NoProfile", "-Command", "Write-Output 'startup-failure'; exit 5"], _ => { }, default));
+        var error = await Assert.ThrowsAsync<IOException>(() => runner.StartOverlayAsync(["/d", "/c", "echo startup-failure & exit /b 5"], _ => { }, default));
         Assert.Contains("startup-failure", error.Message);
     }
 
@@ -314,6 +491,7 @@ public sealed class CslolSkinServiceTests
 
     private sealed class Runner : ICslolToolRunner
     {
+        public string Champion = "Annie";
         public List<string[]> Calls { get; } = [];
         public Session Session { get; } = new();
         public Func<CancellationToken, Task>? Import;
@@ -326,9 +504,32 @@ public sealed class CslolSkinServiceTests
             {
                 if (Import != null) await Import(token);
                 Directory.CreateDirectory(Path.Combine(args[2], "WAD"));
-                File.WriteAllText(Path.Combine(args[2], "WAD", "Annie.wad.client"), "fixture");
+                WriteWad(Path.Combine(args[2], "WAD", Champion + ".wad.client"));
             }
-            return Result?.Invoke(args) ?? new(true, "");
+            CslolToolResult result = Result?.Invoke(args) ?? new(true, "");
+            if (args[0] == "mkoverlay" && result.Ok && !Directory.Exists(args[2]))
+            {
+                if (!Directory.Exists(Path.Combine(args[1], "mod_0", "WAD")))
+                    return new(false, "missing staged mod");
+                Directory.CreateDirectory(args[2]);
+                WriteWad(Path.Combine(args[2], Champion + ".wad.client"));
+            }
+            return result;
+        }
+
+        private static void WriteWad(string path)
+        {
+            using var writer = new BinaryWriter(File.Create(path));
+            writer.Write(new byte[] { (byte)'R', (byte)'W', 3, 0 });
+            writer.Write(new byte[WadFile.TocCountOffset - 4]);
+            writer.Write(1u);
+            writer.Write(1ul);
+            writer.Write((uint)(WadFile.TocStart + WadFile.EntrySize));
+            writer.Write(1u);
+            writer.Write(1u);
+            writer.Write(0u);
+            writer.Write(1ul);
+            writer.Write((byte)42);
         }
 
         public Task<ICslolOverlaySession> StartOverlayAsync(IReadOnlyList<string> args, Action<string> status, CancellationToken token)

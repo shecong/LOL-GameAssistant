@@ -24,7 +24,8 @@ let configError = '';
 let visualFrame = null;
 let intentInstalled = false;
 let intentRestore = null;
-let lastIntentSkinId = 0;
+let lastIntentSkinId = '';
+let lastIntentAt = 0;
 let skinIntent = null;
 let hookState = { phase: 'idle' };
 
@@ -44,7 +45,8 @@ function captureIntentBody(body) {
   } catch { return; }
   if (!payload || typeof payload !== 'object') return;
   const skinId = Number(payload.selectedSkinId || 0);
-  if (skinId > 0) writeSkinIntent(skinId);
+  const chromaId = Number(payload.selectedChromaId || 0);
+  if (skinId > 0) writeSkinIntent(skinId, chromaId);
 }
 
 function writeHookState(extra) {
@@ -131,10 +133,13 @@ function installSkinIntentHook() {
   intentInstalled = true;
 }
 
-function writeSkinIntent(skinId) {
-  if (skinId === lastIntentSkinId) return;
-  lastIntentSkinId = skinId;
-  skinIntent = { skinId, championId: Math.floor(skinId / 1000), at: Date.now() };
+function writeSkinIntent(skinId, chromaId) {
+  const intentAt = Date.now();
+  const intentKey = skinId + ':' + (chromaId || 0);
+  if (intentKey === lastIntentSkinId && intentAt - lastIntentAt < 1000) return;
+  lastIntentSkinId = intentKey;
+  lastIntentAt = intentAt;
+  skinIntent = { skinId, chromaId: chromaId || 0, championId: Math.floor(skinId / 1000), at: intentAt };
   try { localStorage.setItem('lol-game-assistant.skin-intent.v1', JSON.stringify(skinIntent)); } catch { /* ignore */ }
   try { void reportRuntime(); } catch { /* ignore */ }
 }

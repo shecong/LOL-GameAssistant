@@ -14,6 +14,14 @@
     <EmbeddedResource Include="..\LOL-GameAssistant\Resources\cslol-champion-search.json" LogicalName="LOL_GameAssistant.Resources.CslolChampionSearch.json" WithCulture="false" />
     <EmbeddedResource Include="..\LOL-GameAssistant\Resources\cslol-names.zh-CN.json" LogicalName="LOL_GameAssistant.Resources.CslolNamesZhCN.json" WithCulture="false" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\CslolSkinService.cs" Link="Infrastructure\Skins\CslolSkinService.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\CslolSkinService.ChampionBase.cs" Link="Infrastructure\Skins\CslolSkinService.ChampionBase.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinPackKeys.cs" Link="Infrastructure\Skins\SkinPackKeys.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinPackBuilder.cs" Link="Infrastructure\Skins\SkinPackBuilder.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinPackGenerationProgress.cs" Link="Infrastructure\Skins\SkinPackGenerationProgress.cs" />
+    <PackageReference Include="ZstdSharp.Port" Version="0.8.6" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\Wad\WadFile.cs" Link="Infrastructure\Skins\Wad\WadFile.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\Wad\WadPatcher.cs" Link="Infrastructure\Skins\Wad\WadPatcher.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\Wad\ChampionBaseStore.cs" Link="Infrastructure\Skins\Wad\ChampionBaseStore.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\CslolGameIndexMirror.cs" Link="Infrastructure\Skins\CslolGameIndexMirror.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\GameSkinLoaderIsolation.cs" Link="Infrastructure\Skins\GameSkinLoaderIsolation.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\CslolToolRunner.cs" Link="Infrastructure\Skins\CslolToolRunner.cs" />

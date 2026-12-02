@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using LOL_GameAssistant.Application.LeagueClient;
 using LOL_GameAssistant.Application.Settings;
 using LOL_GameAssistant.Application.Skins;
 using LOL_GameAssistant.Domain.Skins;
@@ -20,26 +21,27 @@ public sealed class SkinIntentAutoApply : IDisposable
     private readonly ICslolSkinService _files;
     private readonly ISkinCoreService _core;
     private readonly IApplicationSettingsStore _settings;
+    private readonly ILcuRequestSender _lcu;
     private readonly Func<string> _pluginsDirectory;
     private readonly string _levelDbDirectory;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
     private string _seenKey = "";
     private string _pendingKey = "";
+    private string _lastAppliedKey = "";
+    private DateTime _lastAppliedAt = DateTime.MinValue;
     private string _memoryAttemptKey = "";
     private DateTime _memoryAttemptAt = DateTime.MinValue;
     private string _status = "";
-    private IReadOnlyList<CslolSkinEntry>? _catalog;
-    private CancellationTokenSource? _prewarm;
-    private string _prewarmChampion = "";
-    private DateTime _nextChampionProbe = DateTime.MinValue;
+    private DateTime _nextLevelDbScan = DateTime.MinValue;
 
     public SkinIntentAutoApply(ICslolSkinService files, ISkinCoreService core,
-        IApplicationSettingsStore settings, Func<string> pluginsDirectory)
+        IApplicationSettingsStore settings, Func<string> pluginsDirectory, ILcuRequestSender lcu)
     {
         _files = files;
         _core = core;
         _settings = settings;
+        _lcu = lcu;
         _pluginsDirectory = pluginsDirectory;
         _levelDbDirectory = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -51,7 +53,7 @@ public sealed class SkinIntentAutoApply : IDisposable
     public void Start()
     {
         // Anything already stored is stale by definition: only a new click should apply.
-        try { if (TryReadIntent(out int championId, out int skinId, out long at)) _seenKey = $"{championId}:{skinId}:{at}"; }
+        try { if (TryReadIntent(out int championId, out int skinId, out int chromaId, out long at)) _seenKey = $"{championId}:{skinId}:{chromaId}:{at}"; }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
         _ = Task.Run(LoopAsync);
@@ -64,29 +66,23 @@ public sealed class SkinIntentAutoApply : IDisposable
             try { await TickAsync(_lifetime.Token).ConfigureAwait(false); }
             catch (OperationCanceledException) { return; }
             catch (Exception error) { RuntimeDiagnostics.WriteException(error); }
-            try { await Task.Delay(200, _lifetime.Token).ConfigureAwait(false); }
+            try { await Task.Delay(100, _lifetime.Token).ConfigureAwait(false); }
             catch { return; }
         }
     }
 
     private async Task TickAsync(CancellationToken token)
     {
-        if (!TryReadIntent(out int championId, out int skinId, out long at))
-        {
-            await MaybePrewarmAsync(token).ConfigureAwait(false);
+        if (!TryReadIntent(out int championId, out int skinId, out int chromaId, out long at))
             return;
-        }
-        string key = $"{championId}:{skinId}:{at}";
+        string key = $"{championId}:{skinId}:{chromaId}:{at}";
         if (key != _seenKey)
         {
             _seenKey = key;
             _pendingKey = key;
         }
         if (_pendingKey.Length == 0)
-        {
-            await MaybePrewarmAsync(token).ConfigureAwait(false);
             return;
-        }
         var settings = _settings.Load();
         switch (settings.SkinEngineMode)
         {
@@ -97,60 +93,13 @@ public sealed class SkinIntentAutoApply : IDisposable
                 SetStatus($"内存换肤未启用（skin={skinId}），开启后自动应用");
                 return;
             case SkinEngineMode.File:
-                await ApplyFileAsync(championId, skinId, token).ConfigureAwait(false);
+                await ApplyFileAsync(championId, skinId, chromaId, token).ConfigureAwait(false);
                 return;
             default:
                 SetStatus($"当前换肤模式（{settings.SkinEngineMode}）不支持自动换肤，已忽略本次点击");
                 _pendingKey = "";
                 return;
         }
-    }
-
-    /// <summary>
-    /// 选人阶段后台预热：把当前英雄的覆盖层提前生成好，点击时只剩启动注入。
-    /// 对局中、非文件模式或正在预热时直接跳过。
-    /// </summary>
-    private async Task MaybePrewarmAsync(CancellationToken token)
-    {
-        var settings = _settings.Load();
-        if (settings.SkinEngineMode != SkinEngineMode.File) return;
-        if (!_files.IsAvailable || CslolSkinService.IsGameRunning()) return;
-        if (_prewarm is { IsCancellationRequested: false }) return;
-        if (DateTime.UtcNow < _nextChampionProbe) return;
-        _nextChampionProbe = DateTime.UtcNow.AddSeconds(1);
-        int championId = await CurrentChampionIdAsync(token).ConfigureAwait(false);
-        if (championId <= 0) return;
-        if (_prewarmChampion == championId.ToString() && _prewarm is { IsCancellationRequested: false }) return;
-        _prewarmChampion = championId.ToString();
-        var prewarm = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-        _prewarm = prewarm;
-        RuntimeDiagnostics.Report("皮肤意图", "预热", $"选人阶段预热英雄 {championId} 的覆盖层");
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                IReadOnlyList<CslolSkinEntry> catalog = _catalog ??= await _files.LoadCatalogAsync(prewarm.Token).ConfigureAwait(false);
-                CslolSkinEntry[] skins = catalog
-                    .Where(entry => entry.ChampionId == championId ||
-                        (entry.ChampionId == 0 && entry.SkinId / 1000 == championId))
-                    .OrderBy(entry => entry.SkinNum)
-                    .Take(12)
-                    .ToArray();
-                if (skins.Length == 0) return;
-                bool built = await _files.PrewarmAsync(settings.CslolGamePath, skins, prewarm.Token).ConfigureAwait(false);
-                RuntimeDiagnostics.Report("皮肤意图", "预热",
-                    built ? $"英雄 {championId} 覆盖层预热完成（{skins.Length} 个候选皮肤）" : $"英雄 {championId} 覆盖层已是最新");
-            }
-            catch (OperationCanceledException) { }
-            catch (Exception error) { RuntimeDiagnostics.WriteException(error); }
-        }, prewarm.Token);
-    }
-
-    private void CancelPrewarm()
-    {
-        try { _prewarm?.Cancel(); } catch { /* ignore */ }
-        _prewarm = null;
-        _prewarmChampion = "";
     }
 
     /// <summary>内存换肤：游戏内直接写皮肤编号，等游戏进程起来后再应用。</summary>
@@ -191,22 +140,26 @@ public sealed class SkinIntentAutoApply : IDisposable
     }
 
     /// <summary>游戏外换肤：进游戏前用 CSLOL 预挂载目标皮肤。</summary>
-    private async Task ApplyFileAsync(int championId, int skinId, CancellationToken token)
+    private async Task ApplyFileAsync(int championId, int skinId, int chromaId, CancellationToken token)
     {
-        CancelPrewarm();   // 点击优先，让预热先释放覆盖层锁
+        // 同一个意图在冷却窗口内只执行一次。
+        string intentKey = _pendingKey;
+        if (intentKey.Length > 0 && intentKey == _lastAppliedKey &&
+            DateTime.UtcNow - _lastAppliedAt < TimeSpan.FromSeconds(5))
+        {
+            _pendingKey = "";
+            return;
+        }
         if (CslolSkinService.IsGameRunning())
         {
             SetStatus("游戏已启动，跳过本次预挂载");
             _pendingKey = "";
             return;
         }
-        // The client also re-applies the persisted skin when champion select opens,
-        // which produces a stray PATCH for the previous champion. Only accept intents
-        // that match the champion the player is actually picking.
-        int currentChampion = await CurrentChampionIdAsync(token).ConfigureAwait(false);
-        if (currentChampion > 0 && championId > 0 && currentChampion != championId)
+        int? requestedSlot = FileSkinSlotSelection.RequestedSlot(championId, skinId, chromaId);
+        if (requestedSlot is null)
         {
-            SetStatus($"意图英雄 {championId} 与当前选人英雄 {currentChampion} 不一致，跳过");
+            SetStatus($"选肤意图与英雄不匹配（champion={championId} skin={skinId}），未覆盖");
             _pendingKey = "";
             return;
         }
@@ -214,46 +167,56 @@ public sealed class SkinIntentAutoApply : IDisposable
         await _gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            IReadOnlyList<CslolSkinEntry> catalog = _catalog ??= await _files.LoadCatalogAsync(token).ConfigureAwait(false);
-            CslolSkinEntry? entry = catalog.FirstOrDefault(item => item.SkinId == skinId && (item.ChampionId == 0 || item.ChampionId == championId))
-                ?? catalog.FirstOrDefault(item => item.SkinId == skinId)
-                ?? catalog.FirstOrDefault(item => string.Equals(item.ChromaId, skinId.ToString(), StringComparison.Ordinal));
-            if (entry is null)
+            int? confirmed = await FileSkinSlotSelection.ReadStableSlotAsync(championId,
+                ct => _lcu.GetStringAsync(FileSkinSlotSelection.SessionEndpoint, ct), token).ConfigureAwait(false);
+            if (TryReadIntent(out var newestChampion, out var newestSkin, out var newestChroma, out var newestAt) &&
+                $"{newestChampion}:{newestSkin}:{newestChroma}:{newestAt}" != intentKey)
             {
-                SetStatus($"未找到皮肤资源包（champion={championId} skin={skinId}）");
                 _pendingKey = "";
                 return;
             }
-            if (_files.IsRunning)
+            CslolSkinEntry? entry = null;
+            if (confirmed is int slot && slot != requestedSlot)
             {
-                CslolApplyResult stopped = await _files.StopAsync().ConfigureAwait(false);
-                if (!stopped.Ok) { SetStatus("停止旧覆盖层失败：" + stopped.Message); return; }
+                IReadOnlyList<CslolSkinEntry> catalog = _files.Catalog;
+                if (catalog.Count == 0) catalog = await _files.LoadCatalogAsync(token).ConfigureAwait(false);
+                entry = FileSkinSlotSelection.FindTarget(catalog, championId, skinId, chromaId);
             }
-            SetStatus($"正在预挂载 {entry.DisplayName}");
+            var route = FileSkinSlotSelection.Choose(confirmed, requestedSlot, entry);
+            if (entry is null || route is FileSkinSlotRoute.Native or FileSkinSlotRoute.Unknown or FileSkinSlotRoute.Unsupported)
+            {
+                _pendingKey = "";
+                await _files.ReleaseIntentOverlayAsync(token).ConfigureAwait(false);
+                SetStatus(route switch
+                {
+                    FileSkinSlotRoute.Native => $"英雄 {championId} 的 skin{confirmed} 已由客户端选中，无需文件覆盖",
+                    FileSkinSlotRoute.Unknown => $"未确认英雄 {championId} 的实际皮肤槽位，未自动覆盖；可在换肤页手动应用",
+                    _ => $"未找到可用目标皮肤资源（英雄 {championId} · skin{requestedSlot}）"
+                });
+                return;
+            }
+            int sourceSlot = confirmed.GetValueOrDefault();
+            // Only use overlays generated entirely by mod-tools; the game rejected rewritten champion bases.
+            SetStatus($"正在预挂载 {entry.DisplayName}（覆盖 skin{sourceSlot}）");
             CslolApplyResult result = await _files
-                .ApplyAsync(settings.CslolGamePath, new[] { entry }, ignoreConflict: true, token)
+                .ApplyFromIntentAsync(settings.CslolGamePath, entry, token, sourceSlot)
                 .ConfigureAwait(false);
             if (result.Ok)
             {
                 _pendingKey = "";
+                _lastAppliedKey = intentKey;
+                _lastAppliedAt = DateTime.UtcNow;
                 var cache = _files.GetOverlayCacheInfo();
-                SetStatus($"已预挂载 {entry.DisplayName}（缓存 {cache.Count} 项 {cache.Bytes / 1048576d:F0} MB）");
+                SetStatus($"已预挂载 {entry.DisplayName}（覆盖 skin{sourceSlot}；缓存 {cache.Count} 项 {cache.Bytes / 1048576d:F0} MB）");
             }
-            else SetStatus($"预挂载失败：{result.Stage} {result.Message}");
+            else
+            {
+                // 失败后丢弃本次意图，避免轮询反复启动工具。
+                _pendingKey = "";
+                SetStatus(result.Stage == "manual-slot-active" ? result.Message : $"预挂载失败：{result.Stage} {result.Message}");
+            }
         }
         finally { _gate.Release(); }
-    }
-
-    private static async Task<int> CurrentChampionIdAsync(CancellationToken token)
-    {
-        try
-        {
-            var session = await LoLApi.Select_Api.GetSessionAsync(token).ConfigureAwait(false);
-            if (session is null) return 0;
-            var mine = session.MyTeam?.FirstOrDefault(member => member.CellId == session.LocalPlayerCellId);
-            return mine?.ChampionId ?? 0;
-        }
-        catch (Exception) { return 0; }
     }
 
     private void SetStatus(string message)
@@ -263,10 +226,11 @@ public sealed class SkinIntentAutoApply : IDisposable
         RuntimeDiagnostics.Report("皮肤意图", "自动换肤", message);
     }
 
-    private bool TryReadIntent(out int championId, out int skinId, out long at)
+    private bool TryReadIntent(out int championId, out int skinId, out int chromaId, out long at)
     {
         championId = 0;
         skinId = 0;
+        chromaId = 0;
         at = 0;
         try
         {
@@ -276,19 +240,26 @@ public sealed class SkinIntentAutoApply : IDisposable
                 // The Pengu bridge only exposes the plugin's own status file, so the
                 // intent travels inside runtime.json as a "skinIntent" field.
                 string runtime = Path.Combine(directory, "lol-game-assistant-visuals", "runtime.json");
-                if (File.Exists(runtime) &&
-                    TryParseIntent(File.ReadAllText(runtime), out championId, out skinId, out at)) return true;
+                if (File.Exists(runtime))
+                {
+                    // runtime.json 存在时只认它：解析不出意图就是没点皮肤，不再回落扫 leveldb。
+                    return TryParseIntent(File.ReadAllText(runtime), out championId, out skinId, out chromaId, out at);
+                }
             }
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
-        return TryScanLevelDb(out championId, out skinId, out at);
+        // 只有插件状态文件缺失（未安装 / 无原生桥）时才回落，并且 5 秒最多扫一次。
+        if (DateTime.UtcNow < _nextLevelDbScan) return false;
+        _nextLevelDbScan = DateTime.UtcNow.AddSeconds(5);
+        return TryScanLevelDb(out championId, out skinId, out chromaId, out at);
     }
 
-    private bool TryScanLevelDb(out int championId, out int skinId, out long at)
+    private bool TryScanLevelDb(out int championId, out int skinId, out int chromaId, out long at)
     {
         championId = 0;
         skinId = 0;
+        chromaId = 0;
         at = 0;
         if (!Directory.Exists(_levelDbDirectory)) return false;
         try
@@ -307,7 +278,7 @@ public sealed class SkinIntentAutoApply : IDisposable
                     if (index < 0) continue;
                     int start = index + KeyPattern.Length;
                     if (TryDecodeJson(bytes, start, out string json) &&
-                        TryParseIntent(json, out championId, out skinId, out at)) return true;
+                        TryParseIntent(json, out championId, out skinId, out chromaId, out at)) return true;
                 }
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
@@ -352,10 +323,11 @@ public sealed class SkinIntentAutoApply : IDisposable
         return -1;
     }
 
-    private static bool TryParseIntent(string json, out int championId, out int skinId, out long at)
+    private static bool TryParseIntent(string json, out int championId, out int skinId, out int chromaId, out long at)
     {
         championId = 0;
         skinId = 0;
+        chromaId = 0;
         at = 0;
         try
         {
@@ -368,6 +340,7 @@ public sealed class SkinIntentAutoApply : IDisposable
                 root = nested;
             }
             skinId = ReadInt(root, "skinId") ?? ReadInt(root, "s") ?? 0;
+            chromaId = ReadInt(root, "chromaId") ?? ReadInt(root, "ch") ?? 0;
             championId = ReadInt(root, "championId") ?? ReadInt(root, "c") ?? (skinId > 0 ? skinId / 1000 : 0);
             at = ReadLong(root, "at") ?? ReadLong(root, "t") ?? 0;
             return skinId > 0;
@@ -383,7 +356,6 @@ public sealed class SkinIntentAutoApply : IDisposable
 
     public void Dispose()
     {
-        CancelPrewarm();
         _lifetime.Cancel();
         _gate.Dispose();
         _lifetime.Dispose();

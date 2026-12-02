@@ -112,7 +112,7 @@ public static class AppCompositionRoot
 
     /// <summary>选人页皮肤点击意图 → 游戏外 CSLOL 预挂载 / 局内内存换肤。</summary>
     public static LOL_GameAssistant.Infrastructure.Skins.SkinIntentAutoApply SkinIntentAutoApply { get; } =
-        new(CslolSkins, SkinCoreService, ApplicationSettingsStore, () => PenguPlugin.PluginsDirectory);
+        new(CslolSkins, SkinCoreService, ApplicationSettingsStore, () => PenguPlugin.PluginsDirectory, LcuRequestSender);
 
     public static IFileSkinPreferencesStore FileSkinPreferences { get; } = new LOL_GameAssistant.Infrastructure.Skins.FileSkinPreferencesStore(
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "Cslol", "browser.json"));

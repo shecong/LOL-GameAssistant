@@ -13,6 +13,9 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
     private readonly Func<HttpMessageHandler> _httpHandlerFactory;
     private readonly SemaphoreSlim _install = new(1, 1), _download = new(1, 1);
     private CslolSkinService? _service;
+    // Accessed under _install; a client PATCH must not replace a user's explicit slot.
+    private int? _manualSlot;
+    private bool _intentOwnsOverlay;
 
     private static readonly string[] Required = ["Data/Skins/skins.plskin", "Data/Skins/manifest.json",
         "Tools/Cslol/hashes.game.txt", "Tools/Cslol/mod-tools.exe", "Tools/Cslol/cslol-dll.dll"];
@@ -73,7 +76,55 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
         bool ignoreConflict = false, CancellationToken cancellationToken = default)
     {
         await _install.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try { return await Service.ApplyAsync(gamePath, entries, ignoreConflict, cancellationToken).ConfigureAwait(false); }
+        try
+        {
+            var result = await Service.ApplyAsync(gamePath, entries, ignoreConflict, cancellationToken).ConfigureAwait(false);
+            if (result.Ok) { _manualSlot = null; _intentOwnsOverlay = false; }
+            return result;
+        }
+        finally { _install.Release(); }
+    }
+
+    public async Task<CslolApplyResult> ApplyForSlotAsync(string gamePath, CslolSkinEntry target, int sourceSlot,
+        CancellationToken cancellationToken = default)
+    {
+        await _install.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var result = await Service.ApplyForSlotAsync(gamePath, target, sourceSlot, cancellationToken).ConfigureAwait(false);
+            if (result.Ok) { _manualSlot = sourceSlot; _intentOwnsOverlay = false; }
+            return result;
+        }
+        finally { _install.Release(); }
+    }
+
+    public async Task<CslolApplyResult> ApplyFromIntentAsync(string gamePath, CslolSkinEntry target,
+        CancellationToken cancellationToken = default, int sourceSlot = 0)
+    {
+        await _install.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_manualSlot is int slot && IsRunning)
+                return new() { Stage = "manual-slot-active", Message = $"保留手动 skin{slot} 覆盖层，已跳过自动选择" };
+            _manualSlot = null;
+            var result = sourceSlot == 0
+                ? await Service.ApplyAsync(gamePath, [target], cancellationToken: cancellationToken).ConfigureAwait(false)
+                : await Service.ApplyForSlotAsync(gamePath, target, sourceSlot, cancellationToken).ConfigureAwait(false);
+            if (result.Ok) _intentOwnsOverlay = true;
+            return result;
+        }
+        finally { _install.Release(); }
+    }
+
+    public async Task ReleaseIntentOverlayAsync(CancellationToken cancellationToken = default)
+    {
+        await _install.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_gameRunning() || !_intentOwnsOverlay) return;
+            if (_service is { IsRunning: true } && !(await _service.StopAsync().ConfigureAwait(false)).Ok) return;
+            _intentOwnsOverlay = false;
+        }
         finally { _install.Release(); }
     }
 
@@ -85,6 +136,8 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
 
     public Task<bool> PrewarmAsync(string gamePath, IReadOnlyList<CslolSkinEntry> entries, CancellationToken cancellationToken = default) =>
         _service?.PrewarmAsync(gamePath, entries, cancellationToken) ?? Task.FromResult(false);
+
+    // Do not expose the experimental WAD rewrite (or its prewarm) through the production service.
 
     public Task ImportResourcesAsync(string archive, CancellationToken token = default) => ImportCoreAsync(archive, null, token);
 

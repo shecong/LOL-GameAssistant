@@ -34,6 +34,9 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
     private readonly FlowLayoutPanel _heroes = new() { Name = "FileSkinHeroes", Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(6) };
     private readonly FlowLayoutPanel _cards = new() { Name = "FileSkinCards", Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(12, 4, 4, 12) };
     private readonly FlowLayoutPanel _tray = new() { Name = "FileSkinSelectionTray", Dock = DockStyle.Top, Height = 40, AutoScroll = true, WrapContents = false };
+    private readonly FlowLayoutPanel _sourceSlotRow = new() { Dock = DockStyle.Top, Height = 42, WrapContents = false, Visible = false };
+    private readonly AntdUI.Input _sourceSlot = new() { Name = "FileSkinSourceSlot", Width = 160, Height = 36, PlaceholderText = "客户端槽位，如 6" };
+    private readonly AntdUI.Button _applySlot = new() { Name = "FileSkinApplySlot", Text = "应用到指定槽位", Width = 172, Height = 36, Type = AntdUI.TTypeMini.Primary };
     private readonly AntdUI.Label _selection = new() { Name = "FileSkinSelectionCount", Width = 160, Height = 42 };
     private readonly AntdUI.Button _apply = new() { Name = "FileSkinApply", Text = "应用所选皮肤", Width = 174, Height = 44, Type = AntdUI.TTypeMini.Primary };
     private readonly AntdUI.Button _stop = new() { Name = "FileSkinStop", Text = "停止 / 取消", Width = 120, Height = 44 };
@@ -59,6 +62,7 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
     private int _page;
     private readonly UiToolTip _resourceTips = new();
     private bool _catalogRefreshPending;
+    private string? _slotChampion;
 
     internal void InvalidateCatalog() => _catalogRefreshPending = true;
 
@@ -68,6 +72,7 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
         _files = files; _engines = engines; _settings = settings; _store = preferences; _artwork = artwork;
         _gameRunning = gameRunning ?? CslolSkinService.IsGameRunning;
         Dock = DockStyle.Fill; Font = new Font(UiMetrics.FontFamily, 10); Name = "FileSkinBrowser";
+        _resourceTips.SetToolTip(_sourceSlot, "输入客户端实际使用的 SkinID 槽位（1–999），不是目标皮肤 ID。原皮使用普通应用。");
         BuildLayout();
         _heroQuery.TextChanged += (_, _) => { _heroSearchDelay.Stop(); _heroSearchDelay.Start(); };
         _heroSearchDelay.Tick += (_, _) => { _heroSearchDelay.Stop(); FilterHeroes(); };
@@ -79,7 +84,9 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
         _clear.Click += (_, _) => { _model.Clear(); RefreshSelection(); FilterCards(); };
         _previous.Click += (_, _) => { _page--; RenderCards(); };
         _next.Click += (_, _) => { _page++; RenderCards(); };
-        _apply.Click += async (_, _) => await ApplyAsync();
+        _apply.Click += async (_, _) => await ApplyAsync(sourceSlot: null);
+        _applySlot.Click += async (_, _) => { if (int.TryParse(_sourceSlot.Text, out int slot)) await ApplyAsync(slot); };
+        _sourceSlot.TextChanged += (_, _) => UpdateSlotButton();
     _clearCache.Click += (_, _) => {
         try { _files.ClearOverlayCache(); var cache = _files.GetOverlayCacheInfo(); _status.Text = $"已清理换肤缓存，当前占用 {cache.Bytes / 1048576d:F0} MB"; }
         catch (Exception error) { _status.Text = "清理缓存失败：" + error.Message; }
@@ -152,9 +159,11 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
         actions.Controls.Add(choices, 0, 0); actions.Controls.Add(run, 1, 0);
         _tray.Height = 37;
         _tray.Visible = false;
-        footer.Controls.AddRange([actions, _tray]);
-        void ResizeFooter() => footer.Height = Scale(_tray.Visible ? 109 : 72);
+        _sourceSlotRow.Controls.AddRange([_sourceSlot, _applySlot]);
+        footer.Controls.AddRange([actions, _sourceSlotRow, _tray]);
+        void ResizeFooter() => footer.Height = Scale(72 + (_tray.Visible ? 37 : 0) + (_sourceSlotRow.Visible ? 42 : 0));
         _tray.VisibleChanged += (_, _) => ResizeFooter();
+        _sourceSlotRow.VisibleChanged += (_, _) => ResizeFooter();
         DpiChangedAfterParent += (_, _) => ResizeFooter();
         Controls.AddRange([_body, footer]);
     }
@@ -395,8 +404,17 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
             chip.Click += (_, _) => { if (_busy) return; _model.Toggle(entry); RefreshSelection(); FilterCards(); }; _tray.Controls.Add(chip);
         }
         _tray.Visible = _model.Selected.Count > 0;
+        bool showSlot = _model.Selected.Count == 1 && _model.Selected[0].LocalDefinitionSlot is not null;
+        string? champion = showSlot ? _model.Selected[0].ChampionKey : null;
+        if (!string.Equals(_slotChampion, champion, StringComparison.OrdinalIgnoreCase))
+        {
+            _slotChampion = champion;
+            _sourceSlot.Text = "";
+        }
+        _sourceSlotRow.Visible = showSlot;
         _selection.Text = $"已选择 {_model.Selected.Count} 个英雄";
-        _apply.Text = $"应用 {_model.Selected.Count} 个皮肤"; UpdateControls();
+        _apply.Text = showSlot ? "应用到原皮 skin0" : $"应用 {_model.Selected.Count} 个皮肤";
+        UpdateControls();
     }
 
     private void SavePreset()
@@ -412,17 +430,29 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
     private void SavePreferences()
     { try { _store.Save(_preferences); } catch (Exception error) { _status.Text = "保存失败：" + error.Message; } }
 
-    private async Task ApplyAsync()
+    private async Task ApplyAsync(int? sourceSlot)
     {
         if (_busy || !_loaded || _model.Selected.Count == 0) return;
-        var picks = _model.Selected; _busy = true; UpdateControls();
+        var picks = _model.Selected;
+        if (sourceSlot is int current && (picks.Count != 1 || !picks[0].CanApplyForSlot(current))) return;
+        _busy = true; UpdateControls();
         _applyRequest = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         try
         {
             if (!_engines.IsEnabled(SkinEngineMode.File)) throw new InvalidOperationException("请先开启游戏外换肤开关");
             var config = _settings.Update(settings => settings.CslolGamePath = _path.Text.Trim());
-            var result = await _files.ApplyAsync(config.CslolGamePath, picks, cancellationToken: _applyRequest.Token);
-            if (!_disposing) _status.Text = result.Ok ? "已准备完成，请进入游戏。" : $"应用失败（{result.Stage}）：{_names.TranslateStatus(result.Message, picks)}";
+            string? transition = sourceSlot is int slot ? $"{picks[0].ChampionKey} skin{slot} → skin{picks[0].LocalDefinitionSlot}" : null;
+            if (transition is not null)
+                RuntimeDiagnostics.Report("游戏外换肤", "手动覆盖位置", $"请求 {transition}");
+            // 游戏会拒绝某些增量改写后的 WAD；只挂载 mod-tools 完整生成的覆盖层。
+            var result = sourceSlot is int source
+                ? await _files.ApplyForSlotAsync(config.CslolGamePath, picks[0], source, _applyRequest.Token)
+                : await _files.ApplyAsync(config.CslolGamePath, picks, cancellationToken: _applyRequest.Token);
+            if (transition is not null)
+                RuntimeDiagnostics.Report("游戏外换肤", "手动覆盖位置", $"{transition}：{result.Stage}（{(result.Ok ? "覆盖进程已启动" : result.Message)}）");
+            if (!_disposing) _status.Text = result.Ok
+                ? sourceSlot.HasValue ? $"skin{sourceSlot} 覆盖层已准备，自动选肤不会替换本次挂载。" : "已准备完成，请进入游戏。"
+                : $"应用失败（{result.Stage}）：{_names.TranslateStatus(result.Message, picks)}";
         }
         catch (OperationCanceledException) { if (!_disposing) _status.Text = "已取消"; }
         catch (Exception error) { if (!_disposing) _status.Text = error.Message; }
@@ -437,10 +467,15 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
         _enabled.Enabled = !_switching;
         _stop.Enabled = _busy || _files.IsRunning; _clear.Enabled = _save.Enabled = _presets.Enabled = !_busy;
         _heroes.Enabled = _cards.Enabled = _path.Enabled = _filter.Enabled = _heroLane.Enabled = !_busy;
+        _sourceSlot.Enabled = !_busy && !running;
+        UpdateSlotButton();
         if (running && !_busy) _status.Text = !CslolSkinService.HasGameWindow()
             ? "检测到游戏进程，但尚无游戏窗口。若持续无法进入，请点击停止 / 取消，退出游戏后重试。"
             : _files.IsRunning ? "已检测到游戏窗口 · 文件换肤进程运行中，新的选择需下局应用。" : "已检测到游戏窗口：可以浏览和选择，退出对局后才能应用。";
     }
+
+    private void UpdateSlotButton() => _applySlot.Enabled = _apply.Enabled && _model.Selected.Count == 1 &&
+        int.TryParse(_sourceSlot.Text, out int source) && _model.Selected[0].CanApplyForSlot(source);
 
     private void SyncEnabled()
     {

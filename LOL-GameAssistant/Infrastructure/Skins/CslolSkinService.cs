@@ -7,7 +7,7 @@ using System.Text.Json;
 namespace LOL_GameAssistant.Infrastructure.Skins;
 
 /// <summary>Owns its tools and overlay process; never changes the game's installed WAD files.</summary>
-public sealed class CslolSkinService : ICslolSkinService, IDisposable
+public sealed partial class CslolSkinService : ICslolSkinService, IDisposable
 {
     public const string DefaultPackageKey = "mRPqttejVfINzIh0r5KRoteQqgVma/tdJFG+IwugAnM=";
     private readonly string _toolsDir, _packagePath, _manifestPath, _workRoot, _key;
@@ -73,12 +73,26 @@ public sealed class CslolSkinService : ICslolSkinService, IDisposable
         return entries;
     }
 
-    public async Task<CslolApplyResult> ApplyAsync(string gamePath, IReadOnlyList<CslolSkinEntry> entries,
-        bool ignoreConflict = false, CancellationToken cancellationToken = default)
+    public Task<CslolApplyResult> ApplyAsync(string gamePath, IReadOnlyList<CslolSkinEntry> entries,
+        bool ignoreConflict = false, CancellationToken cancellationToken = default) =>
+        ApplyCoreAsync(gamePath, entries, ignoreConflict, null, cancellationToken);
+
+    public Task<CslolApplyResult> ApplyForSlotAsync(string gamePath, CslolSkinEntry target, int sourceSlot,
+        CancellationToken cancellationToken = default)
+    {
+        if (!target.CanApplyForSlot(sourceSlot) || !SkinPackBuilder.IsSupportedChampionKey(target.ChampionKey))
+            return Task.FromResult(Fail("slot", "实际槽位须为 1–999，且不同于有效的目标皮肤或炫彩槽位"));
+        return ApplyCoreAsync(gamePath, [target], false, sourceSlot, cancellationToken);
+    }
+
+    private async Task<CslolApplyResult> ApplyCoreAsync(string gamePath, IReadOnlyList<CslolSkinEntry> entries,
+        bool ignoreConflict, int? sourceSlot, CancellationToken cancellationToken)
     {
         long revision; lock (_sync) revision = _revision;
         bool acquired = false;
         CancellationTokenSource? operation = null;
+        string? preset = null;
+        bool keepPreset = false;
         try
         {
             await _gate.WaitAsync(cancellationToken).ConfigureAwait(false); acquired = true;
@@ -106,7 +120,6 @@ public sealed class CslolSkinService : ICslolSkinService, IDisposable
                     Status("已备份并停用旧版资源包换肤的 HID.dll，避免与游戏外换肤同时加载。");
             }
             catch (IOException error) { return Fail("loader-conflict", error.Message); }
-            StopOverlay();
             string indexPath = gamePath;
             bool mirrorAttempted = false;
             async Task<CslolToolResult> RunIndexedAsync(IReadOnlyList<string> arguments)
@@ -138,21 +151,32 @@ public sealed class CslolSkinService : ICslolSkinService, IDisposable
                 if (_gameRunning()) throw new PreparationException("game-running", "准备期间游戏已启动，请退出对局后重试");
                 if (_memoryEnabled()) throw new PreparationException("engine-conflict", "内存换肤已启用，文件覆盖层未启动");
             }
-            var preset = Path.Combine(_workRoot, "profiles", Guid.NewGuid().ToString("N"));
+            preset = Path.Combine(_workRoot, "profiles", Guid.NewGuid().ToString("N"));
             var installed = Path.Combine(preset, "installed");
-            string cacheKey = OverlayCacheKey(gamePath, selected, ignoreConflict);
+            string cacheKey = OverlayCacheKey(gamePath, selected, ignoreConflict, sourceSlot);
             string cacheDir = OverlayCacheDirectory(selected, cacheKey);
             string cachedOverlay = Path.Combine(cacheDir, "overlay");
-            bool reuseOverlay = OverlayCacheValid(cacheDir, cacheKey);
+            string? champion = sourceSlot.HasValue ? selected[0].ChampionKey : null;
+            bool reuseOverlay = OverlayCacheValid(cacheDir, cacheKey) && ValidateOverlayOutput(cachedOverlay, token, champion);
             var overlay = reuseOverlay ? cachedOverlay : Path.Combine(preset, "overlay");
             Directory.CreateDirectory(installed);
-            using var store = _library is null ? new SkinPackageStore(_packagePath, _key) : null;
+            using var store = _library is null && sourceSlot is null && !reuseOverlay ? new SkinPackageStore(_packagePath, _key) : null;
             var mods = new List<string>();
             for (int i = 0; i < selected.Length && !reuseOverlay; i++)
             {
                 token.ThrowIfCancellationRequested();
                 Status($"正在导入皮肤资源 {i + 1}/{selected.Length}：{selected[i].DisplayName}");
-                var source = await GetPackageAsync(store, selected[i], token).ConfigureAwait(false);
+                string source;
+                if (sourceSlot is int slot)
+                {
+                    Status($"正在生成覆盖 skin{slot} 的皮肤包");
+                    string archive = Path.Combine(preset, "slot.zip");
+                    int targetSlot = selected[i].LocalDefinitionSlot!.Value;
+                    await Task.Run(() => SkinPackBuilder.WriteSlotArchive(gamePath, selected[i].ChampionKey, slot,
+                        targetSlot, Path.Combine(_toolsDir, "hashes.game.txt"), archive, token), token).ConfigureAwait(false);
+                    source = archive;
+                }
+                else source = await GetPackageAsync(store, selected[i], token).ConfigureAwait(false);
                 var mod = $"mod_{i}";
                 var destination = Path.Combine(installed, mod);
                 var imported = await RunIndexedAsync(["import", source, destination, $"--game:{gamePath}", "--noTFT"]).ConfigureAwait(false);
@@ -166,29 +190,39 @@ public sealed class CslolSkinService : ICslolSkinService, IDisposable
             if (reuseOverlay)
             {
                 Status($"复用覆盖层缓存（{string.Join(" + ", selected.Select(entry => entry.DisplayName))}）");
-                WriteOverlayCacheMeta(cacheDir, cacheKey, selected, gamePath, created: false);
+                WriteOverlayCacheMeta(cacheDir, cacheKey, selected, gamePath, created: false, sourceSlot);
             }
             else
             {
                 Status($"正在生成覆盖层（{mods.Count} 个皮肤）");
                 Directory.CreateDirectory(cacheDir);
-                var args = new List<string> { "mkoverlay", installed, cachedOverlay, $"--game:{gamePath}", $"--mods:{string.Join('/', mods)}" };
+                var args = new List<string> { "mkoverlay", installed, overlay, $"--game:{gamePath}", $"--mods:{string.Join('/', mods)}" };
                 if (ignoreConflict) args.Add("--ignoreConflict");
                 var built = await RunIndexedAsync(args).ConfigureAwait(false);
                 if (!built.Ok) return Fail("mkoverlay", built.Message);
-                WriteOverlayCacheMeta(cacheDir, cacheKey, selected, gamePath, created: true);
-                overlay = cachedOverlay;
+                if (!ValidateOverlayOutput(overlay, token, champion))
+                    return Fail("mkoverlay", "普通构建未生成有效的覆盖文件");
+                EnsurePreparationAllowed();
+                if (!string.Equals(cacheDir, _pinnedOverlay, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (Directory.Exists(cachedOverlay)) Directory.Delete(cachedOverlay, recursive: true);
+                    Directory.Move(overlay, cachedOverlay);
+                    WriteOverlayCacheMeta(cacheDir, cacheKey, selected, gamePath, created: true, sourceSlot);
+                    overlay = cachedOverlay;
+                }
             }
             token.ThrowIfCancellationRequested();
             if (_gameRunning()) return Fail("game-running", "准备期间游戏已启动，请退出对局后重试");
             if (_memoryEnabled()) return Fail("engine-conflict", "内存换肤已启用，文件覆盖层未启动");
+            StopOverlay();
             Status("正在启动文件换肤，等待进入对局");
             var session = await _runner.StartOverlayAsync(["runoverlay", overlay, overlay + ".config", $"--game:{gamePath}", "--opts:none"], Status, token).ConfigureAwait(false);
             lock (_sync)
             {
                 if (token.IsCancellationRequested || revision != _revision || _disposed) { session.Dispose(); token.ThrowIfCancellationRequested(); return Fail("cancelled", "操作已停止"); }
                 _overlay = session;
-                _pinnedOverlay = cacheDir;
+                _pinnedOverlay = overlay == cachedOverlay ? cacheDir : overlay;
+                keepPreset = overlay != cachedOverlay;
             }
             Status("覆盖层已准备，等待游戏启动；进程启动不代表画面验收通过");
             PruneOverlayCache();
@@ -199,6 +233,11 @@ public sealed class CslolSkinService : ICslolSkinService, IDisposable
         catch (Exception error) { return Fail("exception", error.Message); }
         finally
         {
+            if (preset is not null && !keepPreset)
+            {
+                try { if (Directory.Exists(preset)) Directory.Delete(preset, recursive: true); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            }
             lock (_sync) { if (ReferenceEquals(_operation, operation)) _operation = null; }
             operation?.Dispose();
             if (acquired) _gate.Release();
@@ -215,10 +254,12 @@ public sealed class CslolSkinService : ICslolSkinService, IDisposable
     }
 
     /// <summary>Cache key over the game build and the selected packages, so repeats skip mkoverlay.</summary>
-    private static string OverlayCacheKey(string gamePath, CslolSkinEntry[] entries, bool ignoreConflict)
+    private static string OverlayCacheKey(string gamePath, CslolSkinEntry[] entries, bool ignoreConflict, int? sourceSlot = null)
     {
         string payload = GameStamp(gamePath) + "|" + (ignoreConflict ? "1" : "0") + "|" +
             string.Join(",", entries.Select(entry => entry.Sha256.Length > 0 ? entry.Sha256 : entry.FileName));
+        if (sourceSlot is int slot)
+            payload += $"|slot-v1:{slot}:{entries[0].LocalDefinitionSlot}:{StampFor(gamePath, entries[0].ChampionKey)}";
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(payload)))[..16];
     }
 
@@ -254,7 +295,8 @@ public sealed class CslolSkinService : ICslolSkinService, IDisposable
     }
 
     /// <summary>Writes meta.json so the cache is self-describing and can be pruned by size/age.</summary>
-    private void WriteOverlayCacheMeta(string directory, string key, CslolSkinEntry[] entries, string gamePath, bool created)
+    private void WriteOverlayCacheMeta(string directory, string key, CslolSkinEntry[] entries, string gamePath, bool created,
+        int? sourceSlot = null)
     {
         try
         {
@@ -274,6 +316,7 @@ public sealed class CslolSkinService : ICslolSkinService, IDisposable
                 key,
                 champion = entries.FirstOrDefault()?.ChampionKey ?? "",
                 skinNum = entries.FirstOrDefault()?.SkinNum ?? 0,
+                sourceSlot = sourceSlot ?? 0,
                 name = string.Join(" + ", entries.Select(entry => entry.DisplayName)),
                 game = GameStamp(gamePath),
                 bytes,
@@ -422,6 +465,7 @@ public sealed class CslolSkinService : ICslolSkinService, IDisposable
             }
             try { string legacy = Path.Combine(_workRoot, "cache"); if (Directory.Exists(legacy)) Directory.Delete(legacy, true); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            ClearChampionBases();
             Status("已清理换肤覆盖层缓存");
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Status("清理缓存失败：" + error.Message); }
@@ -453,7 +497,7 @@ public sealed class CslolSkinService : ICslolSkinService, IDisposable
     }
 
     private void StopOverlay()
-    { lock (_sync) { _overlay?.Dispose(); _overlay = null; } }
+    { lock (_sync) { _overlay?.Dispose(); _overlay = null; _pinnedOverlay = ""; } }
 
     private void Status(string text)
     { try { StatusChanged?.Invoke(text); } catch { /* UI disposal must not break process cleanup. */ } }

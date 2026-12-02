@@ -121,6 +121,38 @@ public sealed class CslolSkinToolsTests
                 Assert.Equal(0, engines.Switches); Assert.Equal(0, files.Applies);
             });
 
+    [Theory]
+    [InlineData("Shaco", 35071, 71, 6)]
+    [InlineData("Aatrox", 266030, 30, 7)]
+    public void ExplicitSlotRoutesToManualSlotApply(string champion, int skinId, int target, int source) => MatchListScrollingTests.OnUiThread(() =>
+    {
+        var files = new Files
+        {
+            Entries = [new() { ChampionKey = champion, SkinId = skinId, SkinNum = target, SkinName = "Test skin", FileName = "fixture" }]
+        };
+        using var host = new Form { Width = 1000, Height = 780 };
+        using var page = new FileSkinBrowserForm(files, new Engines(), new Settings(), new Preferences(), new Artwork(), () => false);
+        host.Controls.Add(page); host.Show();
+        var cards = Find<FlowLayoutPanel>(page, "FileSkinCards");
+        SecondPhaseRegressionTests.PumpUntil(() => cards.Controls.Count == 1);
+        var slot = Find<AntdUI.Button>(page, "FileSkinApplySlot");
+        Assert.False(slot.Visible);
+        Key(cards.Controls[0], Keys.Space);
+        Assert.True(slot.Visible);
+        Find<AntdUI.Switch>(page, "FileSkinEnabled").Checked = true;
+        Assert.False(slot.Enabled);
+        Find<AntdUI.Button>(page, "FileSkinApply").PerformClick();
+        SecondPhaseRegressionTests.PumpUntil(() => files.Applies == 1);
+        Assert.Equal(0, files.LastSlot);
+        var input = Find<AntdUI.Input>(page, "FileSkinSourceSlot");
+        input.Text = target.ToString();
+        Assert.False(slot.Enabled);
+        input.Text = source.ToString();
+        slot.PerformClick();
+        SecondPhaseRegressionTests.PumpUntil(() => files.LastSlot == source);
+        Assert.Equal(1, files.Applies);
+    });
+
     [Fact]
     public void ApplyUsesCoordinatorBeforeFileServiceAndFooterRemainsVisible() => MatchListScrollingTests.OnUiThread(() =>
             {
@@ -288,7 +320,7 @@ public sealed class CslolSkinToolsTests
 
     private sealed class Files : ICslolSkinService
     {
-        public int Applies; public Action? BeforeApply; public bool IsAvailable => true; public bool IsRunning => false;
+        public int Applies, LastSlot; public Action? BeforeApply; public bool IsAvailable => true; public bool IsRunning => false;
 
         public CslolSkinEntry[] Entries = [new() { ChampionKey = "Annie", SkinId = 1001, SkinName = "Goth Annie", FileName = "annie1" },
             new() { ChampionKey = "Annie", SkinId = 1008, SkinName = "Panda Annie", FileName = "annie8" },
@@ -303,6 +335,9 @@ public sealed class CslolSkinToolsTests
 
         public Task<CslolApplyResult> ApplyAsync(string gamePath, IReadOnlyList<CslolSkinEntry> entries, bool ignoreConflict = false, CancellationToken cancellationToken = default)
         { BeforeApply?.Invoke(); Applies++; return Task.FromResult(new CslolApplyResult { Ok = true }); }
+
+        public Task<CslolApplyResult> ApplyForSlotAsync(string gamePath, CslolSkinEntry target, int sourceSlot, CancellationToken cancellationToken = default)
+        { LastSlot = sourceSlot; return Task.FromResult(new CslolApplyResult { Ok = true }); }
 
         public Task<CslolApplyResult> StopAsync() => Task.FromResult(new CslolApplyResult { Ok = true });
     }

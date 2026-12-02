@@ -1,3 +1,4 @@
+using LOL_GameAssistant.Application.Skins;
 using LOL_GameAssistant.Infrastructure.Skins;
 using System.IO.Compression;
 using System.Net;
@@ -11,6 +12,19 @@ namespace LOL_GameAssistant.UiTests;
 [Collection("Window theme")]
 public sealed class OptionalFileSkinResourcesTests
 {
+    [Fact]
+    public async Task InstalledResourcesDoNotExposeIncrementalRewriteOrChampionPrewarm()
+    {
+        using var fixture = new Fixture();
+        using var service = fixture.Service();
+        await service.ImportResourcesAsync(fixture.Archive());
+        ICslolSkinService files = service;
+        var entry = Assert.Single(await files.LoadCatalogAsync());
+
+        Assert.Null(await files.EnsureBaseAsync(fixture.Root, entry));
+        Assert.Null(await files.ApplyChampionBaseAsync(fixture.Root, entry));
+    }
+
     [Fact]
     public async Task ImportPersistsOutsideApplicationAndSurvivesRestart()
     {
