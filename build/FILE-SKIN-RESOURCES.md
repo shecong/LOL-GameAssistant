@@ -6,7 +6,7 @@
 
 ## 更新清单
 
-客户端的 `update-source.json` 中，`fileSkinResources.manifestUrls` 指向固定清单地址。当前配置优先读取服务器根目录 `file-skin-resources.json`，失败时读取仓库 `master` 分支的 `build/file-skin-resources.json`；两个清单应发布相同的资源版本。服务器资源 ZIP 使用根目录下带版本号的文件名，例如 `file-skin-resources-26.1116.1.zip`。
+客户端的 `update-source.json` 中，`fileSkinResources.manifestUrls` 指向固定清单地址。当前资源配置只读取仓库 `master` 分支的 `build/file-skin-resources.json`，从 GitHub Release 下载 ZIP；这不影响主程序的服务器更新配置。仍优先读取旧服务器清单的旧版助手，可以直接下载 ZIP 后手动导入。
 
 页面提供“自动选源”“服务器”“GitHub”。自动选源与服务器选项优先下载服务器地址；GitHub 选项优先下载 GitHub 地址，首选失败仍会尝试备用下载源。新增较新版本的程序配置不会被旧的资源清单缓存覆盖。
 
@@ -35,7 +35,7 @@
 
 `gamePatch` 默认从皮肤目录 `manifest.json` 的 `patch` 读取，也可以通过 `-GamePatch` 指定。脚本生成 ZIP、包含逐文件哈希的 `resource-files.json`、包内版本信息和外部更新清单。
 
-3. 先将 ZIP 发布为 `file-skin-resources-<资源版本>` 标签下的 GitHub Release 附件。资源 Release 不要设为主程序的最新发行版。
+3. 先将 ZIP 发布为 `file-skin-resources-<资源版本>` 标签下的 GitHub Release 附件，例如 `file-skin-resources-26.1202.1.zip`。如果重命名了脚本生成的附件，清单须使用实际发布的文件名。资源 Release 不要设为主程序的最新发行版。
 4. 确认附件可下载后，把生成的 `file-skin-resources.json` 替换到仓库 `build/file-skin-resources.json` 并推送。已支持本机制的主程序无需重新发布。
 5. 在助手中检查更新并验证下载安装。需要镜像时，先部署并验证服务器资源地址，再使用脚本的 `-IncludeServerMirror`，并将新地址放入清单。
 
