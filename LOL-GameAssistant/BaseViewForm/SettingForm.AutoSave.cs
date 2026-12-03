@@ -43,8 +43,8 @@ public partial class SettingForm
         Check(_gameKdaPremadeAnnouncementEnabled, (s, v) => s.GameKdaPremadeAnnouncementEnabled = v);
         _ratingMinimumGames.ValueChanged += (_, _) => PersistValue(s => s.RecentPerformanceMinimumGames = (int)_ratingMinimumGames.Value);
         Check(_dynamicRefresh, (s, v) => s.Ai.DynamicRefreshEnabled = v);
-        Check(_showPopup, (s, v) => s.Ai.ShowRecommendationPopup = v);
-        Check(_overlayEnabled, (s, v) => s.Ai.RecommendationOverlayEnabled = v);
+        Check(_showPopup, SaveRecommendationReminder);
+        Check(_overlayEnabled, SaveRecommendationReminder);
         _clientPath.Leave += (_, _) => PersistValue(s => s.GameClientPath = _gameClientLauncher.NormalizeConfiguredDirectory(_clientPath.Text));
         _champSelectKdaAnnouncementTemplate.Leave += (_, _) => PersistValue(s => s.ChampSelectKdaAnnouncementTemplate = _champSelectKdaAnnouncementTemplate.Text);
         _opacity.ValueChanged += (_, _) => PersistValue(s => s.WindowOpacityPercent = (int)_opacity.Value);
@@ -59,6 +59,9 @@ public partial class SettingForm
         _overlayPosition.SelectedIndexChanged += (_, _) => PersistValue(s => s.Ai.RecommendationOverlayPosition = IndexToOverlayPosition(_overlayPosition.SelectedIndex));
     }
 
+    private static void SaveRecommendationReminder(AssistantSettings settings, bool enabled) =>
+        settings.Ai.ShowRecommendationPopup = settings.Ai.RecommendationOverlayEnabled = enabled;
+
     private bool PersistValue(Action<AssistantSettings> update)
     {
         if (_isLoading || IsDisposed) return false;
@@ -71,6 +74,7 @@ public partial class SettingForm
                     throw new InvalidOperationException("快捷键冲突，请更换按键。");
             });
             _config = latest;
+            RefreshFeatureSwitchboard();
             ApplySideEffects(latest, applyStartup: false);
             Program.GameMain?.ConfigureQuickShoutHotkeys(latest);
             label_cache_status.Text = "设置已自动保存到本机";
@@ -80,6 +84,7 @@ public partial class SettingForm
         {
             RuntimeDiagnostics.WriteException(ex);
             label_cache_status.Text = $"保存失败：{ex.Message}";
+            if (IsApplyingAllFeatureSwitches) throw;
             if ((FindForm() ?? Program.GameMain) is { } owner) UiMessage.error(owner, label_cache_status.Text);
             return false;
         }
@@ -104,6 +109,9 @@ public partial class SettingForm
             });
             saved = true;
             _config = latest;
+            if (control == _showPopup || control == _overlayEnabled)
+                SyncRecommendationReminder(latest.Ai);
+            RefreshFeatureSwitchboard();
             ApplySideEffects(latest, applyStartup: control == swi_startup);
             Program.GameMain?.RefreshMayhemOverlaySetting();
             Program.GameMain?.RefreshChampSelectCompanionSetting();
@@ -119,6 +127,7 @@ public partial class SettingForm
                 finally { _isLoading = false; }
             }
             label_cache_status.Text = saved ? $"设置已保存，应用失败：{ex.Message}" : $"保存失败：{ex.Message}";
+            if (IsApplyingAllFeatureSwitches) throw;
             if ((FindForm() ?? Program.GameMain) is { } owner) UiMessage.error(owner, label_cache_status.Text);
         }
     }

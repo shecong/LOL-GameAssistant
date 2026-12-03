@@ -164,16 +164,11 @@ public sealed class QuickShoutForm : UserControl, IThemeAware
         try
         {
             _customPhrases.Text = settings.QuickMessageCustomPhrases ?? "";
-            _perCharacter.Checked = settings.QuickShoutPerCharacter;
-            _sendToAll.Checked = settings.QuickShoutSendToAll;
-            _useClipboard.Checked = settings.QuickShoutUseClipboard;
-            _hotkeysEnabled.Checked = settings.QuickShoutHotkeysEnabled;
+            SyncSwitches(settings);
             _builtInHotkey.Text = settings.QuickShoutBuiltInHotkey;
             _customHotkey.Text = settings.QuickShoutCustomHotkey;
             _batchHotkey.Text = settings.QuickShoutBatchHotkey;
-            _kdaHotkeyEnabled.Checked = settings.GameKdaHotkeyEnabled;
             _kdaHotkey.Text = settings.GameKdaHotkey;
-            _playerHotkeysEnabled.Checked = settings.GameKdaPlayerHotkeysEnabled;
             _kdaCustomRemarks = new Dictionary<string, string>(settings.GameKdaCustomRemarks);
             _minimumInterval.Value = Math.Clamp(settings.QuickMessageSendIntervalSeconds, 2, 30);
             _typingDelay.Value = _savedTypingDelay = Math.Clamp(settings.QuickShoutTypingDelayMilliseconds, 0, AssistantSettings.MaximumQuickShoutTypingDelayMilliseconds);
@@ -182,6 +177,23 @@ public sealed class QuickShoutForm : UserControl, IThemeAware
             RestoreSelection(settings.QuickShoutSelectedPhrases);
         }
         finally { _loadingSettings = false; }
+    }
+
+    internal void SyncSwitches(AssistantSettings settings)
+    {
+        bool wasLoading = _loadingSettings;
+        _loadingSettings = true;
+        try
+        {
+            _perCharacter.Checked = settings.QuickShoutPerCharacter;
+            _sendToAll.Checked = settings.QuickShoutSendToAll;
+            _useClipboard.Checked = settings.QuickShoutUseClipboard;
+            _hotkeysEnabled.Checked = settings.QuickShoutHotkeysEnabled;
+            _kdaHotkeyEnabled.Checked = settings.GameKdaHotkeyEnabled;
+            _playerHotkeysEnabled.Checked = settings.GameKdaPlayerHotkeysEnabled;
+            _typingDelay.Enabled = !_useClipboard.Checked;
+        }
+        finally { _loadingSettings = wasLoading; }
     }
 
     private bool AutoSave(Action<AssistantSettings> update)

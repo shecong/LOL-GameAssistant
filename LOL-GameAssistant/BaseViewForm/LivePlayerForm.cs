@@ -57,6 +57,9 @@ namespace LOL_GameAssistant.BaseViewForm
         private readonly PlayerIdentityActions _identityActions;
         private readonly ToolTip _performanceTip = new();
         private readonly CancellationTokenSource _lifetimeCancellation = new();
+        private readonly System.Windows.Forms.Timer _historyRetryTimer = new();
+        private string? _historySession;
+        private int _historyRetryDelaySeconds;
 
         private bool _recentPerformancePublished;
         private bool _loadStarted;
@@ -205,8 +208,10 @@ namespace LOL_GameAssistant.BaseViewForm
             _glowTimer.Tick += (_, _) => GlowTick();
             HandleDestroyed += (_, _) => StopGlow();
             VisibleChanged += (_, _) => { if (!Visible) StopGlow(); };
+            _historyRetryTimer.Tick += async (_, _) => await RetryHistoryIfScheduledAsync();
             Disposed += (_, _) =>
             {
+                _historyRetryTimer.Dispose();
                 _lifetimeCancellation.Cancel();
                 _lifetimeCancellation.Dispose();
                 _glowTimer.Dispose();
@@ -364,12 +369,43 @@ namespace LOL_GameAssistant.BaseViewForm
 
         internal Task EnsureDataLoadedAsync() => _loadStarted ? _initialLoad ?? Task.CompletedTask : _initialLoad = StartLoadAsync();
 
-        private async Task StartLoadAsync()
+        internal void RetireHistoryLoad()
         {
-            if (_loading || IsDisposed) return;
+            if (IsDisposed) return;
+            _historyRetryTimer.Stop();
+            _lifetimeCancellation.Cancel();
+        }
+
+        private bool IsHistoryContextCurrent =>
+            !IsDisposed && !_lifetimeCancellation.IsCancellationRequested && _historySession == PlayerHistorySession.Key;
+
+        private void ScheduleHistoryRetry()
+        {
+            if (!IsHistoryContextCurrent || _isBot || string.IsNullOrWhiteSpace(_playerPuuid)) return;
+            _historyRetryDelaySeconds = _historyRetryDelaySeconds == 0 ? 5 : Math.Min(30, _historyRetryDelaySeconds * 2);
+            _historyRetryTimer.Interval = _historyRetryDelaySeconds * 1000;
+            _historyRetryTimer.Start();
+        }
+
+        internal Task RetryHistoryIfScheduledAsync()
+        {
+            if (!_historyRetryTimer.Enabled || _loading) return Task.CompletedTask;
+            _historyRetryTimer.Stop();
+            return IsHistoryContextCurrent ? StartLoadAsync(historyOnly: true) : Task.CompletedTask;
+        }
+
+        private async Task StartLoadAsync(bool historyOnly = false)
+        {
+            if (_loading || IsDisposed || _lifetimeCancellation.IsCancellationRequested) return;
+            if (!historyOnly)
+            {
+                _historyRetryTimer.Stop();
+                _historyRetryDelaySeconds = 0;
+                _historySession = PlayerHistorySession.Key;
+            }
             _loadStarted = true;
             _loading = true;
-            if (RecentEncounterHistory == null)
+            if (!historyOnly && RecentEncounterHistory == null)
             {
                 RecentEncounterUnavailable = false;
                 OverviewChanged?.Invoke(this, EventArgs.Empty);
@@ -380,12 +416,16 @@ namespace LOL_GameAssistant.BaseViewForm
             timeout.CancelAfter(MaximumLoadDuration);
             try
             {
-                await Task.WhenAll(LoadAsync(timeout.Token), LoadRankAsync(timeout.Token));
+                if (historyOnly) await LoadHistoryAsync(timeout.Token, historyOnly: true);
+                else await Task.WhenAll(LoadAsync(timeout.Token), LoadRankAsync(timeout.Token));
             }
             catch (OperationCanceledException) when (timeout.IsCancellationRequested)
             {
-                if (!_lifetimeCancellation.IsCancellationRequested && !IsDisposed)
-                    ShowLoadFailure("获取超时", $"{_loadingStage}超过 {MaximumLoadDuration.TotalMinutes:0} 分钟；已加载数据保留，可重新加载。");
+                if (IsHistoryContextCurrent)
+                {
+                    ScheduleHistoryRetry();
+                    ShowLoadFailure("获取超时", $"{_loadingStage}超过 {MaximumLoadDuration.TotalMinutes:0} 分钟；已加载数据保留，稍后自动重试。");
+                }
             }
             catch (Exception ex)
             {
@@ -528,19 +568,25 @@ namespace LOL_GameAssistant.BaseViewForm
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
         }
 
-        private async Task LoadHistoryAsync(CancellationToken cancellationToken)
+        private async Task LoadHistoryAsync(CancellationToken cancellationToken, bool historyOnly = false)
         {
             var timer = System.Diagnostics.Stopwatch.StartNew();
-            MatchHistoryResponse? history;
-            try { history = await GetRecentHistoryAsync(_playerPuuid!, cancellationToken); }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-            catch (Exception error)
+            var snapshot = await PlayerHistoryRepository.For(_matchHistoryService).GetBatchAsync(_playerPuuid!, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!IsHistoryContextCurrent) return;
+            if (snapshot.ShouldRetry) ScheduleHistoryRetry();
+            else _historyRetryDelaySeconds = 0;
+            if (!snapshot.Available)
             {
-                if (!IsDisposed) ShowLoadFailure("获取失败", $"战绩列表获取失败：{error.Message}");
+                string hint = snapshot.ShouldRetry ? "，稍后自动重试" : "";
+                ShowLoadFailure("获取失败", $"战绩列表获取失败：{snapshot.Error ?? "战绩摘要暂不可用"}{hint}");
                 return;
             }
-            if (history?.Games?.Games == null || IsDisposed) return;
-            cancellationToken.ThrowIfCancellationRequested();
+            if (historyOnly && snapshot.IsStale && _historySnapshot is { IsStale: true } previous &&
+                previous.AcquiredAt == snapshot.AcquiredAt && RecentEncounterHistory != null) return;
+            var history = snapshot.Data!;
+            _historySnapshot = snapshot;
+            _recentPerformancePublished = false;
             SetRecentEncounterHistory(history);
             RenderVisibleHistory(history);
             await CompleteAssessmentAsync(history);
@@ -633,15 +679,6 @@ namespace LOL_GameAssistant.BaseViewForm
             !RefreshPlayerData && _playerProfileService is LOL_GameAssistant.Infrastructure.LeagueClient.CachedPlayerProfileService cached
                 ? cached.GetRecentAsync(puuid, cancellationToken)
                 : _playerProfileService.GetByPuuidAsync(puuid, cancellationToken);
-
-        /// <summary>读取指定玩家的近期战绩。</summary>
-        private async Task<MatchHistoryResponse?> GetRecentHistoryAsync(string puuid, CancellationToken cancellationToken)
-        {
-            var snapshot = await PlayerHistoryRepository.For(_matchHistoryService).GetBatchAsync(puuid, cancellationToken);
-            if (!snapshot.Available) throw new IOException(snapshot.Error ?? "战绩摘要暂不可用");
-            _historySnapshot = snapshot;
-            return snapshot.Data;
-        }
 
         /// <summary>评分和胜负只读取已获取摘要，不随详情成功数量变化。</summary>
         private Task<RecentModePerformanceAssessment> ApplyLivePerformanceTagAsync(

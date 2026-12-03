@@ -73,7 +73,13 @@ public sealed class PlayerHistoryRepository
                     .WaitAsync(deadline.Token).ConfigureAwait(false);
                 result = new(key.Puuid, data, _clock.GetUtcNow(), data?.Games == null ? HistoryDataState.Unavailable : HistoryDataState.Ready);
             }
-            if (!result.Available) throw new IOException(result.Error ?? "战绩摘要未返回有效数据");
+            if (!result.Available)
+            {
+                Diagnostic?.Invoke($"摘要 {result.State} · {timer.ElapsedMilliseconds}ms");
+                return _snapshots.TryGetValue(key, out var previous)
+                    ? previous with { State = HistoryDataState.Cached, Error = result.Error, IsPermanentFailure = result.IsPermanentFailure }
+                    : result;
+            }
             lock (_cacheGate)
             {
                 if (generation == _generation && _batches.TryGetValue(key, out var pending) && pending == request)
@@ -93,8 +99,9 @@ public sealed class PlayerHistoryRepository
         {
             Diagnostic?.Invoke($"摘要 {error.GetType().Name} · {timer.ElapsedMilliseconds}ms");
             return _snapshots.TryGetValue(key, out var previous)
-                ? previous with { State = HistoryDataState.Cached, Error = error.Message }
-                : new(key.Puuid, null, _clock.GetUtcNow(), HistoryDataState.Unavailable, error.Message);
+                ? previous with { State = HistoryDataState.Cached, Error = error.Message, IsPermanentFailure = PlayerHistorySnapshot.IsPermanent(error) }
+                : new(key.Puuid, null, _clock.GetUtcNow(), HistoryDataState.Unavailable, error.Message)
+                    { IsPermanentFailure = PlayerHistorySnapshot.IsPermanent(error) };
         }
         finally { _batches.TryRemove(new KeyValuePair<(string, string), Lazy<Task<PlayerHistorySnapshot>>>(key, request)); }
     }

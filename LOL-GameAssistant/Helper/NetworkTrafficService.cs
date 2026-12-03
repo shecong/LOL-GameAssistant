@@ -6,14 +6,12 @@ namespace LOL_GameAssistant.Helper;
 public enum NetworkModule
 { Assets, Builds, Augments, Patch, Ranked, Ai, Updates, Rewards, Identity, Lounge, Other, Lcu, Matches, LiveGame, ClientEvents, ClientRpc, LocalAssets }
 
-public sealed record NetworkModuleInfo(NetworkModule Module, string Name, string Description, bool Local = false);
+public sealed record NetworkModuleInfo(NetworkModule Module, string Name, string Description, bool Local = false, bool AlwaysEnabled = false);
 public sealed record TrafficSnapshot(NetworkModuleInfo Info, bool Enabled, long Requests, long Blocked, long Uploaded, long Downloaded);
 
 /// <summary>Counts application payload, excluding protocol headers. Never retains URLs or credentials.</summary>
 public sealed class NetworkTrafficService
 {
-    public static NetworkTrafficService Shared { get; } = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "network-access.json"));
-
     public static IReadOnlyList<NetworkModuleInfo> Modules { get; } = new NetworkModuleInfo[]
     {
         new(NetworkModule.Assets, "图片与游戏资源", "英雄、装备、符文图片及静态数据；本地缓存仍可使用"),
@@ -27,13 +25,17 @@ public sealed class NetworkTrafficService
         new(NetworkModule.Identity, "个性化预览", "客户端边框等个性化预览资源"),
         new(NetworkModule.Lounge, "lol 休息室", "聊天室连接、消息、在线状态与同步"),
         new(NetworkModule.Other, "其他公网访问", "共享请求入口中未归类的公网访问"),
-        new(NetworkModule.Lcu, "客户端基础通信", "本机 LCU 状态及客户端操作；关闭会影响基础功能", true),
-        new(NetworkModule.LocalAssets, "客户端本地资源", "通过本机客户端读取英雄、装备、符文静态资源", true),
-        new(NetworkModule.Matches, "本机战绩查询", "通过本机客户端读取战绩，客户端可能继续向服务器查询", true),
-        new(NetworkModule.LiveGame, "实时对局数据", "本机 2999 对局数据接口", true),
-        new(NetworkModule.ClientEvents, "客户端事件订阅", "本机 WebSocket 事件；关闭会影响状态自动刷新", true),
+        new(NetworkModule.Lcu, "客户端基础通信", "本机 LCU 状态及客户端操作", Local: true, AlwaysEnabled: true),
+        new(NetworkModule.LocalAssets, "客户端本地资源", "通过本机客户端读取英雄、装备、符文静态资源", Local: true, AlwaysEnabled: true),
+        new(NetworkModule.Matches, "本机战绩查询", "通过本机客户端读取战绩，客户端可能继续向服务器查询", Local: true, AlwaysEnabled: true),
+        new(NetworkModule.LiveGame, "实时对局数据", "本机 2999 对局数据接口", Local: true, AlwaysEnabled: true),
+        new(NetworkModule.ClientEvents, "客户端事件订阅", "本机 WebSocket 事件，供客户端状态自动刷新", Local: true, AlwaysEnabled: true),
         new(NetworkModule.ClientRpc, "客户端奖励通信", "本机腾讯客户端 RPC；关闭会影响奖励及商城功能", true)
     };
+
+    private static readonly HashSet<NetworkModule> RequiredModules = Modules.Where(info => info.AlwaysEnabled).Select(info => info.Module).ToHashSet();
+
+    public static NetworkTrafficService Shared { get; } = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "network-access.json"));
 
     private sealed class State
     {
@@ -56,7 +58,12 @@ public sealed class NetworkTrafficService
         SetMonitoringEnabled(monitoringEnabled);
         _path = path;
         if (path == null || !File.Exists(path)) return;
-        try { foreach (var module in JsonSerializer.Deserialize<NetworkModule[]>(File.ReadAllText(path)) ?? []) if (_states.TryGetValue(module, out var state)) state.Enabled = false; }
+        try
+        {
+            // Old versions could persist disables for foundational local traffic.
+            foreach (var module in JsonSerializer.Deserialize<NetworkModule[]>(File.ReadAllText(path)) ?? [])
+                if (!RequiredModules.Contains(module) && _states.TryGetValue(module, out var state)) state.Enabled = false;
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException) { System.Diagnostics.Debug.WriteLine(ex.Message); }
     }
 
@@ -65,6 +72,7 @@ public sealed class NetworkTrafficService
 
     public void SetEnabled(NetworkModule module, bool enabled)
     {
+        if (!enabled && RequiredModules.Contains(module)) return;
         CancellationTokenSource[] active;
         lock (_gate)
         {

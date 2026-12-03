@@ -47,6 +47,52 @@ public sealed class EncounterAndParallelLoadingTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void AutomaticRetryContinuesThroughFailuresAndStopsOnAValidResponse(bool empty) => MatchListScrollingTests.OnUiThread(() =>
+            {
+                int requests = 0;
+                var source = Service<IMatchHistoryService>((_, _) => Task.FromResult<MatchHistoryResponse?>(
+                    ++requests <= 5 ? null : empty ? Page() : Page(1)));
+                using var card = Card("other", source);
+                Pump(card.EnsureDataLoadedAsync());
+                var timer = Field<System.Windows.Forms.Timer>(card, "_historyRetryTimer");
+                foreach (int delay in new[] { 5000, 10000, 20000, 30000, 30000 })
+                {
+                    Assert.True(timer.Enabled);
+                    Assert.Equal(delay, timer.Interval);
+                    Pump(card.RetryHistoryIfScheduledAsync());
+                }
+                Assert.Equal(6, requests);
+                Assert.NotNull(card.RecentEncounterHistory);
+                Assert.False(timer.Enabled);
+            });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AutomaticRetryStopsOnPermanentFailureOrRosterReset(bool resetRoster) => MatchListScrollingTests.OnUiThread(() =>
+            {
+                int requests = 0;
+                var source = Service<IMatchHistoryService>((_, _) =>
+                {
+                    requests++;
+                    return resetRoster ? Task.FromResult<MatchHistoryResponse?>(null) :
+                        Task.FromException<MatchHistoryResponse?>(new HttpRequestException("not found", null, System.Net.HttpStatusCode.NotFound));
+                });
+                using var view = new LiveGameForm(null!, null!, null!, source);
+                var card = Card("other", source);
+                Field<FlowLayoutPanel>(view, "panelTeam1").Controls.Add(card);
+                Pump(card.EnsureDataLoadedAsync());
+                var timer = Field<System.Windows.Forms.Timer>(card, "_historyRetryTimer");
+                Assert.Equal(resetRoster, timer.Enabled);
+                if (resetRoster) view.ResetRosterCache();
+                Assert.False(timer.Enabled);
+                Pump(card.RetryHistoryIfScheduledAsync());
+                Assert.Equal(1, requests);
+            });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void LateOldIdentityResponseCannotOverwriteNewIdentityWaitingState(bool oldSucceeded) => MatchListScrollingTests.OnUiThread(() =>
             {
                 var old = new TaskCompletionSource<MatchHistoryResponse?>();

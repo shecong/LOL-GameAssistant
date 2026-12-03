@@ -39,10 +39,11 @@ public partial class SettingForm
                 _gameKdaAnnouncementEnabled.Checked = latest.GameKdaAnnouncementEnabled;
                 _gameKdaPremadeAnnouncementEnabled.Checked = latest.GameKdaPremadeAnnouncementEnabled;
                 _recommendationEnabled.Checked = latest.Ai.RecommendationEnabled;
-                _overlayEnabled.Checked = latest.Ai.RecommendationOverlayEnabled; _showPopup.Checked = latest.Ai.ShowRecommendationPopup;
+                SyncRecommendationReminder(latest.Ai);
                 swi_auto_refresh.Checked = latest.AutoRefresh;
             }
             finally { _isLoading = loading; }
+            RefreshFeatureSwitchboard();
             ApplySideEffects(latest, applyStartup: false);
             Program.GameMain?.ConfigureQuickShoutHotkeys(latest);
             Program.GameMain?.RefreshMayhemOverlaySetting(); Program.GameMain?.RefreshChampSelectCompanionSetting();

@@ -810,6 +810,33 @@ public sealed class SkinToolsTests
                 Assert.Equal(savedSkin ? 1 : 0, settings.Load().RememberedHeroSkins.Count);
             });
 
+    [Theory]
+    [InlineData(SkinEngineMode.Memory)]
+    [InlineData(SkinEngineMode.File)]
+    public void ManagementSwitchStopsAndRestoresOnlyTheSelectedEngine(SkinEngineMode mode) => MatchListScrollingTests.OnUiThread(() =>
+    {
+        var settings = new Settings();
+        settings.Load().SkinEngineMode = mode;
+        var calls = new List<(SkinEngineMode Mode, bool Enabled)>();
+        var engines = SecondPhaseRegressionTests.Service<ISkinEngineCoordinator>((method, args) =>
+        {
+            if (method.Name == nameof(ISkinEngineCoordinator.IsEnabled)) return settings.Load().SkinEngineMode == (SkinEngineMode)args[0]!;
+            if (method.Name != nameof(ISkinEngineCoordinator.SetEnabledAsync)) return null;
+            var requested = (SkinEngineMode)args[0]!;
+            bool enabled = (bool)args[1]!;
+            calls.Add((requested, enabled));
+            settings.Load().SkinEngineMode = enabled ? requested : SkinEngineMode.None;
+            return Task.CompletedTask;
+        });
+        using var page = new SkinToolsForm(new Core(), settings, EmptySkinResources(), engines: engines);
+        Assert.True(page.ManagementEnabled);
+        SecondPhaseRegressionTests.Pump(page.SetManagementEnabledAsync(false, default));
+        Assert.False(page.ManagementEnabled);
+        SecondPhaseRegressionTests.Pump(page.SetManagementEnabledAsync(true, default));
+        Assert.True(page.ManagementEnabled);
+        Assert.Equal([(mode, false), (mode, true)], calls);
+    });
+
     private static void Refresh(SkinToolsForm page) => ((Task)typeof(SkinToolsForm).GetMethod("RefreshAsync",
         System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(page, null)!).GetAwaiter().GetResult();
 

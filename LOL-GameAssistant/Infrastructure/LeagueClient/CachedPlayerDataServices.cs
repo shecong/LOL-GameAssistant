@@ -175,7 +175,7 @@ internal sealed partial class CachedMatchHistoryService : IMatchHistoryService, 
     public async Task<PlayerHistorySnapshot> ReadSnapshotAsync(string puuid, CancellationToken cancellationToken)
     {
         bool fresh = false;
-        string? failure = null;
+        Exception? failure = null;
         string session = PlayerHistorySession.Key;
         string scope = await _context(cancellationToken).ConfigureAwait(false);
         if (session != PlayerHistorySession.Key) throw new OperationCanceledException("客户端会话已变化。");
@@ -189,11 +189,12 @@ internal sealed partial class CachedMatchHistoryService : IMatchHistoryService, 
                 fresh = true;
                 return new StoredBatch(DateTimeOffset.UtcNow, page);
             }
-            catch (Exception error) { failure = error.Message; throw; }
+            catch (Exception error) { failure = error; throw; }
         }, cancellationToken).ConfigureAwait(false);
         if (session != PlayerHistorySession.Key) throw new OperationCanceledException("客户端会话已变化。");
         return new(puuid, stored?.Data, stored?.AcquiredAt ?? DateTimeOffset.UtcNow,
-            stored == null ? HistoryDataState.Unavailable : fresh ? HistoryDataState.Ready : HistoryDataState.Cached, failure);
+            stored == null ? HistoryDataState.Unavailable : fresh ? HistoryDataState.Ready : HistoryDataState.Cached, failure?.Message)
+            { IsPermanentFailure = failure != null && PlayerHistorySnapshot.IsPermanent(failure) };
     }
 
     public async Task<MatchHistoryResponse?> GetPageAsync(string puuid, int beginIndex, int endIndex, CancellationToken cancellationToken = default)

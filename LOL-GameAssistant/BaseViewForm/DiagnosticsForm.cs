@@ -93,6 +93,9 @@ public sealed class DiagnosticsForm : UserControl, IThemeAware
     private void UpdateDiagnosticsActivity()
     {
         if (IsDisposed || Disposing) return;
+        _updatingEnabled = true;
+        try { _enabled.Checked = RuntimeDiagnostics.Enabled; }
+        finally { _updatingEnabled = false; }
         _timer.Enabled = Visible && RuntimeDiagnostics.Enabled;
         _hint.Text = RuntimeDiagnostics.Enabled ? "运行诊断已开启。状态与诊断日志仅在开启期间记录。"
             : "运行诊断默认关闭，不采集状态或写入诊断日志。需要排查问题时再开启。";

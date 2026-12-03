@@ -505,13 +505,19 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
     private async Task ToggleEnabledAsync(bool enabled)
     {
         if (_switching) return;
+        try { await SetManagementEnabledAsync(enabled, _lifetime.Token); }
+        catch (Exception error) { if (!_disposing) _status.Text = error.Message; }
+    }
+
+    internal async Task SetManagementEnabledAsync(bool enabled, CancellationToken token)
+    {
+        if (_switching) throw new InvalidOperationException("正在切换游戏外换肤，请稍后再试。");
         _switching = true; if (!enabled) _applyRequest?.Cancel(); UpdateControls();
         try
         {
-            await _engines.SetEnabledAsync(SkinEngineMode.File, enabled, _lifetime.Token);
+            await _engines.SetEnabledAsync(SkinEngineMode.File, enabled, token);
             if (!_disposing) _status.Text = enabled ? "游戏外换肤已启用，其他换肤功能已关闭。" : "游戏外换肤已关闭，覆盖进程已停止。";
         }
-        catch (Exception error) { if (!_disposing) _status.Text = error.Message; }
         finally { _switching = false; if (!_disposing) { SyncEnabled(); UpdateControls(); } }
     }
 

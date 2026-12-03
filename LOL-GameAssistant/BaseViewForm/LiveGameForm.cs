@@ -349,6 +349,8 @@ namespace LOL_GameAssistant.BaseViewForm
         /// </summary>
         public void ResetRosterCache(bool clearPartySnapshots = true)
         {
+            foreach (var card in panelTeam1.Controls.OfType<LivePlayerForm>().Concat(panelTeam2.Controls.OfType<LivePlayerForm>()))
+                card.RetireHistoryLoad();
             _visualStatisticsContext = "";
             _visualStatistics.Clear();
             PublishVisualStatistics();

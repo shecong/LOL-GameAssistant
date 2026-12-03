@@ -8,6 +8,7 @@ internal sealed class FileSkinDownloadControl : UserControl, IThemeAware
 {
     private readonly IFileSkinResourceInstaller _installer;
     private readonly Action? _resourcesChanged;
+    private readonly Action<bool>? _updateChanged;
     private readonly IInstalledFileSkinResources? _local;
     private readonly DownloadLocationControl _downloadLocation = new("FileSkinDownloadLocation", "资源下载地址");
     private readonly DownloadLocationControl _installLocation = new("FileSkinInstallLocation", "资源安装目录", directory: true);
@@ -39,10 +40,12 @@ internal sealed class FileSkinDownloadControl : UserControl, IThemeAware
     private DateTime _taskStart = DateTime.UtcNow;
     private string _taskEta = "";
 
-    internal FileSkinDownloadControl(IFileSkinResourceInstaller installer, Action? resourcesChanged = null)
+    internal FileSkinDownloadControl(IFileSkinResourceInstaller installer, Action? resourcesChanged = null,
+        Func<Task<FileSkinResourceUpdate?>>? initialCheck = null, Action<bool>? updateChanged = null)
     {
         _installer = installer;
         _resourcesChanged = resourcesChanged;
+        _updateChanged = updateChanged;
         _local = installer as IInstalledFileSkinResources;
         Dock = DockStyle.Fill;
         _source.Items.AddRange(["自动选源", "服务器", "GitHub"]);
@@ -98,7 +101,7 @@ internal sealed class FileSkinDownloadControl : UserControl, IThemeAware
         _cleanupHistory.Click += async (_, _) => await CleanupHistoryAsync();
         RefreshInstallLocation();
         RefreshDownloadLocation();
-        Load += async (_, _) => await CheckResourceUpdatesAsync();
+        Load += async (_, _) => await CheckResourceUpdatesAsync(initialCheck);
         Disposed += (_, _) => _lifetime.Dispose();
         ApplyTheme(UiTheme.Palette);
     }
@@ -198,7 +201,7 @@ internal sealed class FileSkinDownloadControl : UserControl, IThemeAware
         content.Controls.Add(card, 0, content.RowCount++);
     }
 
-    internal async Task CheckResourceUpdatesAsync()
+    internal async Task CheckResourceUpdatesAsync(Func<Task<FileSkinResourceUpdate?>>? initialCheck = null)
     {
         if (_checking || _request != null || _uninstalling || IsDisposed) return;
         _checking = true;
@@ -206,13 +209,16 @@ internal sealed class FileSkinDownloadControl : UserControl, IThemeAware
         _update.Text = "正在检查资源更新…";
         try
         {
-            var update = await _installer.CheckForUpdatesAsync(_lifetime.Token);
+            var update = initialCheck == null
+                ? await _installer.CheckForUpdatesAsync(_lifetime.Token)
+                : await initialCheck();
             if (IsDisposed) return;
             if (update == null)
             {
                 _update.Text = "未获取到资源版本信息。";
                 return;
             }
+            if (initialCheck == null && update.CheckedOnline) _updateChanged?.Invoke(update.UpdateAvailable);
             _urls = update.Release.Urls;
             RefreshDownloadLocation();
             string patch = string.IsNullOrWhiteSpace(update.Release.GamePatch) ? "" : " · 游戏 " + update.Release.GamePatch;

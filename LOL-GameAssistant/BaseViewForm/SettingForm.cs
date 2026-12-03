@@ -35,6 +35,8 @@ namespace LOL_GameAssistant.BaseViewForm
             BackColor = palette.Surface;
             _settingsSegmented.BackColor = palette.Surface;
             _settingsSegmented.ForeColor = palette.TextPrimary;
+            _settingsSegmented.ForeActive = palette.Accent;
+            _settingsSegmented.BackActive = palette.SurfaceMuted;
             _wallpaperStrength.TrackColor = palette.Border;
             _wallpaperStrength.Fill = palette.Accent;
             _wallpaperStrengthText.ForeColor = palette.TextSecondary;
@@ -57,7 +59,7 @@ namespace LOL_GameAssistant.BaseViewForm
         public void ApplyLanguage()
         {
             HideSettingTips();
-            string[] sections = ["对局自动化", "客户端与数据", "外观与窗口", "喊话", "AI 与推荐", "客户端工具"];
+            string[] sections = ["对局自动化", "客户端与数据", "外观与窗口", "喊话", "AI 与推荐", "客户端工具", "通用管理"];
             for (int index = 0; index < sections.Length && index < _settingsSegmented.Items.Count; index++)
                 _settingsSegmented.Items[index].Text = UiLanguage.T(sections[index]);
             foreach (Control segment in _settingsSegments)
@@ -65,6 +67,7 @@ namespace LOL_GameAssistant.BaseViewForm
             ApplyTips(this, _featureTip);
             ApplyTips(this, toolTip1);
             if (_settingsSegments[5] is ClientToolsForm tools) tools.ApplyLanguage();
+            if (_settingsSegments[GeneralSettingsIndex] is FeatureSwitchboard dashboard) dashboard.ApplyLanguage();
         }
 
         /// <summary>根据设置页可用宽度调整各列大小。</summary>
@@ -103,12 +106,14 @@ namespace LOL_GameAssistant.BaseViewForm
         }
 
         private readonly IGameClientLauncher _gameClientLauncher;
+        private readonly LOL_GameAssistant.Application.ClientFeatures.IPenguPluginService _penguPlugin;
         private readonly IApplicationSettingsStore _settingsStore;
         private readonly ISettingsSecretProtector _settingsSecretProtector;
         private readonly Func<Task<GameShoutSendResult>> _calibrateGameChatWidth;
         private readonly AntdUI.Segmented _settingsSegmented = new();
         private readonly AntdUI.Panel _settingsSegmentHost = new();
-        private readonly Control[] _settingsSegments = new Control[6];
+        private const int GeneralSettingsIndex = 6;
+        private readonly Control[] _settingsSegments = new Control[GeneralSettingsIndex + 1];
         private int _activeSettingsSegment = -1;
         private readonly AntdUI.Input _clientPath = new() { Dock = DockStyle.Fill };
         private readonly AntdUI.Checkbox _autoLaunchClient = new() { Text = "启动助手时直接启动 LOL 客户端", AutoSize = true };
@@ -187,9 +192,11 @@ namespace LOL_GameAssistant.BaseViewForm
             ISettingsSecretProtector settingsSecretProtector,
             LOL_GameAssistant.Application.ClientFeatures.IClientFeatureService? clientFeatures = null,
             ITclsAccountStore? tclsAccounts = null,
-            Func<Task<GameShoutSendResult>>? calibrateGameChatWidth = null)
+            Func<Task<GameShoutSendResult>>? calibrateGameChatWidth = null,
+            LOL_GameAssistant.Application.ClientFeatures.IPenguPluginService? penguPlugin = null)
         {
             _gameClientLauncher = gameClientLauncher;
+            _penguPlugin = penguPlugin ?? AppCompositionRoot.PenguPlugin;
             _settingsStore = settingsStore;
             _settingsSecretProtector = settingsSecretProtector;
             _calibrateGameChatWidth = calibrateGameChatWidth ?? (() =>
@@ -236,6 +243,7 @@ namespace LOL_GameAssistant.BaseViewForm
             await LoadBase();
             if (IsDisposed) return;
             _isLoading = false;
+            RefreshFeatureSwitchboard();
             ApplySideEffects(_config);
             Program.GameMain?.RefreshMayhemOverlaySetting();
             Program.GameMain?.RefreshChampSelectCompanionSetting();
@@ -260,6 +268,7 @@ namespace LOL_GameAssistant.BaseViewForm
             _settingsSegmented.Items.Add(new AntdUI.SegmentedItem { Text = "喊话" });
             _settingsSegmented.Items.Add(new AntdUI.SegmentedItem { Text = "AI 与推荐" });
             _settingsSegmented.Items.Add(new AntdUI.SegmentedItem { Text = "客户端工具" });
+            _settingsSegmented.Items.Add(new AntdUI.SegmentedItem { Text = UiLanguage.T("通用管理") });
             _settingsSegmented.SelectIndexChanged += (_, e) => ShowSettingsSegment(e.Value);
 
             _settingsSegmentHost.Dock = DockStyle.Fill;
@@ -297,6 +306,7 @@ namespace LOL_GameAssistant.BaseViewForm
                         else segment.Visible = i == index;
                     }
                 _activeSettingsSegment = index;
+                RefreshFeatureSwitchboard();
             }
             finally { _settingsSegmentHost.ResumeLayout(true); }
         }
@@ -353,7 +363,8 @@ namespace LOL_GameAssistant.BaseViewForm
                 3 => CreateShoutSegment(),
                 4 => CreateAiSegment(),
                 5 => new ClientToolsForm(_matchFeatures,
-                    AppCompositionRoot.ChampionInsightsService, AppCompositionRoot.ProfileIconService),
+                    AppCompositionRoot.ChampionInsightsService, AppCompositionRoot.ProfileIconService, penguPlugin: _penguPlugin),
+                GeneralSettingsIndex => CreateFeatureSwitchboard(),
                 _ => throw new ArgumentOutOfRangeException(nameof(index))
             };
             // 批量完成尺寸、列宽与主题调整后再统一布局，避免每个属性写入都触发整页重排。
@@ -607,6 +618,7 @@ namespace LOL_GameAssistant.BaseViewForm
                 if (WindowHoldController.HasGameHotkeyConflict(settings))
                     throw new InvalidOperationException("已启用的喊话、KDA 快捷键不能重复或与按住置顶键、对局面板快捷键相同。");
             });
+            RefreshFeatureSwitchboard();
             Program.GameMain?.ConfigureQuickShoutHotkeys(_config);
         }
 
@@ -932,7 +944,6 @@ namespace LOL_GameAssistant.BaseViewForm
             _gameKdaOnePlayerPerLine.Checked = _config.GameKdaOnePlayerPerLine;
             _gameKdaPremadeAnnouncementEnabled.Checked = _config.GameKdaPremadeAnnouncementEnabled;
             _ratingMinimumGames.Value = Math.Clamp(_config.RecentPerformanceMinimumGames, 1, 50);
-            _gameKdaOnePlayerPerLine.Enabled = true;
             _champSelectKdaAnnouncementTemplate.Text = _config.ChampSelectKdaAnnouncementTemplate;
             _provider.SelectedValue = ai.Provider;
             if (_provider.SelectedIndex < 0) _provider.SelectedValue = LOL_GameAssistant.Domain.Settings.AiProvider.OpenAI;
@@ -942,13 +953,13 @@ namespace LOL_GameAssistant.BaseViewForm
             _dynamicSeconds.Value = ai.DynamicRefreshSeconds;
             _aiMinimumSeconds.Value = ai.MinimumRequestSeconds;
             _aiBudget.Value = ai.MatchRequestBudget;
-            _showPopup.Checked = ai.ShowRecommendationPopup;
-            _overlayEnabled.Checked = ai.RecommendationOverlayEnabled;
+            SyncRecommendationReminder(ai);
             _overlayPosition.SelectedIndex = OverlayPositionToIndex(ai.RecommendationOverlayPosition);
             _overlayOffsetX.Value = ai.RecommendationOverlayOffsetX;
             _overlayOffsetY.Value = ai.RecommendationOverlayOffsetY;
             _overlayDuration.Value = ai.RecommendationOverlayDurationSeconds;
             _apiKeyStatus.Text = string.IsNullOrWhiteSpace(ai.EncryptedApiKey) ? "未保存" : "已加密保存在当前 Windows 用户下";
+            RefreshFeatureSwitchboard();
         }
 
         /// <summary>只提交填写完成的 AI 连接与密钥，其他设置通过各自的自动保存路径处理。</summary>

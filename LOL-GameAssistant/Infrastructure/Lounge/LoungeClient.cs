@@ -111,14 +111,19 @@ public sealed partial class LoungeClient(LoungeLcuReader local) : IDisposable
 
     public void SetPreferences(bool dnd, bool quiet, bool pentakills, bool legendary, bool promotions)
     {
-        var updated = _settings with
+        UpdatePreferences(settings => settings with
         {
             DoNotDisturb = dnd,
             QuietInGame = quiet,
             AnnouncePentakills = pentakills,
             AnnounceLegendary = legendary,
             AnnouncePromotions = promotions
-        };
+        });
+    }
+
+    internal void UpdatePreferences(Func<LoungeSettings, LoungeSettings> update)
+    {
+        var updated = update(_settings);
         updated.Save(); _settings = updated; Notify();
     }
 

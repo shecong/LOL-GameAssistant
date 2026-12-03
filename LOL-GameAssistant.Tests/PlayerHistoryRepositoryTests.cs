@@ -44,9 +44,30 @@ public sealed class PlayerHistoryRepositoryTests
         source.Page = _ => Task.FromException<MatchHistoryResponse?>(new IOException("offline"));
         var fallback = await repository.GetBatchAsync("a");
         Assert.True(fallback.IsStale);
+        Assert.True(fallback.ShouldRetry);
         Assert.Equal(fresh.AcquiredAt, fallback.AcquiredAt);
         Assert.Single(fallback.Data!.Games!.Games);
         Assert.Equal(2, source.PageCalls);
+    }
+
+    [Theory]
+    [InlineData(401, true)]
+    [InlineData(429, true)]
+    [InlineData(503, true)]
+    [InlineData(403, false)]
+    [InlineData(404, false)]
+    public async Task CachedFallbackPreservesRetryDecision(int status, bool shouldRetry)
+    {
+        var source = new Source();
+        var repository = new PlayerHistoryRepository(source);
+        var fresh = await repository.GetBatchAsync("a");
+        Assert.False(fresh.ShouldRetry);
+        source.Page = _ => Task.FromException<MatchHistoryResponse?>(
+            new HttpRequestException("failed", null, (System.Net.HttpStatusCode)status));
+        var fallback = await repository.GetBatchAsync("a", refresh: true);
+        Assert.True(fallback.IsStale);
+        Assert.True(fallback.Available);
+        Assert.Equal(shouldRetry, fallback.ShouldRetry);
     }
 
     [Fact]

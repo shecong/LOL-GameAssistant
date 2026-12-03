@@ -117,6 +117,7 @@ public partial class SettingForm
             WindowWallpaper?.Apply(_config);
             ReportWallpaperError(error);
             SyncWallpaperControls();
+            if (IsApplyingAllFeatureSwitches) throw;
             return false;
         }
         WindowWallpaper?.Apply(_config, reloadImage);
@@ -184,7 +185,7 @@ public partial class SettingForm
     private void ReportWallpaperError(Exception error)
     {
         RuntimeDiagnostics.WriteException(error);
-        if (FindForm() is { } owner)
+        if (!IsApplyingAllFeatureSwitches && FindForm() is { } owner)
             UiMessage.error(owner, UiLanguage.T("背景图片操作失败") + " · " + error.Message);
     }
 }

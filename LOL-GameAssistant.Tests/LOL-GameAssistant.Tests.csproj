@@ -18,7 +18,7 @@
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinPackKeys.cs" Link="Infrastructure\Skins\SkinPackKeys.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinPackBuilder.cs" Link="Infrastructure\Skins\SkinPackBuilder.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinPackGenerationProgress.cs" Link="Infrastructure\Skins\SkinPackGenerationProgress.cs" />
-    <PackageReference Include="ZstdSharp.Port" Version="0.8.6" />
+    <PackageReference Include="ZstdSharp.Port" Version="0.9.1" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\Wad\WadFile.cs" Link="Infrastructure\Skins\Wad\WadFile.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\Wad\WadPatcher.cs" Link="Infrastructure\Skins\Wad\WadPatcher.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\Wad\ChampionBaseStore.cs" Link="Infrastructure\Skins\Wad\ChampionBaseStore.cs" />

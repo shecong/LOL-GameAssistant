@@ -20,6 +20,8 @@ public sealed record PlayerHistorySnapshot
     public string DataWarning { get; }
     public bool Available { get; }
     public bool IsStale => State == HistoryDataState.Cached;
+    public bool IsPermanentFailure { get; init; }
+    public bool ShouldRetry => State != HistoryDataState.Ready && !IsPermanentFailure;
     public bool IsCompleteHistory => false;
     public DateTimeOffset? OldestGame { get; }
     public DateTimeOffset? LatestGame { get; }
@@ -38,6 +40,13 @@ public sealed record PlayerHistorySnapshot
         OldestGame = dates.Length == 0 ? null : DateTimeOffset.FromUnixTimeMilliseconds(dates.Min());
         LatestGame = dates.Length == 0 ? null : DateTimeOffset.FromUnixTimeMilliseconds(dates.Max());
     }
+
+    internal static bool IsPermanent(Exception error) => error switch
+    {
+        NotSupportedException or ArgumentException or InvalidOperationException => true,
+        HttpRequestException { StatusCode: { } status } => (int)status is 400 or 403 or 404 or 410 or 422,
+        _ => false
+    };
 }
 
 public interface IPlayerHistorySnapshotSource

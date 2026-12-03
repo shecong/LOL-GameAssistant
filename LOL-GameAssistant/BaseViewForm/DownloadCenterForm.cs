@@ -22,6 +22,7 @@ internal sealed class DownloadCenterForm : UserControl, IThemeAware
     private readonly AntdUI.Button[] _buttons = new AntdUI.Button[Categories.Length];
     private readonly Control?[] _pages = new Control?[Categories.Length];
     private readonly Func<Control>[] _factories;
+    private readonly UiRequestScope _lifetime = new();
     private int _selected = -1;
 
     internal bool IsInstallingAppUpdate => _pages[(int)DownloadCategory.App] is AppDownloadsControl { IsInstalling: true };
@@ -33,12 +34,25 @@ internal sealed class DownloadCenterForm : UserControl, IThemeAware
         Name = "DownloadCenter";
         Dock = DockStyle.Fill;
         Font = new Font(UiMetrics.FontFamily, 10);
+        Task<FileSkinResourceUpdate?>? initialSkinCheck = null;
+        // The detail page reuses the sidebar's first check instead of fetching the manifest twice.
+        Task<FileSkinResourceUpdate?> GetInitialSkinCheck(IFileSkinResourceInstaller installer) =>
+            initialSkinCheck ??= CheckInitialSkinUpdateAsync(installer);
+        async Task<FileSkinResourceUpdate?> CheckInitialSkinUpdateAsync(IFileSkinResourceInstaller installer)
+        {
+            var update = await installer.CheckForUpdatesAsync(_lifetime.Token);
+            if (update is { CheckedOnline: true } && !IsDisposed)
+                SetUpdateBadge(DownloadCategory.FileSkins, update.UpdateAvailable);
+            return update;
+        }
+
         _factories =
         [
             () => new AppDownloadsControl(updates),
             () => skins == null
                 ? new AntdUI.Label { Text = "换肤资源下载组件不可用。", Dock = DockStyle.Top, Height = 42 }
-                : new FileSkinDownloadControl(skins, resourcesInstalled),
+                : new FileSkinDownloadControl(skins, resourcesInstalled, () => GetInitialSkinCheck(skins),
+                    available => SetUpdateBadge(DownloadCategory.FileSkins, available)),
             () => CreatePenguPage(loader, plugin, penguInitialization, penguStartupCheck, available =>
             {
                 SetPenguUpdateAvailable(available);
@@ -74,7 +88,42 @@ internal sealed class DownloadCenterForm : UserControl, IThemeAware
         layout.Controls.Add(_sidebar, 0, 0);
         layout.Controls.Add(_detail, 1, 0);
         Controls.Add(layout);
-        Load += (_, _) => { if (_selected < 0) SelectCategory(DownloadCategory.App); };
+        Load += async (_, _) =>
+        {
+            RefreshAppUpdateBadge();
+            if (_selected < 0) SelectCategory(DownloadCategory.App);
+            if (skins == null) return;
+            var token = _lifetime.Token;
+            try { await GetInitialSkinCheck(skins); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception error) { RuntimeDiagnostics.Report("换肤资源", "检查失败", error.Message); }
+        };
+        AppUpdateChecker.AvailabilityChanged += OnAppUpdateAvailabilityChanged;
+        Disposed += (_, _) =>
+        {
+            AppUpdateChecker.AvailabilityChanged -= OnAppUpdateAvailabilityChanged;
+            _lifetime.Dispose();
+        };
+    }
+
+    private void OnAppUpdateAvailabilityChanged(object? sender, EventArgs e)
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        if (InvokeRequired) BeginInvoke(RefreshAppUpdateBadge);
+        else RefreshAppUpdateBadge();
+    }
+
+    private void RefreshAppUpdateBadge()
+    {
+        if (!IsDisposed) SetUpdateBadge(DownloadCategory.App, AppUpdateChecker.AvailableRelease != null);
+    }
+
+    private void SetUpdateBadge(DownloadCategory category, bool available)
+    {
+        var button = _buttons[(int)category];
+        button.BadgeBack = Color.FromArgb(200, 70, 25);
+        button.Badge = available ? "!" : null;
+        button.AccessibleDescription = available ? UiLanguage.T("有更新") : null;
     }
 
     internal void SetPenguUpdateAvailable(bool available) =>

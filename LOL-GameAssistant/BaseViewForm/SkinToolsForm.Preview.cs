@@ -74,6 +74,10 @@ public sealed partial class SkinToolsForm
     private CancellationTokenSource? _previewCancellation;
     private string _previewKey = "";
 
+    private Action<int>? _selectManagementPage;
+
+    internal void ShowManagementPage(int index) => _selectManagementPage?.Invoke(index);
+
     private void BuildSkinNavigation(Control heroPage)
     {
         var navigation = _skinNavigation;
@@ -123,6 +127,7 @@ public sealed partial class SkinToolsForm
                 tabs[i].ForeColor = i == index ? Color.White : ForeColor;
             }
         }
+        _selectManagementPage = SelectPage;
         SelectPage(0);
         _heroSkinTab.Click += (_, _) => SelectPage(0);
         _fileSkinTab.Click += (_, _) => SelectPage(4);

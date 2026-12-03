@@ -1,5 +1,6 @@
 using LOL_GameAssistant.BaseViewForm;
 using LOL_GameAssistant.Helper;
+using System.Text.Json;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;
@@ -25,6 +26,19 @@ public sealed class TrafficMonitorTests
                     typeof(AntdUI.Table).GetMethod(method, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(grid, [click]);
                 Assert.False(traffic.IsEnabled(NetworkModule.Ai));
                 Assert.True(traffic.IsEnabled(NetworkModule.Builds));
+                var modules = NetworkTrafficService.Modules.ToList();
+                int requiredIndex = modules.FindIndex(info => info.Module == NetworkModule.Lcu);
+                grid.ScrollLine(requiredIndex + 1, true);
+                System.Windows.Forms.Application.DoEvents();
+                var protectedCell = grid.CellRectangle(requiredIndex + 1, 0);
+                var blockedClick = new MouseEventArgs(MouseButtons.Left, 1,
+                    protectedCell.X + protectedCell.Width / 2, protectedCell.Y + protectedCell.Height / 2 - grid.ScrollBar.ValueY, 0);
+                Assert.True(grid.ClientRectangle.Contains(blockedClick.Location), $"Cell {protectedCell}, viewport {grid.ClientRectangle}, scroll {grid.ScrollBar.ValueY}");
+                foreach (string method in new[] { "OnMouseDown", "OnMouseUp" })
+                    typeof(AntdUI.Table).GetMethod(method, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(grid, [blockedClick]);
+                Assert.True(traffic.IsEnabled(NetworkModule.Lcu));
+                var protectedRow = rows.GetValue(requiredIndex)!;
+                Assert.True(Assert.IsType<bool>(protectedRow.GetType().GetProperty("Access")!.GetValue(protectedRow)));
                 Children(page).OfType<AntdUI.Button>().Single(b => b.Text!.StartsWith("弱网模式")).PerformClick();
                 Assert.All(traffic.Snapshot().Where(s => !s.Info.Local), s => Assert.False(s.Enabled));
                 Assert.All(traffic.Snapshot().Where(s => s.Info.Local), s => Assert.True(s.Enabled));
@@ -49,6 +63,36 @@ public sealed class TrafficMonitorTests
                 }
                 UiTheme.SetMode("System");
             });
+
+    [Fact]
+    public void RequiredModulesIgnoreLegacyDisabledEntriesAndCannotBeTurnedOff()
+    {
+        var folder = Directory.CreateTempSubdirectory("traffic-required-");
+        try
+        {
+            string path = Path.Combine(folder.FullName, "network-access.json");
+            NetworkModule[] required = [NetworkModule.Lcu, NetworkModule.LocalAssets, NetworkModule.Matches,
+                NetworkModule.LiveGame, NetworkModule.ClientEvents];
+            string legacy = JsonSerializer.Serialize<NetworkModule[]>([.. required, NetworkModule.Ai]);
+            File.WriteAllText(path, legacy);
+            var traffic = new NetworkTrafficService(path);
+
+            foreach (var module in required)
+            {
+                Assert.True(traffic.IsEnabled(module));
+                traffic.SetEnabled(module, false);
+                Assert.True(traffic.IsEnabled(module));
+            }
+            Assert.Equal(legacy, File.ReadAllText(path));
+            Assert.False(traffic.IsEnabled(NetworkModule.Ai));
+            traffic.SetEnabled(NetworkModule.ClientRpc, false);
+            var reopened = new NetworkTrafficService(path);
+            Assert.All(required, module => Assert.True(reopened.IsEnabled(module)));
+            Assert.False(reopened.IsEnabled(NetworkModule.Ai));
+            Assert.False(reopened.IsEnabled(NetworkModule.ClientRpc));
+        }
+        finally { folder.Delete(recursive: true); }
+    }
 
     [Fact]
     public void LogMenuLoadsAndReusesTrafficPage() => MatchListScrollingTests.OnUiThread(() =>

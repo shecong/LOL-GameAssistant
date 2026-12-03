@@ -99,6 +99,7 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
         {
             initialSettings = settings.Update(config => config.SkinCoreEnabled = true);
         }
+        RememberSkinMode(initialSettings.SkinEngineMode);
         _enabled.Checked = initialSettings.SkinEngineMode == SkinEngineMode.Memory && initialSettings.SkinCoreEnabled;
         _core.SetEnabled(_enabled.Checked);
         InitializeCameraAutomation();
@@ -142,6 +143,7 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
     {
         if (_disposing || IsDisposed) return;
         if (InvokeRequired) { try { BeginInvoke(SkinEngineChanged); } catch (InvalidOperationException) { } return; }
+        RememberSkinMode(_settings.Load().SkinEngineMode);
         _syncingEnabled = true; try { _enabled.Checked = _skinEngines.IsEnabled(SkinEngineMode.Memory); } finally { _syncingEnabled = false; }
         if (!_core.Enabled) { ResetSession(); UpdateActivity(); }
         UpdateButtons();
@@ -156,22 +158,51 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
         finally { requests.Dispose(); }
     }
 
+    private SkinEngineMode? _lastManagedSkinMode;
+
+    private void RememberSkinMode(SkinEngineMode mode)
+    {
+        if (mode is SkinEngineMode.File or SkinEngineMode.Memory) _lastManagedSkinMode = mode;
+    }
+
+    internal bool ManagementEnabled =>
+        _skinEngines.IsEnabled(SkinEngineMode.Memory) || _skinEngines.IsEnabled(SkinEngineMode.File);
+
+    internal async Task SetManagementEnabledAsync(bool enabled, CancellationToken token)
+    {
+        RememberSkinMode(_settings.Load().SkinEngineMode);
+        var mode = _lastManagedSkinMode ?? SkinEngineMode.Memory;
+        if (mode == SkinEngineMode.File)
+        {
+            var browser = Controls.OfType<DeferredPageHost>()
+                .SelectMany(host => host.Controls.OfType<FileSkinBrowserForm>()).FirstOrDefault();
+            if (browser != null) await browser.SetManagementEnabledAsync(enabled, token);
+            else await _skinEngines.SetEnabledAsync(mode, enabled, token);
+        }
+        else await SetMemoryEnabledAsync(enabled, token);
+    }
+
     private async Task ToggleEnabledAsync()
     {
         try
         {
-            bool enabled = _enabled.Checked;
-            await _skinEngines.SetEnabledAsync(SkinEngineMode.Memory, enabled);
-            if (!enabled) SetCameraToggle(false);
+            await SetMemoryEnabledAsync(_enabled.Checked);
         }
         catch (Exception ex)
         {
             _syncingEnabled = true; try { _enabled.Checked = _core.Enabled; } finally { _syncingEnabled = false; }
             _status.Text = ex.Message; return;
         }
+    }
+
+    private async Task SetMemoryEnabledAsync(bool enabled, CancellationToken token = default)
+    {
+        await _skinEngines.SetEnabledAsync(SkinEngineMode.Memory, enabled, token);
+        if (IsDisposed || _disposing) return;
+        if (!enabled) SetCameraToggle(false);
         _skinNotice?.Hide(); ResetSession(); UpdateActivity();
         HotkeySettingsChanged?.Invoke();
-        _status.Text = UiLanguage.T(_enabled.Checked ? "功能已启用，等待读取当前对局。" : "功能已关闭；已开始的请求可能已执行，当前皮肤不会自动还原。");
+        _status.Text = UiLanguage.T(enabled ? "功能已启用，等待读取当前对局。" : "功能已关闭；已开始的请求可能已执行，当前皮肤不会自动还原。");
     }
 
     private void UpdateActivity()

@@ -174,6 +174,19 @@ namespace LOL_GameAssistant
 
         public void ShowCoachPage() => tabs1.SelectedIndex = CoachTabIndex;
 
+        internal Infrastructure.Lounge.LoungeClient LoungePreferences => _lounge;
+
+        internal bool ManagedSkinEnabled => _skinTools.ManagementEnabled;
+
+        internal Task SetManagedSkinEnabledAsync(bool enabled, CancellationToken token) =>
+            _skinTools.SetManagementEnabledAsync(enabled, token);
+
+        internal void ShowSkinManagementPage(int section)
+        {
+            tabs1.SelectedIndex = tabs1.Pages.IndexOf(_skinTab);
+            _skinTools.ShowManagementPage(section);
+        }
+
         public void ShowLoungePage() => tabs1.SelectedIndex = tabs1.Pages.IndexOf(_loungeTab);
 
         public void ShowSettingsPage() => tabs1.SelectedIndex = tabs1.Pages.IndexOf(tabPage5);
@@ -904,7 +917,7 @@ namespace LOL_GameAssistant
                 case "lobby":
                     _ = CaptureRankedLpAsync(start: false);
                     StopPhaseDataLoad();
-                    liveGameForm.ClearPartySnapshots();
+                    liveGameForm.ResetRosterCache();
                     //在大厅,如果有开启自动对局,则自动开启
                     _ = TryAutoMatchAsync();
                     _ = liveGameForm.AddView(force: true);

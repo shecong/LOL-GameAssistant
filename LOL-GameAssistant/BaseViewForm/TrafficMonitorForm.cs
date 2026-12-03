@@ -64,9 +64,11 @@ public sealed class TrafficMonitorForm : UserControl, IThemeAware
             _grid.Columns.Add(new AntdUI.Column(key, title) { Width = width, LineBreak = key == "Description" });
         _grid.SizeChanged += (_, _) => _grid.Columns[2].Width = Math.Max(320, _grid.ClientSize.Width - 831).ToString();
         _grid.DataSource = _rows;
+        foreach (var row in _rows.Where(row => row.AlwaysEnabled)) _grid.SetRowEnable(row, false, false);
         _grid.CheckedChanged += (_, e) =>
         {
             if (_refreshing || e.Record is not TrafficRow row) return;
+            if (row.AlwaysEnabled) { RefreshSnapshot(); return; }
             try { _traffic.SetEnabled(row.Module, e.Value); RefreshSnapshot(); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             { RefreshSnapshot(); _summary.Text = "保存网络设置失败：" + ex.Message; }
@@ -107,6 +109,9 @@ public sealed class TrafficMonitorForm : UserControl, IThemeAware
     private void UpdateMonitoringActivity()
     {
         if (IsDisposed || Disposing) return;
+        _updatingMonitoring = true;
+        try { _monitoring.Checked = _traffic.MonitoringEnabled; }
+        finally { _updatingMonitoring = false; }
         _timer.Enabled = Visible && _traffic.MonitoringEnabled;
         _previous.Clear(); _lastTick = Environment.TickCount64;
         RefreshSnapshot();
@@ -114,7 +119,7 @@ public sealed class TrafficMonitorForm : UserControl, IThemeAware
 
     private void ChangeAll(bool enabled, bool publicOnly)
     {
-        try { foreach (var info in NetworkTrafficService.Modules.Where(m => !publicOnly || !m.Local)) _traffic.SetEnabled(info.Module, enabled); RefreshSnapshot(); }
+        try { foreach (var info in NetworkTrafficService.Modules.Where(m => !m.AlwaysEnabled && (!publicOnly || !m.Local))) _traffic.SetEnabled(info.Module, enabled); RefreshSnapshot(); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         { RefreshSnapshot(); _summary.Text = "保存网络设置失败：" + ex.Message; }
     }
@@ -166,7 +171,9 @@ public sealed class TrafficMonitorForm : UserControl, IThemeAware
     {
         public NetworkModule Module => info.Module;
         public string Name => info.Name;
-        public string Description => (info.Local ? "[本机] " : "[公网] ") + info.Description;
+        public bool AlwaysEnabled => info.AlwaysEnabled;
+        public string Description => (info.Local ? "[本机] " : "[公网] ") + info.Description +
+            (AlwaysEnabled ? " · " + UiLanguage.T("基础功能，始终开启") : "");
         private bool _access;
         public bool Access { get => _access; set => Set(ref _access, value); }
         private string _requests = "0", _blocked = "0", _upload = "0 B", _download = "0 B", _rate = "0 B/s / 0 B/s";

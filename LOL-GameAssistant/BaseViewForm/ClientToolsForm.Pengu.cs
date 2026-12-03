@@ -6,6 +6,15 @@ namespace LOL_GameAssistant.BaseViewForm;
 
 public sealed partial class ClientToolsForm
 {
+    private Control? _penguCard;
+
+    internal void ShowPenguSettings()
+    {
+        _toolsNavigation.SelectIndex = 1;
+        if (_penguCard?.Parent?.Parent is ScrollableControl viewport)
+            viewport.ScrollControlIntoView(_penguCard);
+    }
+
     private Control CreatePenguPluginCard()
     {
         IPenguPluginService plugin = _penguPlugin;
@@ -14,6 +23,7 @@ public sealed partial class ClientToolsForm
         var clientOptions = new PenguClientOptionsService(() => Path.Combine(Path.GetDirectoryName(loader.Prepare().CorePath)!, "config"));
         PenguPluginStatusForm? checkWindow = null;
         var card = Card("客户端视觉插件（Pengu）", 610, out FlowLayoutPanel body);
+        _penguCard = card;
         var status = Caption("", 650);
         status.Height = 80;
         var enabled = new AntdUI.Checkbox { Text = "启用视觉功能", AutoSize = true, Checked = true };
@@ -168,6 +178,18 @@ public sealed partial class ClientToolsForm
         try { ReadSettings(); status.Text = plugin.Inspect().Message; }
         catch (Exception error) { status.Text = error.Message; }
         loadingSettings = false;
+        card.VisibleChanged += (_, _) =>
+        {
+            if (!card.Visible || plugin.PluginsDirectory.Length == 0) return;
+            loadingSettings = true;
+            try
+            {
+                if (plugin.Inspect() is { Installed: true })
+                    enabled.Checked = new PenguVisualSettingsService(() => plugin.PluginsDirectory).Read().Enabled;
+            }
+            catch (Exception error) { status.Text = error.Message; }
+            finally { loadingSettings = false; }
+        };
         foreach (var option in new[] { enabled, badges, players, counters, navigation, wallpaperEnabled }) option.CheckedChanged += (_, _) => SaveNow();
         foreach (var option in new[] { optimized, lowSpec, silent, riotApi, insecure }) option.CheckedChanged += (_, _) =>
         {

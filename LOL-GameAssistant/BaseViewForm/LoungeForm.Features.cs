@@ -20,19 +20,33 @@ public sealed partial class LoungeForm
     private readonly AntdUI.Button _mentionButton = new() { Text = "@成员", AutoSize = true };
     private readonly List<AntdUI.Button> _featureButtons = [];
 
+    private bool _syncingPreferences;
+
+    private void SyncLoungePreferences()
+    {
+        _syncingPreferences = true;
+        try
+        {
+            var settings = _client.Settings;
+            _dnd.Checked = settings.DoNotDisturb;
+            _quiet.Checked = settings.QuietInGame;
+            _pentakill.Checked = settings.AnnouncePentakills;
+            _legendary.Checked = settings.AnnounceLegendary;
+            _promotion.Checked = settings.AnnouncePromotions;
+        }
+        finally { _syncingPreferences = false; }
+    }
+
     private Control BuildPreferences()
     {
         var bar = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, AutoScroll = true };
-        var settings = _client.Settings;
-        _dnd.Checked = settings.DoNotDisturb;
-        _quiet.Checked = settings.QuietInGame;
-        _pentakill.Checked = settings.AnnouncePentakills;
-        _legendary.Checked = settings.AnnounceLegendary;
-        _promotion.Checked = settings.AnnouncePromotions;
+        SyncLoungePreferences();
+        VisibleChanged += (_, _) => { if (Visible) SyncLoungePreferences(); };
         bar.Controls.AddRange([_dnd, _quiet, _pentakill, _legendary, _promotion]);
         foreach (var checkbox in new[] { _dnd, _quiet, _pentakill, _legendary, _promotion })
             checkbox.CheckedChanged += (_, _) =>
             {
+                if (_syncingPreferences) return;
                 try
                 {
                     _client.SetPreferences(_dnd.Checked, _quiet.Checked, _pentakill.Checked, _legendary.Checked, _promotion.Checked);

@@ -1,5 +1,6 @@
 using LOL_GameAssistant.Application.ApplicationInfo;
 using LOL_GameAssistant.Application.ClientFeatures;
+using LOL_GameAssistant.Application.Skins;
 using LOL_GameAssistant.BaseViewForm;
 using LOL_GameAssistant.Domain.ApplicationInfo;
 using LOL_GameAssistant.Helper;
@@ -13,6 +14,74 @@ namespace LOL_GameAssistant.UiTests;
 [Collection("Window theme")]
 public sealed class DownloadCenterTests
 {
+    [Fact]
+    public void AppAndFileSkinUpdatesAreMarkedBeforeOpeningTheirDetails() => MatchListScrollingTests.OnUiThread(() =>
+    {
+        var previous = AppUpdateChecker.AvailableRelease;
+        var release = new UpdateRelease(new Version(99, 7, 1), "v99.7.1", "https://example.test/releases", "");
+        var resourceRelease = new FileSkinResourceRelease("26.1202.1", "16.23", "", []);
+        var available = new FileSkinResourceUpdate(resourceRelease, "26.1116.1", true, true, "");
+        var initial = new TaskCompletionSource<FileSkinResourceUpdate?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int checks = 0;
+        var next = available with { CheckedOnline = false, UpdateAvailable = false, Message = "离线" };
+        var files = Service<IFileSkinResourceInstaller>((method, _) => method.Name switch
+        {
+            "CheckForUpdatesAsync" => ++checks == 1 ? initial.Task : Task.FromResult<FileSkinResourceUpdate?>(next),
+            "DownloadResourcesAsync" => Task.CompletedTask,
+            _ => throw new InvalidOperationException(method.Name)
+        });
+        try
+        {
+            AppUpdateChecker.SetAvailableRelease(release);
+            using var page = new DownloadCenterForm(
+                Service<IUpdateReleaseService>((_, _) => throw new InvalidOperationException()), files,
+                Service<IPenguLocalLoaderService>((_, _) => throw new InvalidOperationException()),
+                Service<IPenguPluginService>((_, _) => throw new InvalidOperationException()),
+                Service<IClientFeatureService>((_, _) => Task.FromResult<string?>(null)), () => { });
+            using var host = new Form { ClientSize = new Size(1000, 650), ShowInTaskbar = false };
+            page.SelectCategory(DownloadCategory.Replays);
+            host.Controls.Add(page);
+            host.Show();
+
+            var app = Find<AntdUI.Button>(page, "DownloadCategoryApp");
+            var skins = Find<AntdUI.Button>(page, "DownloadCategoryFileSkins");
+            Assert.Equal("!", app.Badge);
+            Assert.Null(skins.Badge);
+            Assert.Equal(1, checks);
+            Assert.Empty(page.Controls.Find("AppDownloadVersion", true));
+            Assert.Empty(page.Controls.Find("FileSkinResourceUpdate", true));
+            initial.SetResult(available);
+            PumpUntil(() => skins.Badge == "!");
+            Assert.Equal("!", app.Badge);
+            foreach (var button in new[] { app, skins })
+            {
+                using var image = new Bitmap(button.Width, button.Height);
+                button.DrawToBitmap(image, new Rectangle(Point.Empty, button.Size));
+                Assert.True(Enumerable.Range(button.Width / 2, button.Width - button.Width / 2)
+                    .Any(x => Enumerable.Range(0, button.Height)
+                        .Any(y => image.GetPixel(x, y).ToArgb() == Color.FromArgb(200, 70, 25).ToArgb())),
+                    $"The update badge for {button.Name} must be painted on the right of the label.");
+            }
+
+            skins.PerformClick();
+            Assert.Equal(1, checks);
+            Assert.Contains("26.1116.1 → 26.1202.1", Find<AntdUI.Label>(page, "FileSkinResourceUpdate").Text);
+            Find<AntdUI.Button>(page, "FileSkinCheckResourceUpdates").PerformClick();
+            Assert.Equal("!", skins.Badge); // An offline result cannot overwrite a confirmed update.
+            next = available with { InstalledVersion = resourceRelease.Version, UpdateAvailable = false };
+            Find<AntdUI.Button>(page, "FileSkinDownloadResources").PerformClick();
+            Assert.Equal(3, checks);
+            Assert.Null(skins.Badge);
+            Assert.Equal("!", app.Badge);
+
+            AppUpdateChecker.SetAvailableRelease(null);
+            Assert.Null(app.Badge);
+            AppUpdateChecker.SetAvailableRelease(release);
+            Assert.Equal("!", app.Badge);
+        }
+        finally { AppUpdateChecker.SetAvailableRelease(previous); }
+    });
+
     [Fact]
     public void MainNavigationAndMatchShortcutOpenTheCorrectDownloadPage() => MatchListScrollingTests.OnUiThread(() =>
     {

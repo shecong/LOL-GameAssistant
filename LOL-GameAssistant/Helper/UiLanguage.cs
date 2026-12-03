@@ -78,6 +78,7 @@ internal static class UiLanguage
         ["外观与窗口"] = "Appearance & Window",
         ["游戏路径与资源管理"] = "Game path and resources",
         ["下载中心"] = "Downloads",
+        ["有更新"] = "Update available",
         ["前往下载中心"] = "Open Downloads",
         ["助手更新"] = "App Updates",
         ["游戏外换肤资源"] = "File Skin Resources",
