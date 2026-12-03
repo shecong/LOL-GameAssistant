@@ -16,14 +16,29 @@ internal sealed class ChampionSelectSessionCache
     private long _epoch;
     private readonly Dictionary<string, (DateTimeOffset At, Task<HashSet<int>?> Request)> _championSets = new();
 
+    /// <summary>会话被推送或清空时触发；处理器运行在 LCU WebSocket 线程，必须快且自行兜底异常。</summary>
+    internal event Action? Changed;
+
     internal long Revision
     { get { lock (_sync) return _revision; } }
 
     internal void Clear()
-    { lock (_sync) { _revision++; _epoch++; _value = null; _pending = null; _updated = default; _championSets.Clear(); } }
+    {
+        lock (_sync) { _revision++; _epoch++; _value = null; _pending = null; _updated = default; _championSets.Clear(); }
+        RaiseChanged();
+    }
 
     internal long Epoch
     { get { lock (_sync) return _epoch; } }
+
+    /// <summary>
+    /// 返回最近一次事件推送的会话快照，不发起任何 LCU 请求。
+    /// 皮肤意图轮询需要零 IO 的读路径，因此只暴露内存中的值。
+    /// </summary>
+    internal bool TryGetCurrent(out ChampSelectSession? session)
+    {
+        lock (_sync) { session = _value; return _value is not null; }
+    }
 
     internal Task<HashSet<int>?> GetChampionSetAsync(string route, Func<CancellationToken, Task<HashSet<int>?>> load, CancellationToken token)
     {
@@ -47,7 +62,19 @@ internal sealed class ChampionSelectSessionCache
             var parsed = JsonConvert.DeserializeObject<ChampSelectSession>(data); if (parsed == null) return;
             lock (_sync) { _revision++; _value = parsed; _updated = DateTimeOffset.UtcNow; _fromEvent = true; }
         }
-        catch (JsonException) { }
+        catch (JsonException) { return; }
+        RaiseChanged();
+    }
+
+    private void RaiseChanged()
+    {
+        Action? handler = Changed;
+        if (handler == null) return;
+        foreach (Action item in handler.GetInvocationList())
+        {
+            try { item(); }
+            catch { /* 订阅方异常不能中断 WebSocket 接收循环 */ }
+        }
     }
 
     internal Task<ChampSelectSession?> GetAsync(Func<CancellationToken, Task<ChampSelectSession?>> load, CancellationToken token)

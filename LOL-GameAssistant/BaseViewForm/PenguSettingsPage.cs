@@ -1,29 +1,58 @@
 using LOL_GameAssistant.Application.ClientFeatures;
-using LOL_GameAssistant.Bootstrap;
+using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Infrastructure.Pengu;
+using static LOL_GameAssistant.BaseViewForm.ClientToolControls;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
-public sealed partial class ClientToolsForm
+internal sealed class PenguSettingsPage : UserControl, IThemeAware
 {
-    private Control? _penguCard;
+    private readonly AntdUI.Label _feedback = new() { Dock = DockStyle.Bottom, Height = 32, Padding = new Padding(12, 7, 12, 0) };
+    private readonly Control _card;
+    private readonly UiToolTip _tip = new() { AutoPopDelay = 16000, InitialDelay = 320, ReshowDelay = 120, ShowAlways = true };
 
-    internal void ShowPenguSettings()
+    public PenguSettingsPage(IPenguPluginService plugin, IPenguLocalLoaderService loader, Func<Control, bool>? confirmUninstall = null)
     {
-        _toolsNavigation.SelectIndex = 1;
-        if (_penguCard?.Parent?.Parent is ScrollableControl viewport)
-            viewport.ScrollControlIntoView(_penguCard);
+        Name = "penguSettingsPage";
+        var viewport = new AntdUI.Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(0, 0, 8, 0), Radius = 0 };
+        var content = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1, Padding = new Padding(12)
+        };
+        content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _card = CreatePenguPluginCard(plugin, loader, confirmUninstall ?? (origin => DownloadLocationControl.Confirm(origin,
+            UiLanguage.T("卸载视觉插件"), UiLanguage.T("此操作将删除插件文件、视觉设置及导入的壁纸，保留 Loader 和其他插件。请先完全退出 LOL 客户端。"))));
+        content.RowStyles.Add(new RowStyle(SizeType.Absolute, _card.Height + 12));
+        content.Controls.Add(_card, 0, 0);
+        viewport.Controls.Add(content);
+        Controls.Add(viewport);
+        Controls.Add(_feedback);
+        Disposed += (_, _) => _tip.Dispose();
     }
 
-    private Control CreatePenguPluginCard()
+    public void ApplyTheme(ThemePalette palette)
     {
-        IPenguPluginService plugin = _penguPlugin;
-        IPenguLocalLoaderService loader = AppCompositionRoot.PenguLocalLoader;
-        var settingsService = new PenguVisualSettingsService(() => loader.Prepare().PluginsDirectory);
+        BackColor = palette.Surface;
+        ForeColor = palette.TextPrimary;
+        _card.BackColor = palette.SurfaceRaised;
+        _card.ForeColor = palette.TextPrimary;
+        _feedback.BackColor = palette.Surface;
+        _feedback.ForeColor = palette.TextSecondary;
+    }
+
+    private void SetStatus(string text, bool success)
+    {
+        _feedback.Text = text;
+        _feedback.ForeColor = success ? Color.FromArgb(42, 125, 74) : Color.FromArgb(190, 55, 55);
+    }
+
+    private Control CreatePenguPluginCard(IPenguPluginService plugin, IPenguLocalLoaderService loader, Func<Control, bool> confirmUninstall)
+    {
+        var settingsService = new PenguVisualSettingsService(() => plugin.PluginsDirectory);
         var clientOptions = new PenguClientOptionsService(() => Path.Combine(Path.GetDirectoryName(loader.Prepare().CorePath)!, "config"));
         PenguPluginStatusForm? checkWindow = null;
         var card = Card("客户端视觉插件（Pengu）", 610, out FlowLayoutPanel body);
-        _penguCard = card;
         var status = Caption("", 650);
         status.Height = 80;
         var enabled = new AntdUI.Checkbox { Text = "启用视觉功能", AutoSize = true, Checked = true };
@@ -37,22 +66,44 @@ public sealed partial class ClientToolsForm
         var silent = new AntdUI.Checkbox { Text = "静默模式", AutoSize = true };
         var riotApi = new AntdUI.Checkbox { Text = "Riot Client API", AutoSize = true };
         var insecure = new AntdUI.Checkbox { Text = "不安全模式", AutoSize = true };
-        Tip(optimized, "调整客户端浏览器的后台调度，关闭部分统计、组件更新等后台功能。实际效果因设备而异。\n自动保存，重启 LOL 客户端后生效。");
-        Tip(lowSpec, "减少客户端界面过渡动画，关闭平滑滚动，并开启客户端低配设置，适合希望减少界面特效的设备。\n自动保存，重启 LOL 客户端后生效。");
-        Tip(silent, "抑制客户端自动激活和置顶，减少窗口抢占焦点；对局结束后可能需要手动切回客户端。此选项用于窗口行为，不控制音量。\n自动保存，重启 LOL 客户端后生效。");
+        _tip.SetToolTip(optimized, "调整客户端浏览器的后台调度，关闭部分统计、组件更新等后台功能。实际效果因设备而异。\n自动保存，重启 LOL 客户端后生效。");
+        _tip.SetToolTip(lowSpec, "减少客户端界面过渡动画，关闭平滑滚动，并开启客户端低配设置，适合希望减少界面特效的设备。\n自动保存，重启 LOL 客户端后生效。");
+        _tip.SetToolTip(silent, "抑制客户端自动激活和置顶，减少窗口抢占焦点；对局结束后可能需要手动切回客户端。此选项用于窗口行为，不控制音量。\n自动保存，重启 LOL 客户端后生效。");
         bool loadingSettings = true;
         bool updatingImage = false;
         var saveDelay = new System.Windows.Forms.Timer { Interval = 600 };
-        var mode = Select(180);
+        var mode = CreateSelect(180);
         AddSelectItems(mode, "自动识别", "峡谷 / 排位", "极地大乱斗", "斗魂竞技场", "无限火力");
         mode.SelectedIndex = 0;
         var wallpaper = Input("图片直链，或选择本地图片", 620, "");
+        wallpaper.Name = "penguWallpaper";
         var imageName = Caption("未设置壁纸", 620);
         string selectedName = "";
         string refreshNonce = "";
+        var uninstall = new AntdUI.Button
+        {
+            Name = "penguUninstall", Text = "卸载视觉插件", AutoSize = true, Height = 32,
+            Margin = new Padding(4), Padding = new Padding(9, 2, 9, 2), Type = AntdUI.TTypeMini.Error, Enabled = false
+        };
+        var visualControls = new List<Control> { enabled, badges, players, counters, navigation, wallpaperEnabled, mode, wallpaper };
+        var nativeControls = new[] { optimized, lowSpec, silent, riotApi, insecure };
+        string? displayedDirectory = null;
+        bool installed = false;
+        void Refresh(bool reload = false)
+        {
+            var state = plugin.Inspect();
+            status.Text = state.Message;
+            bool changed = displayedDirectory != plugin.PluginsDirectory || installed != state.Installed;
+            displayedDirectory = plugin.PluginsDirectory;
+            installed = state.Installed;
+            uninstall.Enabled = installed;
+            foreach (Control control in visualControls) control.Enabled = installed;
+            foreach (Control control in nativeControls) control.Enabled = installed;
+            if (changed || reload) ReadSettings();
+        }
         void Run(Action action, string message)
         {
-            try { action(); status.Text = plugin.Inspect().Message; SetStatus(message, true); }
+            try { action(); Refresh(); SetStatus(message, true); }
             catch (PenguLoaderConflictException error)
             {
                 SetStatus(PenguLoaderConflictException.Summary, false);
@@ -86,7 +137,7 @@ public sealed partial class ClientToolsForm
             loadingSettings = true;
             try
             {
-                var settings = settingsService.Read();
+                var settings = installed ? settingsService.Read() : new PenguVisualSettings();
                 refreshNonce = settings.RefreshNonce;
                 enabled.Checked = settings.Enabled; badges.Checked = settings.ShowBadges;
                 players.Checked = settings.ShowPlayerStats; counters.Checked = settings.ShowCounters; navigation.Checked = settings.HideNavigation;
@@ -94,7 +145,7 @@ public sealed partial class ClientToolsForm
                 mode.SelectedIndex = Array.IndexOf(new[] { "auto", "ranked", "aram", "arena", "urf" }, settings.TierMode);
                 wallpaper.Text = settings.WallpaperUrl; selectedName = settings.WallpaperName;
                 imageName.Text = selectedName.Length > 0 ? selectedName : "";
-                var native = clientOptions.Read();
+                var native = installed && plugin.PluginsDirectory.Length > 0 ? clientOptions.Read() : new PenguClientOptions();
                 optimized.Checked = native.OptimizedClient; lowSpec.Checked = native.LowSpecMode;
                 silent.Checked = native.SilentMode; riotApi.Checked = native.RiotClientApi; insecure.Checked = native.InsecureMode;
             }
@@ -103,8 +154,13 @@ public sealed partial class ClientToolsForm
         void SaveNow()
         {
             saveDelay.Stop();
-            if (loadingSettings || updatingImage) return;
-            Run(() => { Install(); settingsService.Save(Values()); }, "视觉设置已更新。");
+            if (loadingSettings || updatingImage || !installed) return;
+            Run(() =>
+            {
+                if (!plugin.Inspect().Installed)
+                    throw new InvalidOperationException("视觉插件已卸载，未保存设置。");
+                settingsService.Save(Values());
+            }, "视觉设置已更新。");
         }
 
         body.Controls.Add(Button("前往下载中心", (_, _) => DownloadCenterForm.TryOpen(this, DownloadCategory.Pengu)));
@@ -115,6 +171,17 @@ public sealed partial class ClientToolsForm
             loader.SetActivated(true, replaceLocalPengu: true);
         }, "已激活，请重启 LOL 客户端。此后直接从本软件控制视觉功能。")));
         body.Controls.Add(Button("停用客户端加载", (_, _) => Run(() => loader.SetActivated(false), "已停用加载入口，下次启动客户端生效。")));
+        uninstall.Click += (_, _) =>
+        {
+            if (!confirmUninstall(this)) return;
+            saveDelay.Stop();
+            Run(() =>
+            {
+                plugin.Uninstall(deletePluginData: true);
+                if (checkWindow is { IsDisposed: false }) checkWindow.Close();
+            }, UiLanguage.T("已卸载视觉插件并删除其设置与导入的壁纸。"));
+        };
+        body.Controls.Add(uninstall);
         body.SetFlowBreak(body.Controls[^1], true);
         body.Controls.Add(enabled); body.Controls.Add(badges); body.Controls.Add(players); body.Controls.Add(counters);
         body.SetFlowBreak(body.Controls[^1], true);
@@ -130,13 +197,12 @@ public sealed partial class ClientToolsForm
         body.SetFlowBreak(body.Controls[^1], true);
         body.Controls.Add(wallpaper);
         body.SetFlowBreak(body.Controls[^1], true);
-        body.Controls.Add(Button("选择本地图片", (_, _) =>
+        var pickImage = Button("选择本地图片", (_, _) =>
         {
             using var picker = new OpenFileDialog { Title = "选择客户端壁纸", Filter = "图片|*.png;*.jpg;*.jpeg;*.bmp;*.gif|所有文件|*.*" };
             if (picker.ShowDialog(FindForm()) != DialogResult.OK) return;
             Run(() =>
             {
-                Install();
                 var settings = settingsService.ImportWallpaper(picker.FileName, Values());
                 updatingImage = true;
                 try { wallpaper.Text = settings.WallpaperUrl; selectedName = settings.WallpaperName; wallpaperEnabled.Checked = true; }
@@ -144,20 +210,24 @@ public sealed partial class ClientToolsForm
                 imageName.Text = selectedName;
                 settingsService.Save(Values());
             }, "壁纸已更新。");
-        }));
-        body.Controls.Add(Button("清除壁纸", (_, _) =>
+        });
+        body.Controls.Add(pickImage); visualControls.Add(pickImage);
+        var clearImage = Button("清除壁纸", (_, _) =>
         {
             updatingImage = true;
             try { wallpaper.Text = ""; selectedName = ""; imageName.Text = ""; }
             finally { updatingImage = false; }
             SaveNow();
-        }));
+        });
+        body.Controls.Add(clearImage); visualControls.Add(clearImage);
         body.SetFlowBreak(body.Controls[^1], true);
-        body.Controls.Add(Button("刷新视觉数据", (_, _) => Run(() =>
+        var refreshData = Button("刷新视觉数据", (_, _) => Run(() =>
         {
-            Install(); refreshNonce = Guid.NewGuid().ToString("N"); settingsService.Save(Values());
-        }, "已发送刷新请求，客户端加载后会重新获取数据并重试壁纸。")));
-        body.Controls.Add(Button("恢复默认视觉", (_, _) => Run(() => { Install(); settingsService.Save(new()); ReadSettings(); }, "已恢复默认视觉设置。")));
+            refreshNonce = Guid.NewGuid().ToString("N"); settingsService.Save(Values());
+        }, "已发送刷新请求，客户端加载后会重新获取数据并重试壁纸。"));
+        body.Controls.Add(refreshData); visualControls.Add(refreshData);
+        var reset = Button("恢复默认视觉", (_, _) => Run(() => { settingsService.Save(new()); ReadSettings(); }, "已恢复默认视觉设置。"));
+        body.Controls.Add(reset); visualControls.Add(reset);
         body.SetFlowBreak(body.Controls[^1], true);
         body.Controls.Add(imageName);
         body.SetFlowBreak(body.Controls[^1], true);
@@ -171,29 +241,25 @@ public sealed partial class ClientToolsForm
         {
             using var picker = new FolderBrowserDialog { Description = "选择 PenguLoader 源码根目录", SelectedPath = loader.SourceDirectory };
             if (picker.ShowDialog(FindForm()) != DialogResult.OK) return;
-            Run(() => { loader.SelectDirectory(picker.SelectedPath); Install(); ReadSettings(); }, "已切换本地视觉内核，请重新激活并重启客户端。");
+            Run(() => { loader.SelectDirectory(picker.SelectedPath); Install(); Refresh(reload: true); }, "已切换本地视觉内核，请重新激活并重启客户端。");
         }));
         body.SetFlowBreak(body.Controls[^1], true);
         body.Controls.Add(status);
-        try { ReadSettings(); status.Text = plugin.Inspect().Message; }
-        catch (Exception error) { status.Text = error.Message; }
+        void RefreshSafely(bool reload = false)
+        {
+            try { Refresh(reload); }
+            catch (Exception error) { status.Text = error.Message; }
+        }
+        RefreshSafely(reload: true);
         loadingSettings = false;
         card.VisibleChanged += (_, _) =>
         {
-            if (!card.Visible || plugin.PluginsDirectory.Length == 0) return;
-            loadingSettings = true;
-            try
-            {
-                if (plugin.Inspect() is { Installed: true })
-                    enabled.Checked = new PenguVisualSettingsService(() => plugin.PluginsDirectory).Read().Enabled;
-            }
-            catch (Exception error) { status.Text = error.Message; }
-            finally { loadingSettings = false; }
+            if (card.Visible) RefreshSafely(reload: true);
         };
         foreach (var option in new[] { enabled, badges, players, counters, navigation, wallpaperEnabled }) option.CheckedChanged += (_, _) => SaveNow();
-        foreach (var option in new[] { optimized, lowSpec, silent, riotApi, insecure }) option.CheckedChanged += (_, _) =>
+        foreach (var option in nativeControls) option.CheckedChanged += (_, _) =>
         {
-            if (loadingSettings) return;
+            if (loadingSettings || !installed) return;
             try
             {
                 clientOptions.Save(new()
@@ -215,14 +281,14 @@ public sealed partial class ClientToolsForm
         mode.SelectedIndexChanged += (_, _) => SaveNow();
         wallpaper.TextChanged += (_, _) =>
         {
-            if (loadingSettings || updatingImage) return;
+            if (loadingSettings || updatingImage || !installed) return;
             selectedName = ""; imageName.Text = "";
             saveDelay.Stop(); saveDelay.Start();
         };
         saveDelay.Tick += (_, _) => SaveNow();
         wallpaper.Leave += (_, _) => { if (saveDelay.Enabled) SaveNow(); };
         var refresh = new System.Windows.Forms.Timer { Interval = 3000 };
-        refresh.Tick += (_, _) => { if (card.Visible) { try { status.Text = plugin.Inspect().Message; } catch (Exception error) { status.Text = error.Message; } } };
+        refresh.Tick += (_, _) => { if (card.Visible) RefreshSafely(); };
         refresh.Start();
         card.Disposed += (_, _) => { refresh.Dispose(); saveDelay.Dispose(); if (checkWindow is { IsDisposed: false }) checkWindow.Close(); };
         return card;

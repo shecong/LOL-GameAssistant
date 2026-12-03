@@ -63,11 +63,7 @@ public partial class SettingForm
             _settingsSegmented.SelectIndex = index;
             ShowSettingsSegment(index);
         }
-        void OpenPengu()
-        {
-            OpenSegment(5);
-            if (_settingsSegments[5] is ClientToolsForm tools) tools.ShowPenguSettings();
-        }
+        void OpenPengu() => OpenSegment(PenguSettingsIndex);
         bool AiEnabled() => _config.Ai.RecommendationEnabled;
 
         var plugin = _penguPlugin;
@@ -183,7 +179,7 @@ public partial class SettingForm
                     enabled =>
                     {
                         if (!TryReadPengu(out var current))
-                            throw new InvalidOperationException(UiLanguage.T("Pengu 插件不可用，请先在客户端工具中配置。"));
+                            throw new InvalidOperationException(UiLanguage.T("Pengu 插件不可用，请先在客户端视觉插件页配置。"));
                         penguVisuals.Save(current! with { Enabled = enabled });
                     }, () => !_isLoading && TryReadPengu(out _)),
                 Link("Pengu", "客户端视觉插件（Pengu）", "管理客户端视觉、英雄评级、玩家数据、英雄克制、导航与壁纸；安装和加载需要在原页确认。", OpenPengu),

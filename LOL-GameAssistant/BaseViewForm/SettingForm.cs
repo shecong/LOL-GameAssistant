@@ -59,7 +59,7 @@ namespace LOL_GameAssistant.BaseViewForm
         public void ApplyLanguage()
         {
             HideSettingTips();
-            string[] sections = ["对局自动化", "客户端与数据", "外观与窗口", "喊话", "AI 与推荐", "客户端工具", "通用管理"];
+            var sections = SettingsSections;
             for (int index = 0; index < sections.Length && index < _settingsSegmented.Items.Count; index++)
                 _settingsSegmented.Items[index].Text = UiLanguage.T(sections[index]);
             foreach (Control segment in _settingsSegments)
@@ -112,7 +112,10 @@ namespace LOL_GameAssistant.BaseViewForm
         private readonly Func<Task<GameShoutSendResult>> _calibrateGameChatWidth;
         private readonly AntdUI.Segmented _settingsSegmented = new();
         private readonly AntdUI.Panel _settingsSegmentHost = new();
-        private const int GeneralSettingsIndex = 6;
+        private const int PenguSettingsIndex = 6;
+        private const int GeneralSettingsIndex = 7;
+        private static readonly string[] SettingsSections =
+            ["对局自动化", "客户端与数据", "外观与窗口", "喊话", "AI 与推荐", "客户端工具", "客户端视觉插件", "通用管理"];
         private readonly Control[] _settingsSegments = new Control[GeneralSettingsIndex + 1];
         private int _activeSettingsSegment = -1;
         private readonly AntdUI.Input _clientPath = new() { Dock = DockStyle.Fill };
@@ -262,13 +265,8 @@ namespace LOL_GameAssistant.BaseViewForm
             _settingsSegmented.Font = new Font(UiMetrics.FontFamily, 11F, FontStyle.Bold);
             _settingsSegmented.Full = false;
             _settingsSegmented.Margin = new Padding(10, 8, 10, 6);
-            _settingsSegmented.Items.Add(new AntdUI.SegmentedItem { Text = "对局自动化" });
-            _settingsSegmented.Items.Add(new AntdUI.SegmentedItem { Text = "客户端与数据" });
-            _settingsSegmented.Items.Add(new AntdUI.SegmentedItem { Text = "外观与窗口" });
-            _settingsSegmented.Items.Add(new AntdUI.SegmentedItem { Text = "喊话" });
-            _settingsSegmented.Items.Add(new AntdUI.SegmentedItem { Text = "AI 与推荐" });
-            _settingsSegmented.Items.Add(new AntdUI.SegmentedItem { Text = "客户端工具" });
-            _settingsSegmented.Items.Add(new AntdUI.SegmentedItem { Text = UiLanguage.T("通用管理") });
+            foreach (string section in SettingsSections)
+                _settingsSegmented.Items.Add(new AntdUI.SegmentedItem { Text = UiLanguage.T(section) });
             _settingsSegmented.SelectIndexChanged += (_, e) => ShowSettingsSegment(e.Value);
 
             _settingsSegmentHost.Dock = DockStyle.Fill;
@@ -363,7 +361,8 @@ namespace LOL_GameAssistant.BaseViewForm
                 3 => CreateShoutSegment(),
                 4 => CreateAiSegment(),
                 5 => new ClientToolsForm(_matchFeatures,
-                    AppCompositionRoot.ChampionInsightsService, AppCompositionRoot.ProfileIconService, penguPlugin: _penguPlugin),
+                    AppCompositionRoot.ChampionInsightsService, AppCompositionRoot.ProfileIconService),
+                PenguSettingsIndex => new PenguSettingsPage(_penguPlugin, AppCompositionRoot.PenguLocalLoader),
                 GeneralSettingsIndex => CreateFeatureSwitchboard(),
                 _ => throw new ArgumentOutOfRangeException(nameof(index))
             };

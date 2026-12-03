@@ -60,14 +60,27 @@ public sealed class FileSkinSlotSelectionTests
     public async Task WaitsForTwoMatchingFreshSelectionReads()
     {
         var samples = new Queue<string?>([Session(266, 266000), Session(266, 266007), Session(266, 266007)]);
-        Assert.Equal(7, await FileSkinSlotSelection.ReadStableSlotAsync(266, _ => Task.FromResult(samples.Dequeue()), default));
+        Assert.Equal(7, await FileSkinSlotSelection.ReadStableSlotAsync(266, _ => Task.FromResult(samples.Dequeue()),
+            default, minimumObserveMs: 0, sampleDelayMs: 10, maxSamples: 4));
         Assert.Empty(samples);
+    }
+
+    [Fact]
+    public async Task IgnoresTheTransientUnownedSelectionUntilItSettles()
+    {
+        // 未拥有皮肤：先出现点击值 266007，随后被服务器回退到 266000。
+        var samples = new Queue<string?>([
+            Session(266, 266007), Session(266, 266007), Session(266, 266000), Session(266, 266000),
+        ]);
+        Assert.Equal(0, await FileSkinSlotSelection.ReadStableSlotAsync(266, _ => Task.FromResult(samples.Dequeue()),
+            default, minimumObserveMs: 400, sampleDelayMs: 100, maxSamples: 6));
     }
 
     [Fact]
     public async Task DoesNotFallBackToDefaultWithUnstableSelection()
     {
-        var samples = new Queue<string?>([Session(35, 35000), null, Session(35, 35000)]);
-        Assert.Null(await FileSkinSlotSelection.ReadStableSlotAsync(35, _ => Task.FromResult(samples.Dequeue()), default));
+        var samples = new Queue<string?>([Session(35, 35000), null, Session(35, 35000), null, Session(35, 35000), null]);
+        Assert.Null(await FileSkinSlotSelection.ReadStableSlotAsync(35, _ => Task.FromResult(samples.Dequeue()),
+            default, minimumObserveMs: 0, sampleDelayMs: 10, maxSamples: 6));
     }
 }

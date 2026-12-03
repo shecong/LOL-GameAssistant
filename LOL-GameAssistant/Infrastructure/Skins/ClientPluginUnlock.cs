@@ -1,0 +1,250 @@
+using System.IO.Hashing;
+using System.Security.Cryptography;
+
+namespace LOL_GameAssistant.Infrastructure.Skins;
+
+/// <summary>
+/// 选人页皮肤/炫彩解锁补丁：在本地客户端插件包里就地替换选人页 JS。
+///
+/// 客户端会校验每个 chunk 的 xxh3_64（存在 TOC 条目的最后 8 字节），
+/// 所以替换后必须重算校验并重排后续偏移，否则启动会报
+/// "WadFile chunk verification failed"。
+///
+/// 这里只认已知原版哈希：版本不匹配直接拒绝，绝不写坏别人的客户端。
+/// </summary>
+public static class ClientPluginUnlock
+{
+    public sealed record Target(string Plugin, string Title, ulong EntryHash,
+        string OriginalSha256, string PatchedSha256, string ResourceName);
+
+    public sealed record Outcome(string Plugin, string Title, bool Ok, string Message);
+
+    public static readonly Target[] Targets =
+    [
+        new("rcp-fe-lol-champ-select", "选人页插件包", 0x3e2f7f1cfed3f682,
+            "D55DCFAE48CC075527A8914EC421A90638EE5E0A8B3CAD1EB0918F5463D47645",
+            "7C80B7C967F7E8598870C31A352A5F340CD8D1425676468EBE0C911DC2F5A1E3",
+            "champ-select.js"),
+        new("rcp-fe-lol-jade", "Jade 界面包", 0x63b1c7e55bed3614,
+            "7196DFABB113619DBE0B8B1A537989F58D77D2BB0CF101D3B22102AF06D45461",
+            "0BC6F1A9805E8CC5D5F47C5E00333DDF594D36CE490AC9E71912E98A252EA6A5",
+            "jade.js")
+    ];
+
+    public static string? ResolveClientDirectory(string? gamePath)
+    {
+        if (string.IsNullOrWhiteSpace(gamePath)) return null;
+        string path = Path.GetFullPath(gamePath);
+        // 传进来的可能是游戏目录（…\Game）或客户端目录本身。
+        if (Directory.Exists(Path.Combine(path, "Plugins"))) return path;
+        string parent = Path.GetFullPath(Path.Combine(path, ".."));
+        string client = Path.Combine(parent, "LeagueClient");
+        if (Directory.Exists(Path.Combine(client, "Plugins"))) return client;
+        if (Directory.Exists(Path.Combine(path, "LeagueClient", "Plugins"))) return Path.Combine(path, "LeagueClient");
+        return null;
+    }
+
+    public static bool IsClientRunning() =>
+        System.Diagnostics.Process.GetProcessesByName("LeagueClient").Length > 0 ||
+        System.Diagnostics.Process.GetProcessesByName("LeagueClientUx").Length > 0;
+
+    public static string WadPath(string clientDirectory, Target target) =>
+        Path.Combine(clientDirectory, "Plugins", target.Plugin, "assets.wad");
+
+    public static string BackupPath(string clientDirectory, Target target) =>
+        WadPath(clientDirectory, target) + ".sc-original";
+
+    /// <summary>状态：patched / original / unknown / missing。</summary>
+    public static IReadOnlyList<(Target Target, string State, string Sha256)> Inspect(string clientDirectory)
+    {
+        var result = new List<(Target, string, string)>(Targets.Length);
+        foreach (Target target in Targets)
+        {
+            string path = WadPath(clientDirectory, target);
+            if (!File.Exists(path))
+            {
+                result.Add((target, "missing", ""));
+                continue;
+            }
+            string sha = HashFile(path);
+            string state = string.Equals(sha, target.PatchedSha256, StringComparison.OrdinalIgnoreCase) ? "patched"
+                : string.Equals(sha, target.OriginalSha256, StringComparison.OrdinalIgnoreCase) ? "original"
+                : "unknown";
+            result.Add((target, state, sha));
+        }
+        return result;
+    }
+
+    /// <summary>写入补丁；客户端必须已退出。返回每个包的结果。</summary>
+    public static IReadOnlyList<Outcome> Apply(string clientDirectory, Action<string>? progress = null)
+    {
+        var outcomes = new List<Outcome>(Targets.Length);
+        foreach (Target target in Targets)
+        {
+            string path = WadPath(clientDirectory, target);
+            if (!File.Exists(path))
+            {
+                outcomes.Add(new Outcome(target.Plugin, target.Title, false, "找不到插件包：" + path));
+                continue;
+            }
+            progress?.Invoke($"正在检查 {target.Title}…");
+            string sha = HashFile(path);
+            if (string.Equals(sha, target.PatchedSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                outcomes.Add(new Outcome(target.Plugin, target.Title, true, "已是最新补丁"));
+                continue;
+            }
+            if (!string.Equals(sha, target.OriginalSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                outcomes.Add(new Outcome(target.Plugin, target.Title, false,
+                    $"版本不匹配（{sha[..16]}），当前客户端不是补丁适配版本"));
+                continue;
+            }
+            try
+            {
+                progress?.Invoke($"正在写入 {target.Title}…");
+                byte[] replacement = ReadResource(target.ResourceName);
+                string temp = path + ".sc-temp";
+                BuildPatchedWad(path, temp, target.EntryHash, replacement);
+                string resultSha = HashFile(temp);
+                if (!string.Equals(resultSha, target.PatchedSha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    File.Delete(temp);
+                    outcomes.Add(new Outcome(target.Plugin, target.Title, false,
+                        $"生成结果校验失败（{resultSha[..16]}）"));
+                    continue;
+                }
+                string backup = BackupPath(clientDirectory, target);
+                if (!File.Exists(backup)) File.Copy(path, backup, overwrite: false);
+                File.Move(temp, path, overwrite: true);
+                outcomes.Add(new Outcome(target.Plugin, target.Title, true, "已写入补丁"));
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                outcomes.Add(new Outcome(target.Plugin, target.Title, false, error.Message));
+            }
+        }
+        return outcomes;
+    }
+
+    /// <summary>从备份还原原版。</summary>
+    public static IReadOnlyList<Outcome> Restore(string clientDirectory)
+    {
+        var outcomes = new List<Outcome>(Targets.Length);
+        foreach (Target target in Targets)
+        {
+            string path = WadPath(clientDirectory, target);
+            string backup = BackupPath(clientDirectory, target);
+            if (!File.Exists(backup))
+            {
+                outcomes.Add(new Outcome(target.Plugin, target.Title, false, "没有原版备份"));
+                continue;
+            }
+            try
+            {
+                File.Copy(backup, path, overwrite: true);
+                outcomes.Add(new Outcome(target.Plugin, target.Title, true, "已还原原版"));
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                outcomes.Add(new Outcome(target.Plugin, target.Title, false, error.Message));
+            }
+        }
+        return outcomes;
+    }
+
+    private static string HashFile(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return Convert.ToHexString(SHA256.HashData(stream));
+    }
+
+    private static byte[] ReadResource(string name)
+    {
+        var assembly = typeof(ClientPluginUnlock).Assembly;
+        string? full = assembly.GetManifestResourceNames()
+            .FirstOrDefault(item => item.EndsWith(name, StringComparison.OrdinalIgnoreCase));
+        if (full is null) throw new InvalidOperationException("缺少内嵌补丁资源：" + name);
+        using Stream stream = assembly.GetManifestResourceStream(full)
+            ?? throw new InvalidOperationException("无法读取内嵌补丁资源：" + name);
+        using var buffer = new MemoryStream((int)stream.Length);
+        stream.CopyTo(buffer);
+        return buffer.ToArray();
+    }
+
+    /// <summary>按原 TOC 顺序重建 WAD：替换目标条目、重算 xxh3、重排偏移、16 字节对齐。</summary>
+    private static void BuildPatchedWad(string sourcePath, string outputPath, ulong entryHash, byte[] replacement)
+    {
+        byte[] source = File.ReadAllBytes(sourcePath);
+        if (source.Length < 272) throw new InvalidDataException("WAD 头部不完整");
+        int count = BitConverter.ToInt32(source, 268);
+        if (count <= 0 || count > 100_000) throw new InvalidDataException($"WAD 条目数异常：{count}");
+        const int HeaderSize = 272;
+        const int EntrySize = 32;
+        long payloadStart = HeaderSize + (long)count * EntrySize;
+        if (payloadStart % 16 != 0) payloadStart += 16 - payloadStart % 16;
+        if (payloadStart > source.Length) throw new InvalidDataException("WAD 目录越界");
+
+        var hashes = new ulong[count];
+        var offsets = new long[count];
+        var sizes = new int[count];
+        var replaced = new bool[count];
+        bool anyReplaced = false;
+
+        for (int index = 0; index < count; index++)
+        {
+            int entry = HeaderSize + index * EntrySize;
+            hashes[index] = BitConverter.ToUInt64(source, entry);
+            long offset = BitConverter.ToUInt32(source, entry + 8);
+            int size = BitConverter.ToInt32(source, entry + 12);
+            if (offset < 0 || size < 0 || offset + size > source.Length)
+                throw new InvalidDataException($"WAD 条目越界：index={index}");
+            offsets[index] = offset;
+            sizes[index] = size;
+            if (hashes[index] == entryHash)
+            {
+                replaced[index] = true;
+                sizes[index] = replacement.Length;
+                anyReplaced = true;
+            }
+        }
+        if (!anyReplaced) throw new InvalidDataException("目标条目不存在，客户端版本可能已变化");
+
+        var toc = new byte[count * EntrySize];
+        var newOffsets = new long[count];
+        long cursor = payloadStart;
+        for (int index = 0; index < count; index++)
+        {
+            ReadOnlySpan<byte> blob = replaced[index]
+                ? replacement
+                : source.AsSpan((int)offsets[index], sizes[index]);
+            ulong checksum = XxHash3.HashToUInt64(blob);
+            newOffsets[index] = cursor;
+            cursor += sizes[index];
+
+            int entry = index * EntrySize;
+            BitConverter.TryWriteBytes(toc.AsSpan(entry, 8), hashes[index]);
+            BitConverter.TryWriteBytes(toc.AsSpan(entry + 8, 4), (uint)newOffsets[index]);
+            BitConverter.TryWriteBytes(toc.AsSpan(entry + 12, 4), (uint)sizes[index]);
+            // 原始 meta：uncompressed(u32) + type(u32) + checksum(u64)
+            Buffer.BlockCopy(source, HeaderSize + entry + 16, toc, entry + 16, 16);
+            if (replaced[index])
+            {
+                BitConverter.TryWriteBytes(toc.AsSpan(entry + 16, 4), (uint)replacement.Length);
+                BitConverter.TryWriteBytes(toc.AsSpan(entry + 20, 4), 0u); // type = 0（存储）
+            }
+            BitConverter.TryWriteBytes(toc.AsSpan(entry + 24, 8), checksum);
+        }
+
+        using var output = new FileStream(outputPath, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20);
+        output.Write(source, 0, HeaderSize);
+        output.Write(toc, 0, toc.Length);
+        long missing = payloadStart - (HeaderSize + (long)count * EntrySize);
+        if (missing > 0) output.Write(new byte[missing], 0, (int)missing);
+        for (int index = 0; index < count; index++)
+        {
+            if (replaced[index]) output.Write(replacement, 0, replacement.Length);
+            else output.Write(source, (int)offsets[index], sizes[index]);
+        }
+    }
+}

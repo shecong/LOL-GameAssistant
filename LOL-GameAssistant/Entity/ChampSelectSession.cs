@@ -1,4 +1,4 @@
-﻿using Newtonsoft.Json;
+using Newtonsoft.Json;
 
 namespace LOL_GameAssistant.Entity
 {
@@ -32,6 +32,10 @@ namespace LOL_GameAssistant.Entity
 
         [JsonProperty("benchChampions")]
         public List<BenchChampion> BenchChampions { get; set; } = new();
+
+        /// <summary>本局对局标识；同一次选人内保持不变，用于区分连续两次选人。</summary>
+        [JsonProperty("gameId")]
+        public long GameId { get; set; }
     }
 
     /// <summary>大乱斗备选区中的英雄标识。</summary>
@@ -102,6 +106,14 @@ namespace LOL_GameAssistant.Entity
 
         [JsonProperty("puuid")]
         public string? Puuid { get; set; }
+
+        /// <summary>玩家在选人页点选的皮肤 ID（含未拥有皮肤的预览选择）。</summary>
+        [JsonProperty("selectedSkinId")]
+        public int SelectedSkinId { get; set; }
+
+        /// <summary>所选皮肤下的炫彩 ID；未选炫彩为 0。</summary>
+        [JsonProperty("selectedChromaId")]
+        public int SelectedChromaId { get; set; }
     }
 
     /// <summary>

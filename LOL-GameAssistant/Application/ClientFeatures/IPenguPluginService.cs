@@ -20,5 +20,6 @@ public interface IPenguPluginService
 
     void SetEnabled(bool enabled);
 
-    void Uninstall();
+    /// <summary>卸载插件；可额外移除视觉设置和由插件管理的本地壁纸。</summary>
+    void Uninstall(bool deletePluginData = false);
 }

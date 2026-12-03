@@ -30,7 +30,7 @@ public sealed class FeatureSwitchboardTests
         FieldOf<AntdUI.Input>(shout, "_customPhrases").Text = "词库草稿";
         FieldOf<AntdUI.Input>(settings, "_apiKey").Text = "密钥草稿";
 
-        navigation.SelectIndex = 6;
+        navigation.SelectIndex = 7;
         var match = Find<AntdUI.Switch>(settings, "feature_AutoAccept");
         var clipboard = Find<AntdUI.Switch>(settings, "feature_QuickShoutUseClipboard");
         match.Checked = true;
@@ -49,7 +49,7 @@ public sealed class FeatureSwitchboardTests
         FieldOf<AntdUI.Switch>(settings, "swi_gametrue").Checked = false;
         navigation.SelectIndex = 3;
         FieldOf<AntdUI.Checkbox>(shout, "_useClipboard").Checked = false;
-        navigation.SelectIndex = 6;
+        navigation.SelectIndex = 7;
         Assert.False(match.Checked);
         Assert.False(clipboard.Checked);
         Assert.Equal(4, store.Writes);
@@ -79,7 +79,7 @@ public sealed class FeatureSwitchboardTests
             .Invoke(settings, null)!);
         typeof(SettingForm).GetField("_isLoading", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(settings, false);
         var navigation = FieldOf<AntdUI.Segmented>(settings, "_settingsSegmented");
-        navigation.SelectIndex = 6;
+        navigation.SelectIndex = 7;
         AntdUI.Switch Toggle(string id) => Find<AntdUI.Switch>(settings, "feature_" + id);
 
         var preselect = Toggle("AutoPickPreselectOnly");
@@ -94,7 +94,7 @@ public sealed class FeatureSwitchboardTests
         Assert.False(FieldOf<AntdUI.Switch>(settings, "_preselectOnly").Enabled);
         Assert.True(store.Load().AutoPickPreselectOnly);
 
-        navigation.SelectIndex = 6;
+        navigation.SelectIndex = 7;
         Assert.False(preselect.Enabled || preselect.Checked);
         var resume = Toggle("AutoReturnStartMatchmaking");
         Assert.False(resume.Enabled || resume.Checked);
@@ -122,7 +122,7 @@ public sealed class FeatureSwitchboardTests
         originalOverlay.Checked = true;
         Assert.True(FieldOf<AntdUI.Checkbox>(settings, "_showPopup").Checked);
         Assert.True(store.Load().Ai.ShowRecommendationPopup && store.Load().Ai.RecommendationOverlayEnabled);
-        navigation.SelectIndex = 6;
+        navigation.SelectIndex = 7;
         Assert.True(popup.Checked && overlay.Checked);
         store.Reject = true;
         overlay.Checked = false;
@@ -180,7 +180,7 @@ public sealed class FeatureSwitchboardTests
                 settings.Dock = DockStyle.Fill;
                 host.Controls.Add(settings);
                 host.Show();
-                FieldOf<AntdUI.Segmented>(settings, "_settingsSegmented").SelectIndex = 6;
+                FieldOf<AntdUI.Segmented>(settings, "_settingsSegmented").SelectIndex = 7;
                 System.Windows.Forms.Application.DoEvents();
                 var page = Find<FeatureSwitchboard>(settings, "generalSettingsDashboard");
                 UiTheme.Apply(settings);
@@ -236,7 +236,9 @@ public sealed class FeatureSwitchboardTests
                 Assert.True(Find<AntdUI.Switch>(page, "feature_AutoAccept").Visible);
                 UiLanguage.SetMode("en-US");
                 settings.ApplyLanguage();
-                Assert.Equal("General management", FieldOf<AntdUI.Segmented>(settings, "_settingsSegmented").Items[6].Text);
+                var sections = FieldOf<AntdUI.Segmented>(settings, "_settingsSegmented").Items;
+                Assert.Equal("Client visuals", sections[6].Text);
+                Assert.Equal("General management", sections[7].Text);
                 query.Text = "ready check";
                 Assert.True(Find<AntdUI.Switch>(page, "feature_AutoAccept").Visible);
                 Assert.False(Find<AntdUI.Switch>(page, "feature_AutoMatch").Visible);
@@ -332,7 +334,7 @@ public sealed class FeatureSwitchboardTests
             .Invoke(settings, null)!;
         Pump(load);
         typeof(SettingForm).GetField("_isLoading", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(settings, false);
-        FieldOf<AntdUI.Segmented>(settings, "_settingsSegmented").SelectIndex = 6;
+        FieldOf<AntdUI.Segmented>(settings, "_settingsSegmented").SelectIndex = 7;
         var page = Find<FeatureSwitchboard>(settings, "generalSettingsDashboard");
         var toggle = Find<AntdUI.Switch>(page, "feature_PenguVisualsEnabled");
         Assert.False(toggle.Enabled);

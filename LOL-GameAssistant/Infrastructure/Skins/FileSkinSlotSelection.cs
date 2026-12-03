@@ -61,20 +61,24 @@ internal static class FileSkinSlotSelection
         _ => FileSkinSlotRoute.Unsupported
     };
 
-    internal static async Task<int?> ReadStableSlotAsync(int championId, Func<CancellationToken, Task<string?>> read, CancellationToken token)
+    internal static async Task<int?> ReadStableSlotAsync(int championId, Func<CancellationToken, Task<string?>> read,
+        CancellationToken token, int minimumObserveMs = 1100, int sampleDelayMs = 160, int maxSamples = 16)
     {
-        // Pengu captures the request before the client can accept/reject it. Wait briefly
-        // for settlement; require two fresh matching observations instead of using the click.
+        // 未拥有皮肤的点击会先写进会话再被服务器回退；采样窗口必须覆盖这段回退，
+        // 否则会把瞬时值当成“客户端已选中”，从而跳过覆盖层。
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(TimeSpan.FromMilliseconds(1500));
+        deadline.CancelAfter(TimeSpan.FromMilliseconds(2800));
         int? previous = null;
+        int elapsed = 0;
         try
         {
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < maxSamples; i++)
             {
-                await Task.Delay(i == 0 ? 220 : 150, deadline.Token).ConfigureAwait(false);
+                int delay = i == 0 ? Math.Max(sampleDelayMs, 260) : sampleDelayMs;
+                await Task.Delay(delay, deadline.Token).ConfigureAwait(false);
+                elapsed += delay;
                 int? current = ReadConfirmedSlot(await read(deadline.Token).ConfigureAwait(false), championId);
-                if (current is int slot && current == previous) return slot;
+                if (elapsed >= minimumObserveMs && current is int slot && current == previous) return slot;
                 previous = current;
             }
         }

@@ -111,4 +111,11 @@
   <ItemGroup>
     <Compile Include="..\LOL-GameAssistant\Helper\CacheDataSize.cs" Link="Helper\CacheDataSize.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\LOL-GameAssistant\Domain\TeamUp\TeamUpModels.cs" Link="Domain\TeamUp\TeamUpModels.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\WeGame\TeamUpCrypto.cs" Link="Infrastructure\WeGame\TeamUpCrypto.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\WeGame\WeGameCookie.cs" Link="Infrastructure\WeGame\WeGameCookie.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\WeGame\WeGameCookieScanner.cs" Link="Infrastructure\WeGame\WeGameCookieScanner.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\WeGame\TeamUpApiClient.cs" Link="Infrastructure\WeGame\TeamUpApiClient.cs" />
+  </ItemGroup>
 </Project>

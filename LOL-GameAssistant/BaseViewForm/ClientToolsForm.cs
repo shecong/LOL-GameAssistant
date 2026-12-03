@@ -4,6 +4,7 @@ using LOL_GameAssistant.Application.Insights;
 using LOL_GameAssistant.Application.Profiles;
 using LOL_GameAssistant.Bootstrap;
 using LOL_GameAssistant.Helper;
+using static LOL_GameAssistant.BaseViewForm.ClientToolControls;
 using PictureBox = AntdUI.Avatar;
 using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
 
@@ -20,19 +21,18 @@ public sealed partial class ClientToolsForm : UserControl, IThemeAware
     private static readonly string[] ToolCategories = ["回放与备份", "资料与外观", "好友活动", "英雄数据", "本地缓存", "开黑大厅"];
     private readonly LocalCacheToolsControl _cacheTools;
     private readonly IProfileIconService _profileIcons;
-    private readonly IPenguPluginService _penguPlugin;
     private readonly List<AntdUI.Panel> _cards = [];
     private readonly ToolTip _featureTip = new() { AutoPopDelay = 16000, InitialDelay = 320, ReshowDelay = 120, ShowAlways = false };
     private readonly HashSet<Control> _tipTargets = [];
     private Control? _activeTipControl;
     private readonly AntdUI.Input _replayGameId = Input("对局 ID", 150);
     private readonly AntdUI.Input _backupName = Input("备份名称", 145, "默认配置");
-    private readonly AntdUI.Select _backupList = Select(210);
-    private readonly AntdUI.Select _availability = Select(128);
+    private readonly AntdUI.Select _backupList = CreateSelect(210);
+    private readonly AntdUI.Select _availability = CreateSelect(128);
     private readonly AntdUI.Input _statusMessage = Input("状态文案（最多 128 字）", 250);
     private readonly AntdUI.Input _backgroundSkinId = Input("背景皮肤 ID", 132);
     private readonly AntdUI.Input _profileIconId = Input("头像 ID", 132);
-    private readonly AntdUI.Select _insightMode = Select(140);
+    private readonly AntdUI.Select _insightMode = CreateSelect(140);
     private readonly AntdUI.Panel _friendRows = new() { Dock = DockStyle.Fill, Padding = new Padding(6), Radius = 8, BorderWidth = 1 };
     private readonly AntdUI.Panel _insightRows = new() { Dock = DockStyle.Fill, Padding = new Padding(6), Radius = 8, BorderWidth = 1 };
 
@@ -65,13 +65,11 @@ public sealed partial class ClientToolsForm : UserControl, IThemeAware
     public ClientToolsForm(
         IClientFeatureService features,
         IChampionInsightsService championInsights,
-        IProfileIconService profileIcons, ILocalCacheManagementService? cacheManagement = null,
-        IPenguPluginService? penguPlugin = null)
+        IProfileIconService profileIcons, ILocalCacheManagementService? cacheManagement = null)
     {
         _features = features;
         _championInsights = championInsights;
         _profileIcons = profileIcons;
-        _penguPlugin = penguPlugin ?? AppCompositionRoot.PenguPlugin;
         _cacheTools = new(cacheManagement ?? AppCompositionRoot.LocalCacheManagementService);
         Dock = DockStyle.Fill;
         _featureTip.Popup += (_, e) => _activeTipControl = e.AssociatedControl;
@@ -97,7 +95,7 @@ public sealed partial class ClientToolsForm : UserControl, IThemeAware
         foreach (string category in ToolCategories)
             navigation.Items.Add(new AntdUI.SegmentedItem { Text = category });
         Control[][] groups = [[CreateReplayCard(), CreateRewardsCard(), CreateBackupsCard()],
-            [CreateProfileCard(), CreatePenguPluginCard()], [CreateFriendsCard(), CreateFriendDirectoryCard()], [CreateInsightsCard(), CreateAugmentReviewCard()], [CreateCacheCard()], [CreatePartyCard()]];
+            [CreateProfileCard()], [CreateFriendsCard(), CreateFriendDirectoryCard()], [CreateInsightsCard(), CreateAugmentReviewCard()], [CreateCacheCard()], [CreatePartyCard()]];
         foreach (Control[] group in groups)
             foreach (Control card in group) AddCard(content, card);
         // 切换客户端工具中当前展示的功能分类。
@@ -318,98 +316,6 @@ public sealed partial class ClientToolsForm : UserControl, IThemeAware
         card.Controls.Add(actions);
         card.Controls.Add(title);
         return card;
-    }
-
-    /// <summary>创建统一布局的工具卡片容器。</summary>
-    private static AntdUI.Panel Card(string title, int height, out FlowLayoutPanel body)
-    {
-        var card = new AntdUI.Panel { Height = height, Dock = DockStyle.Fill, Padding = new Padding(12), Radius = 10, BorderWidth = 1 };
-        body = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            AutoScroll = false,
-            Padding = new Padding(0, 5, 0, 0),
-            WrapContents = true
-        };
-        FlowLayoutPanel cardBody = body;
-        cardBody.SizeChanged += (_, _) =>
-        {
-            foreach (Control child in cardBody.Controls)
-                if (child is AntdUI.Panel) child.Width = Math.Max(280, cardBody.ClientSize.Width - 16);
-            int required = cardBody.GetPreferredSize(new Size(Math.Max(1, cardBody.ClientSize.Width), 0)).Height + 64;
-            if (card.Height != required) card.Height = required;
-        };
-        card.SizeChanged += (_, _) =>
-        {
-            if (card.Parent is TableLayoutPanel table && card.Visible)
-            {
-                int row = table.GetRow(card);
-                if (row >= 0 && row < table.RowStyles.Count)
-                    table.RowStyles[row].Height = card.Height + 12;
-            }
-        };
-        card.Controls.Add(body);
-        card.Controls.Add(Title(title));
-        return card;
-    }
-
-    /// <summary>创建工具区域的标题控件。</summary>
-    private static AntdUI.Label Title(string text) => new()
-    {
-        Dock = DockStyle.Top,
-        Height = 30,
-        Font = new Font("Microsoft YaHei UI", 10F, FontStyle.Bold),
-        Text = text,
-        TextAlign = ContentAlignment.MiddleLeft
-    };
-
-    /// <summary>创建工具区域使用的输入控件。</summary>
-    private static AntdUI.Input Input(string placeholder, int width, string text = "") => new()
-    {
-        Width = width,
-        Height = 32,
-        Text = text,
-        PlaceholderText = placeholder,
-        Margin = new Padding(4)
-    };
-
-    /// <summary>选择当前业务流程所需的条目。</summary>
-    private static AntdUI.Select Select(int width) => new() { Width = width, Height = 32, Margin = new Padding(4) };
-
-    /// <summary>向选择控件追加候选项。</summary>
-    private static void AddSelectItems(AntdUI.Select select, params string[] items) => select.Items.AddRange(items.Cast<object>().ToArray());
-
-    /// <summary>创建输入字段对应的说明标签。</summary>
-    private static AntdUI.Label FieldLabel(string value) => new()
-    {
-        AutoSize = true,
-        Padding = new Padding(5, 8, 2, 0),
-        Text = value
-    };
-
-    /// <summary>创建次要说明文本控件。</summary>
-    private static AntdUI.Label Caption(string value, int width) => new()
-    {
-        Width = width,
-        Height = 42,
-        ForeColor = Color.DimGray,
-        Text = value,
-        TextAlign = ContentAlignment.MiddleLeft
-    };
-
-    /// <summary>创建工具操作按钮并设置显示文本。</summary>
-    private static AntdUI.Button Button(string text, EventHandler click)
-    {
-        var button = new AntdUI.Button
-        {
-            Text = text,
-            AutoSize = true,
-            Height = 32,
-            Margin = new Padding(4),
-            Padding = new Padding(9, 2, 9, 2)
-        };
-        button.Click += click;
-        return button;
     }
 
     /// <summary>创建头像或背景的预览容器。</summary>

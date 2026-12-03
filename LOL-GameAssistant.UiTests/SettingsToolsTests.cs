@@ -61,6 +61,15 @@ public sealed class SettingsToolsTests
                 Assert.Equal(settings.QuickMessageCustomPhrases, Field<AntdUI.Input>(shout, "_customPhrases").Text);
                 navigation.SelectIndex = 5;
                 var tools = Assert.IsType<ClientToolsForm>(segments[5]);
+                Assert.DoesNotContain(Children(tools), control => control.Name == "penguUninstall");
+                navigation.SelectIndex = 6;
+                var pengu = Assert.IsType<PenguSettingsPage>(segments[6]);
+                Assert.Contains(Children(pengu), control => control.Name == "penguUninstall");
+                navigation.SelectIndex = 7;
+                var dashboard = Assert.IsType<FeatureSwitchboard>(segments[7]);
+                Click(Children(dashboard).OfType<AntdUI.Button>().Single(button => button.Name == "feature_Pengu"));
+                Assert.Equal(6, navigation.SelectIndex);
+                Assert.Same(pengu, segments[6]);
                 navigation.SelectIndex = 0;
                 navigation.SelectIndex = 3;
                 Assert.Same(shout, segments[3]);
@@ -69,6 +78,7 @@ public sealed class SettingsToolsTests
                 form.Dispose();
                 Assert.True(shout.IsDisposed);
                 Assert.True(tools.IsDisposed);
+                Assert.True(pengu.IsDisposed);
             });
 
     [Fact]
@@ -258,7 +268,7 @@ public sealed class SettingsToolsTests
                 var navigation = Children(tools).OfType<AntdUI.Segmented>().Single();
                 Assert.Equal(6, navigation.Items.Count);
                 foreach (string option in new[] { "客户端优化", "低配模式", "静默模式", "Riot Client API", "不安全模式" })
-                    Assert.Single(Children(tools).OfType<AntdUI.Checkbox>(), checkbox => checkbox.Text == option);
+                    Assert.DoesNotContain(Children(tools).OfType<AntdUI.Checkbox>(), checkbox => checkbox.Text == option);
                 Assert.DoesNotContain(Children(tools).OfType<AntdUI.Button>(), button =>
                     button.Text is "保存自动化设置" or "快速创建大厅" or "取消当前匹配" or "退出英雄选择" or "交换极地大乱斗备战英雄");
                 for (int index = 0; index < navigation.Items.Count; index++)

@@ -56,7 +56,14 @@ public sealed partial class LoungeForm : UserControl, IThemeAware
     private bool _resourcesDisposed;
 
     public LoungeForm(LoungeClient client)
+        : this(client, new Infrastructure.TeamUp.TeamUpService(), Infrastructure.WeGame.WeGameExit.CloseAsync)
     {
+    }
+
+    internal LoungeForm(LoungeClient client, Application.TeamUp.ITeamUpService teamUp, Func<Task<bool>> closeWeGame)
+    {
+        _teamUp = teamUp;
+        _closeWeGame = closeWeGame;
         Name = "LoungeForm";
         _client = client;
         Dock = DockStyle.Fill;
@@ -113,7 +120,18 @@ public sealed partial class LoungeForm : UserControl, IThemeAware
         footer.Controls.Add(_feedback, 1, 0);
         layout.Controls.Add(footer, 0, 8);
         InitializePresentation(layout, connection, options, conversation);
-        Controls.Add(layout);
+
+        // 两个页签：原有休息室 + 人才市场
+        var tabs = new AntdUI.Tabs { Dock = DockStyle.Fill };
+        var loungePage = new AntdUI.TabPage { Text = "lol休息室", Dock = DockStyle.Fill };
+        loungePage.Controls.Add(layout);
+        var teamUpPage = new AntdUI.TabPage { Text = "人才市场", Dock = DockStyle.Fill };
+        teamUpPage.Controls.Add(BuildTeamUpPage());
+        tabs.Controls.Add(loungePage);
+        tabs.Controls.Add(teamUpPage);
+        tabs.Pages.Add(loungePage);
+        tabs.Pages.Add(teamUpPage);
+        Controls.Add(tabs);
         InitializeTimeline();
 
         _server.Text = client.Settings.ServerUrl;
@@ -273,6 +291,7 @@ public sealed partial class LoungeForm : UserControl, IThemeAware
         AntdContentTheme.Apply(this, palette);
         BackColor = palette.Surface;
         ForeColor = palette.TextPrimary;
+        ApplyTeamUpTheme(palette);
         _history.BackColor = palette.SurfaceRaised;
         _history.ForeColor = palette.TextPrimary; _history.ForeBubble = palette.TextPrimary;
         _history.BackBubble = palette.SurfaceMuted; _history.BackActiveBubble = palette.SurfaceMuted;

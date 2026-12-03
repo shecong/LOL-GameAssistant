@@ -1,6 +1,7 @@
 using LOL_GameAssistant.Application.ClientFeatures;
 using System.Diagnostics;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace LOL_GameAssistant.Infrastructure.Pengu;
 
@@ -190,13 +191,36 @@ public sealed class PenguPluginService(string bundleDirectory, string settingsFi
         else if (!File.Exists(destination)) throw new InvalidOperationException("插件文件缺失，请先安装或更新插件。");
     }
 
-    public void Uninstall()
+    public void Uninstall(bool deletePluginData = false)
     {
-        string target = Target();
-        if (!Directory.Exists(target)) return;
-        VerifyOwned(target);
-        foreach (string name in ManagedFiles) File.Delete(Path.Combine(target, name));
-        if (!Directory.EnumerateFileSystemEntries(target).Any()) Directory.Delete(target);
+        lock (PenguVisualSettingsService.WriteGate)
+        {
+            string target = Target();
+            if (!Directory.Exists(target)) return;
+            VerifyOwned(target);
+            if (deletePluginData)
+            {
+                if (ClientIsRunning())
+                    throw new InvalidOperationException("请完全退出 LOL 客户端后再卸载视觉插件。");
+
+                string[] data = [Path.Combine(target, "settings.json"),
+                    .. Directory.EnumerateFiles(target).Where(file =>
+                        Regex.IsMatch(Path.GetFileName(file), @"\Awallpaper-[0-9a-f]{64}\.png\z"))];
+                foreach (string file in data) EnsureRegularPath(file);
+                foreach (string file in data) File.Delete(file);
+            }
+            foreach (string name in new[] { "runtime.json", "README.md", "index.js.disabled", "index.js", "pengu.yml" })
+                File.Delete(Path.Combine(target, name));
+            if (!Directory.EnumerateFileSystemEntries(target).Any()) Directory.Delete(target);
+        }
+    }
+
+    private bool ClientIsRunning()
+    {
+        if (runtimeProbe != null) return runtimeProbe(Path.GetDirectoryName(PluginsDirectory)!).ClientRunning;
+        var clients = Process.GetProcessesByName("LeagueClientUx");
+        foreach (var client in clients) client.Dispose();
+        return clients.Length != 0;
     }
 
     private string Target()

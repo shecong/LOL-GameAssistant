@@ -9,12 +9,12 @@ using System.Diagnostics;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
-internal enum DownloadCategory { App, FileSkins, Pengu, Replays }
+internal enum DownloadCategory { App, FileSkins, Pengu, Replays, ClientUnlock }
 
-internal sealed class DownloadCenterForm : UserControl, IThemeAware
+internal sealed partial class DownloadCenterForm : UserControl, IThemeAware
 {
-    private static readonly string[] Categories = ["助手更新", "游戏外换肤资源", "Pengu 视觉组件", "对局回放"];
-    private static readonly string[] Icons = ["CloudDownloadOutlined", "SkinOutlined", "AppstoreOutlined", "PlayCircleOutlined"];
+    private static readonly string[] Categories = ["助手更新", "游戏外换肤资源", "Pengu 视觉组件", "对局回放", "客户端解锁"];
+    private static readonly string[] Icons = ["CloudDownloadOutlined", "SkinOutlined", "AppstoreOutlined", "PlayCircleOutlined", "UnlockOutlined"];
     private readonly AntdUI.Panel _sidebar = new() { Name = "DownloadCategories", Dock = DockStyle.Fill, Radius = 10, BorderWidth = 1, Padding = new Padding(12) };
     private readonly AntdUI.Panel _detail = new() { Name = "DownloadDetails", Dock = DockStyle.Fill, Radius = 10, BorderWidth = 1, Padding = new Padding(16) };
     private readonly System.Windows.Forms.Panel _content = new() { Dock = DockStyle.Fill };
@@ -58,7 +58,8 @@ internal sealed class DownloadCenterForm : UserControl, IThemeAware
                 SetPenguUpdateAvailable(available);
                 penguUpdateChanged?.Invoke(available);
             }),
-            () => new ReplayDownloadsPage(features)
+            () => new ReplayDownloadsPage(features),
+            () => CreateClientUnlockPage()
         ];
 
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(12) };

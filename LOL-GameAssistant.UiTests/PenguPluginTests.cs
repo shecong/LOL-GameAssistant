@@ -19,7 +19,7 @@ public sealed class PenguPluginTests : IDisposable
         File.WriteAllText(Path.Combine(bundle, "index.js"), "const ROOT_ID = 'lol-game-assistant-visual-root';");
         File.WriteAllText(Path.Combine(bundle, "pengu.yml"), $"id: {PenguPluginService.PluginId}\nversion: 0.4.5");
         File.WriteAllText(Path.Combine(bundle, "README.md"), "test");
-        _service = new(bundle, Path.Combine(_root, "settings.json"));
+        _service = new(bundle, Path.Combine(_root, "settings.json"), runtimeProbe: _ => new(false, null));
         _service.SelectDirectory(Path.GetDirectoryName(plugins)!);
         _target = Path.Combine(plugins, PenguPluginService.PluginId);
     }
@@ -78,8 +78,51 @@ public sealed class PenguPluginTests : IDisposable
         File.WriteAllText(entry, "some other plugin");
         Assert.Throws<InvalidOperationException>(_service.Install);
         Assert.Throws<InvalidOperationException>(() => _service.SetEnabled(false));
-        Assert.Throws<InvalidOperationException>(_service.Uninstall);
+        Assert.Throws<InvalidOperationException>(() => _service.Uninstall());
+        Assert.Throws<InvalidOperationException>(() => _service.Uninstall(deletePluginData: true));
         Assert.Equal("some other plugin", File.ReadAllText(entry));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FullUninstallRemovesManagedFilesOnly(bool keepUnknownFiles)
+    {
+        _service.Install();
+        _service.SetEnabled(false);
+        var settings = new PenguVisualSettingsService(() => _service.PluginsDirectory);
+        settings.Save(new() { Enabled = false });
+        File.WriteAllText(Path.Combine(_target, "runtime.json"), "{}");
+        string wallpaper = Path.Combine(_target, "wallpaper-" + new string('a', 64) + ".png");
+        File.WriteAllText(wallpaper, "managed");
+        const string unknown = "wallpaper-my-own.png";
+        if (keepUnknownFiles) File.WriteAllText(Path.Combine(_target, unknown), "keep");
+        string loaderConfig = Path.Combine(Path.GetDirectoryName(_service.PluginsDirectory)!, "config");
+        File.WriteAllText(loaderConfig, "loader config");
+        string sibling = Path.Combine(_service.PluginsDirectory, "other-plugin");
+        Directory.CreateDirectory(sibling);
+        File.WriteAllText(Path.Combine(sibling, "index.js"), "keep");
+
+        _service.Uninstall(deletePluginData: true);
+        settings.PublishStatistics(null);
+
+        Assert.False(_service.Inspect().Installed);
+        if (keepUnknownFiles)
+            Assert.Equal(unknown, Path.GetFileName(Assert.Single(Directory.GetFileSystemEntries(_target))));
+        else
+            Assert.False(Directory.Exists(_target));
+        Assert.Equal("loader config", File.ReadAllText(loaderConfig));
+        Assert.Equal("keep", File.ReadAllText(Path.Combine(sibling, "index.js")));
+    }
+
+    [Fact]
+    public void FullUninstallRequiresClientToBeClosedBeforeDeletingAnything()
+    {
+        _service.Install();
+        var service = new PenguPluginService(Path.Combine(_root, "bundle"), Path.Combine(_root, "settings.json"),
+            runtimeProbe: _ => new(true, null));
+        Assert.Contains("退出 LOL 客户端", Assert.Throws<InvalidOperationException>(() => service.Uninstall(deletePluginData: true)).Message);
+        Assert.True(service.Inspect().Installed);
     }
 
     [Fact]

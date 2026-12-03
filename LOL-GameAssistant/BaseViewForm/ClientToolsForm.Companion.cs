@@ -1,4 +1,5 @@
 using LOL_GameAssistant.Bootstrap;
+using static LOL_GameAssistant.BaseViewForm.ClientToolControls;
 
 namespace LOL_GameAssistant.BaseViewForm;
 

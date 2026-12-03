@@ -98,6 +98,24 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
         finally { _install.Release(); }
     }
 
+    public async Task<CslolApplyResult?> ApplyChampionBaseAsync(string gamePath, CslolSkinEntry entry,
+        CancellationToken cancellationToken = default)
+    {
+        if (!IsAvailable) return null;
+        await _install.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try { return await Service.ApplyChampionBaseAsync(gamePath, entry, cancellationToken).ConfigureAwait(false); }
+        finally { _install.Release(); }
+    }
+
+    public async Task<CslolApplyResult?> EnsureBaseAsync(string gamePath, CslolSkinEntry entry,
+        CancellationToken cancellationToken = default)
+    {
+        if (!IsAvailable) return null;
+        await _install.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try { return await Service.EnsureBaseAsync(gamePath, entry, cancellationToken).ConfigureAwait(false); }
+        finally { _install.Release(); }
+    }
+
     public async Task<CslolApplyResult> ApplyFromIntentAsync(string gamePath, CslolSkinEntry target,
         CancellationToken cancellationToken = default, int sourceSlot = 0)
     {

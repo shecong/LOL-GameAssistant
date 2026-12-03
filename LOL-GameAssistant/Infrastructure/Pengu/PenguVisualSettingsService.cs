@@ -23,7 +23,7 @@ public sealed record PenguVisualSettings
 /// <summary>Settings live beside the plugin, so the client keeps them when the assistant exits.</summary>
 public sealed class PenguVisualSettingsService(Func<string> pluginsDirectory)
 {
-    private static readonly object WriteGate = new();
+    internal static readonly object WriteGate = new();
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
 
     private string Target()
@@ -78,7 +78,9 @@ public sealed class PenguVisualSettingsService(Func<string> pluginsDirectory)
         {
             string target = Target();
             // Runtime results do not install a plugin or turn its visual options on.
-            if (!Directory.Exists(target)) return;
+            if (!File.Exists(Path.Combine(target, "settings.json")) &&
+                !File.Exists(Path.Combine(target, "index.js")) &&
+                !File.Exists(Path.Combine(target, "index.js.disabled"))) return;
             var saved = Read() with { PlayerStatistics = statistics };
             AtomicWrite(Path.Combine(target, "settings.json"), JsonSerializer.Serialize(saved, Json));
         }

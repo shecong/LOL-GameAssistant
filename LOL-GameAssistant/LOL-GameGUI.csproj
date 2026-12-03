@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <Import Project="../build/OcrDependencies.props" />
   <Import Project="../build/Version.props" />
 
@@ -113,6 +113,7 @@
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
     <PackageReference Include="System.Management" Version="11.0.0" />
     <PackageReference Include="ZstdSharp.Port" Version="0.9.1" />
+    <PackageReference Include="System.IO.Hashing" Version="10.0.0" />
     <PackageReference Include="Sdcb.SimdPaddleOCR" Version="2.2.0" />
     <PackageReference Include="Sdcb.SimdPaddleOCR.Models.ChineseV6Small" Version="$(SimdPaddleOcrModelsVersion)" />
     <PackageReference Include="WindowsInput" Version="6.4.1" />
@@ -150,4 +151,7 @@
     <EmbeddedResource Include="Resources\Brand\sc-icon.ico" LogicalName="LOL_GameAssistant.AppIcon.ico" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\ClientUnlock\*.js" />
+  </ItemGroup>
 </Project>

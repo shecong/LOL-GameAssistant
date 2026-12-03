@@ -1,6 +1,4 @@
 using LOL_GameAssistant.Application.ClientFeatures;
-using LOL_GameAssistant.Application.Insights;
-using LOL_GameAssistant.Application.Profiles;
 using LOL_GameAssistant.BaseViewForm;
 using System.Diagnostics;
 using System.Reflection;
@@ -13,9 +11,11 @@ public sealed class PenguPluginStatusUiTests
     private sealed class Plugin(bool fail = false) : IPenguPluginService
     {
         public int Checks;
+        public bool Installed = true;
+        public bool? DeletePluginData;
         public string PluginsDirectory => "";
 
-        public PenguPluginStatus Inspect() => new(true, true, false, "原来的状态");
+        public PenguPluginStatus Inspect() => new(Installed, Installed, false, Installed ? "原来的状态" : "尚未安装");
 
         public PenguPluginStatus Check()
         {
@@ -30,7 +30,11 @@ public sealed class PenguPluginStatusUiTests
 
         public void SetEnabled(bool enabled) => throw new NotSupportedException();
 
-        public void Uninstall() => throw new NotSupportedException();
+        public void Uninstall(bool deletePluginData = false)
+        {
+            DeletePluginData = deletePluginData;
+            Installed = false;
+        }
     }
 
     public class ServiceProxy : DispatchProxy
@@ -43,8 +47,8 @@ public sealed class PenguPluginStatusUiTests
     public void CheckButtonOpensVisibleResultAndReusesItsWindow() => MatchListScrollingTests.OnUiThread(() =>
             {
                 var plugin = new Plugin();
-                using var tools = new ClientToolsForm(DispatchProxy.Create<IClientFeatureService, ServiceProxy>(),
-                    DispatchProxy.Create<IChampionInsightsService, ServiceProxy>(), DispatchProxy.Create<IProfileIconService, ServiceProxy>(), penguPlugin: plugin);
+                using var tools = new PenguSettingsPage(plugin, DispatchProxy.Create<IPenguLocalLoaderService, ServiceProxy>())
+                    { Dock = DockStyle.Fill };
                 using var host = new Form { ClientSize = new Size(1100, 760), ShowInTaskbar = false };
                 host.Controls.Add(tools);
                 host.Show();
@@ -67,6 +71,26 @@ public sealed class PenguPluginStatusUiTests
                 }
                 window.Close();
             });
+
+    [Fact]
+    public void UninstallRequiresConfirmationAndDisablesVisualEditsAfterRemoval() => MatchListScrollingTests.OnUiThread(() =>
+    {
+        var plugin = new Plugin();
+        bool confirm = false;
+        using var page = new PenguSettingsPage(plugin, DispatchProxy.Create<IPenguLocalLoaderService, ServiceProxy>(), _ => confirm);
+        var uninstall = Children(page).OfType<AntdUI.Button>().Single(button => button.Name == "penguUninstall");
+        var wallpaper = Children(page).OfType<AntdUI.Input>().Single(input => input.Name == "penguWallpaper");
+        Assert.True(uninstall.Enabled && wallpaper.Enabled);
+        Click(uninstall);
+        Assert.Null(plugin.DeletePluginData);
+        confirm = true;
+        Click(uninstall);
+        Assert.True(plugin.DeletePluginData);
+        Assert.False(uninstall.Enabled);
+        Assert.False(wallpaper.Enabled);
+        Assert.All(new[] { "客户端优化", "低配模式", "静默模式", "Riot Client API", "不安全模式" },
+            text => Assert.Single(Children(page).OfType<AntdUI.Checkbox>(), checkbox => checkbox.Text == text));
+    });
 
     [Fact]
     public void ReadFailureIsDisplayedInsteadOfSilentlyRefreshingOldText() => MatchListScrollingTests.OnUiThread(() =>

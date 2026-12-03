@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Management;
 using System.Text.RegularExpressions;
 using static LOL_GameAssistant.BaseViewForm.InfoMsgForm;
@@ -68,7 +68,63 @@ namespace LOL_GameAssistant.LoLApi
             var (port, token) = GetFromLockfile();
             if (!string.IsNullOrEmpty(port) && !string.IsNullOrEmpty(token))
                 return (port, token);
+            var (port2, token2) = GetFromUxLog();
+            if (!string.IsNullOrEmpty(port2) && !string.IsNullOrEmpty(token2))
+                return (port2, token2);
             return GetlolLcuCmd();
+        }
+
+        /// <summary>
+        /// lockfile 缺失或为 0 字节时的兜底：从 LeagueClientUx.log 的 CEF 命令行里取
+        /// <c>--app-port</c> 与 <c>--remoting-auth-token</c>。
+        /// WeGame 版客户端实测 lockfile 长期是 0 字节，WMI 命令行在非提权进程下也读不到，
+        /// 这条日志路径是唯一稳定的来源。
+        /// </summary>
+        internal static (string? port, string? token) GetFromUxLog()
+        {
+            try
+            {
+                foreach (string name in new[] { "LeagueClientUx", "LeagueClient" })
+                {
+                    Process[] processes = Process.GetProcessesByName(name);
+                    try
+                    {
+                        foreach (var process in processes)
+                        {
+                            string? directory = Path.GetDirectoryName(process.MainModule?.FileName);
+                            if (string.IsNullOrWhiteSpace(directory)) continue;
+
+                            string[] logs = Directory.GetFiles(directory, "*LeagueClientUx.log");
+                            if (logs.Length == 0) continue;
+                            Array.Sort(logs, StringComparer.OrdinalIgnoreCase);
+                            Array.Reverse(logs);
+
+                            foreach (string log in logs.Take(4))
+                            {
+                                try
+                                {
+                                    using var stream = new FileStream(log, FileMode.Open, FileAccess.Read,
+                                        FileShare.ReadWrite | FileShare.Delete);
+                                    using var reader = new StreamReader(stream);
+                                    string text = reader.ReadToEnd();
+                                    Match portMatch = Regex.Match(text, @"--app-port=(\d+)");
+                                    Match tokenMatch = Regex.Match(text, @"--remoting-auth-token=([\w\-]+)");
+                                    if (portMatch.Success && tokenMatch.Success)
+                                        return (portMatch.Groups[1].Value, tokenMatch.Groups[1].Value);
+                                }
+                                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                                { /* 日志被占用或旧文件损坏，换下一个 */ }
+                            }
+                        }
+                    }
+                    finally { foreach (var process in processes) process.Dispose(); }
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Ux 日志解析失败: {ex.Message}");
+            }
+            return (null, null);
         }
 
         /// <summary>通过客户端启动命令行提取 LCU 连接信息。</summary>
