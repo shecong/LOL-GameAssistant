@@ -74,7 +74,9 @@ internal sealed partial class DownloadCenterForm
             Font = new Font(UiMetrics.FontFamily, 15, FontStyle.Bold)
         });
         page.Controls.Add(card);
-        _unlockSwitch.CheckedChanged += async (_, _) => await OnClientUnlockToggledAsync();
+        // 只在用户真正点击时动作：Switch 在初始化/绑定 Checked 时也会发 CheckedChanged，
+        // 用它会在页面首次打开时误触发“还原”。
+        _unlockSwitch.Click += (_, _) => BeginInvoke(new Action(() => _ = OnClientUnlockToggledAsync()));
         page.VisibleChanged += (_, _) =>
         {
             if (page.Visible) RefreshClientUnlockState();

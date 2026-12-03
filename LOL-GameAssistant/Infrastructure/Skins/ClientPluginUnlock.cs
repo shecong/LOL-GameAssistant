@@ -51,8 +51,32 @@ public static class ClientPluginUnlock
     public static string WadPath(string clientDirectory, Target target) =>
         Path.Combine(clientDirectory, "Plugins", target.Plugin, "assets.wad");
 
+    /// <summary>备份放在程序自己的目录：客户端目录里多出任何文件都会被 WeGame 判成“文件损坏”。</summary>
     public static string BackupPath(string clientDirectory, Target target) =>
-        WadPath(clientDirectory, target) + ".sc-original";
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "LOL-GameAssistant", "ClientUnlock", target.Plugin, "assets.wad.sc-original");
+
+    private static string TempPath(Target target) =>
+        Path.Combine(Path.GetDirectoryName(BackupPath("", target))!, "assets.wad.sc-temp");
+
+    /// <summary>清理旧版本放在客户端目录里的备份/临时文件。</summary>
+    public static void CleanLegacyFiles(string clientDirectory)
+    {
+        foreach (Target target in Targets)
+        {
+            string wad = WadPath(clientDirectory, target);
+            foreach (string suffix in new[] { ".sc-original", ".sc-temp" })
+            {
+                try
+                {
+                    string legacy = wad + suffix;
+                    if (File.Exists(legacy)) File.Delete(legacy);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+    }
 
     /// <summary>状态：patched / original / unknown / missing。</summary>
     public static IReadOnlyList<(Target Target, string State, string Sha256)> Inspect(string clientDirectory)
@@ -79,6 +103,7 @@ public static class ClientPluginUnlock
     public static IReadOnlyList<Outcome> Apply(string clientDirectory, Action<string>? progress = null)
     {
         var outcomes = new List<Outcome>(Targets.Length);
+        CleanLegacyFiles(clientDirectory);
         foreach (Target target in Targets)
         {
             string path = WadPath(clientDirectory, target);
@@ -104,7 +129,8 @@ public static class ClientPluginUnlock
             {
                 progress?.Invoke($"正在写入 {target.Title}…");
                 byte[] replacement = ReadResource(target.ResourceName);
-                string temp = path + ".sc-temp";
+                string temp = TempPath(target);
+                Directory.CreateDirectory(Path.GetDirectoryName(temp)!);
                 BuildPatchedWad(path, temp, target.EntryHash, replacement);
                 string resultSha = HashFile(temp);
                 if (!string.Equals(resultSha, target.PatchedSha256, StringComparison.OrdinalIgnoreCase))
@@ -115,6 +141,7 @@ public static class ClientPluginUnlock
                     continue;
                 }
                 string backup = BackupPath(clientDirectory, target);
+                Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
                 if (!File.Exists(backup)) File.Copy(path, backup, overwrite: false);
                 File.Move(temp, path, overwrite: true);
                 outcomes.Add(new Outcome(target.Plugin, target.Title, true, "已写入补丁"));
@@ -143,6 +170,7 @@ public static class ClientPluginUnlock
             try
             {
                 File.Copy(backup, path, overwrite: true);
+                CleanLegacyFiles(clientDirectory);
                 outcomes.Add(new Outcome(target.Plugin, target.Title, true, "已还原原版"));
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
