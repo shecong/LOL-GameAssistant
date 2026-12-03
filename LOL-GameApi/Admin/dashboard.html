@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LOL API · 运营后台</title>
+  <link rel="stylesheet" href="/admin/dashboard.css">
+  <script src="/admin/dashboard.js" defer></script>
+</head>
+<body>
+<main>
+  <header>
+    <div><span class="eyebrow">LOL GAME API / OPERATIONS</span><h1>运营后台</h1>
+      <p>仅统计连接本服务的休息室助手，不代表全部安装量或正在玩游戏的人。</p></div>
+    <span id="live-state" class="badge" role="status">等待数据</span>
+  </header>
+
+  <nav aria-label="后台视图">
+    <button type="button" data-view="live" aria-controls="live" aria-pressed="true">实时在线</button>
+    <button type="button" data-view="engagement" aria-controls="engagement" aria-pressed="false">互动分析</button>
+    <button type="button" data-view="service" aria-controls="service" aria-pressed="false">服务监控</button>
+  </nav>
+
+  <section id="live" aria-label="实时在线">
+    <div class="cards">
+      <div class="panel"><span>在线助手</span><strong id="online-installs">—</strong><small>按安装会话去重</small></div>
+      <div class="panel"><span>已识别 LOL 玩家</span><strong id="online-players">—</strong><small>按账号＋平台去重</small></div>
+      <div class="panel"><span>未识别安装会话</span><strong id="online-anonymous">—</strong><small>该安装的在线连接均无已识别账号</small></div>
+      <div class="panel"><span>实时连接数</span><strong id="online-connections">—</strong><small>包含尚未释放配额的连接</small></div>
+    </div>
+    <div class="panel">
+      <h2>近一小时在线趋势</h2>
+      <p id="trend-note">等待采样。每分钟取样，重启后重新统计。</p>
+      <div class="legend"><span>● 在线助手</span><span>● 已识别玩家</span></div>
+      <svg id="trend-chart" role="img" aria-label="近一小时在线趋势" viewBox="0 0 720 180"></svg>
+    </div>
+    <div class="columns">
+      <section class="panel"><h2>助手版本分布</h2><p id="rollout">等待版本数据。</p><ul id="versions" class="breakdown"></ul></section>
+      <section class="panel"><h2>已识别玩家大区分布</h2><p>同一账号和平台只计算一次。</p><ul id="regions" class="breakdown"></ul></section>
+    </div>
+    <div class="panel">
+      <h2>在线列表</h2>
+      <p>每行是一个已识别账号，或一个未识别安装会话；不展示昵称、IP 或标识符。</p>
+      <div class="filters">
+        <label>大区 <select id="region-filter"><option value="">全部</option></select></label>
+        <label>版本 <select id="version-filter"><option value="">全部</option></select></label>
+        <button type="button" id="prev">上一页</button><button type="button" id="next">下一页</button>
+        <span id="page-count"></span>
+      </div>
+      <div class="table-wrap"><table>
+        <thead><tr><th scope="col">类型</th><th scope="col">大区</th><th scope="col">助手版本</th><th scope="col">公开状态</th><th scope="col">最近心跳</th></tr></thead>
+        <tbody id="members"><tr><td colspan="5">等待数据</td></tr></tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <section id="engagement" class="panel" aria-label="互动分析" hidden>
+    <h2>休息室互动</h2>
+    <p>按北京时间统计。发言含文字、提及与表情，排除自动播报和已删除记录。去重发言安装数不是日活。</p>
+    <p id="engagement-state" role="status">等待数据</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th scope="col">时间段</th><th scope="col">发言量</th><th scope="col">去重发言安装数</th><th scope="col">招募发布量</th></tr></thead>
+      <tbody id="engagement-rows"></tbody>
+    </table></div>
+  </section>
+
+  <section id="service" aria-label="服务监控" hidden>
+    <div class="columns">
+      <section class="panel"><h2>连接质量</h2><dl id="connections"></dl>
+        <p>事件按最近约 15 分钟的整分钟采样统计。失效按休息室心跳判断，不推断断开原因。</p></section>
+      <section class="panel"><h2>Data Dragon</h2><dl id="dragon"></dl>
+        <p>只读取 API 进程当前的版本缓存状态，打开此页不会请求上游。</p></section>
+    </div>
+  </section>
+  <footer>所有时间均为北京时间 · 实时面板约每 8 秒刷新 · 只读</footer>
+</main>
+</body>
+</html>

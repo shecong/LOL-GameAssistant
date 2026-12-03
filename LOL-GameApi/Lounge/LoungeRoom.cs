@@ -8,12 +8,14 @@ public sealed class LoungeRoom(IOptionsMonitor<LoungeOptions> settings, TimeProv
     ILogger<LoungeRoom>? logger = null)
 {
     private sealed record Connection(string Session, string Address, LoungePresence Presence,
-        DateTimeOffset Seen, Action Abort, bool Closing = false);
+        DateTimeOffset Seen, Action Abort, bool Closing = false, bool Reported = false);
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
     private readonly object _gate = new();
     private readonly Dictionary<string, Connection> _connections = [];
     private readonly Dictionary<string, (DateTimeOffset Start, int Count)> _rates = [];
     private readonly Dictionary<string, DateTimeOffset> _announced = [];
+    private long _disconnects;
+    private long _presenceTimeouts;
 
     public bool ShouldAnnounceOnline(string connection)
     {
@@ -57,7 +59,7 @@ public sealed class LoungeRoom(IOptionsMonitor<LoungeOptions> settings, TimeProv
                 value.ShareActivity ? LoungeRules.Clean(value.GameMode, LoungeRules.MaxGameModeLength).Trim() : "");
             if (string.IsNullOrWhiteSpace(value.Name)) value = value with { Name = "未登录玩家" };
             if (!value.ShareActivity) value = value with { Status = "活动已隐藏" };
-            _connections[connection] = old with { Presence = value, Seen = _clock.GetUtcNow() };
+            _connections[connection] = old with { Presence = value, Seen = _clock.GetUtcNow(), Reported = true };
             return old.Presence != value;
         }
     }
@@ -87,7 +89,68 @@ public sealed class LoungeRoom(IOptionsMonitor<LoungeOptions> settings, TimeProv
     }
 
     public void Remove(string connection)
-    { lock (_gate) _connections.Remove(connection); }
+    {
+        lock (_gate)
+        {
+            if (!_connections.Remove(connection, out var entry) || entry.Closing) return;
+            if (entry.Seen < _clock.GetUtcNow().AddSeconds(-45)) _presenceTimeouts++;
+            else _disconnects++;
+        }
+    }
+
+    internal (int Installs, int Players) ReadPublicOnlineCounts()
+    {
+        Connection[] active;
+        lock (_gate)
+            active = ActiveHeartbeats(_clock.GetUtcNow());
+
+        return (active.Select(c => c.Session).Distinct().Count(),
+            active.Where(c => !string.IsNullOrWhiteSpace(c.Presence.Puuid))
+                .Select(c => LoungeRules.PlayerId(c.Presence)).Distinct().Count());
+    }
+
+    // Only called under _gate. Both views use the same heartbeat eligibility rules.
+    private Connection[] ActiveHeartbeats(DateTimeOffset now) => _connections.Values
+        .Where(c => c.Reported && !c.Closing && c.Seen >= now.AddSeconds(-45)).ToArray();
+
+    internal Admin.LoungeOnlineSnapshot ReadOnlineSnapshot()
+    {
+        Connection[] active;
+        DateTimeOffset now;
+        int connections, capacity;
+        long disconnects, presenceTimeouts;
+        lock (_gate)
+        {
+            now = _clock.GetUtcNow();
+            active = ActiveHeartbeats(now);
+            connections = _connections.Count;
+            capacity = settings.CurrentValue.MaxConnections;
+            disconnects = _disconnects;
+            presenceTimeouts = _presenceTimeouts;
+        }
+
+        var installs = active.GroupBy(c => c.Session).ToArray();
+        var anonymous = installs.Where(g => g.All(c => string.IsNullOrWhiteSpace(c.Presence.Puuid)))
+            .Select(g => g.MaxBy(c => c.Seen)!).ToArray();
+        var players = active.Where(c => !string.IsNullOrWhiteSpace(c.Presence.Puuid))
+            .GroupBy(c => LoungeRules.PlayerId(c.Presence)).Select(g => g.MaxBy(c => c.Seen)!).ToArray();
+        var versions = installs.Select(g => g.MaxBy(c => c.Seen)!.Presence.AppVersion)
+            .GroupBy(Normalize).Select(g => new Admin.OnlineBreakdown(g.Key, g.Count()))
+            .OrderByDescending(g => g.Count).ThenBy(g => g.Label, StringComparer.Ordinal).ToArray();
+        var regions = players.GroupBy(c => Normalize(c.Presence.Region))
+            .Select(g => new Admin.OnlineBreakdown(g.Key, g.Count()))
+            .OrderByDescending(g => g.Count).ThenBy(g => g.Label, StringComparer.Ordinal).ToArray();
+        var members = players.Select(c => ToRow(c, true)).Concat(anonymous.Select(c => ToRow(c, false)))
+            .OrderByDescending(c => c.LastSeen).ToArray();
+        return new(now, installs.Length, players.Length, anonymous.Length, connections, capacity,
+            disconnects, presenceTimeouts, versions, regions, members);
+
+        static string Normalize(string value) => string.IsNullOrWhiteSpace(value) ? "未知" : value.Trim();
+        static Admin.OnlineMember ToRow(Connection entry, bool identified) => new(identified,
+            identified ? Normalize(entry.Presence.Region) : "未知", Normalize(entry.Presence.AppVersion),
+            identified && entry.Presence.ShareActivity ? Normalize(entry.Presence.Status) :
+                identified ? "活动已隐藏" : "未识别账号", entry.Seen);
+    }
 
     public string[] StaleConnections()
     {
@@ -96,7 +159,11 @@ public sealed class LoungeRoom(IOptionsMonitor<LoungeOptions> settings, TimeProv
         {
             var now = _clock.GetUtcNow();
             stale = _connections.Where(c => c.Value.Closing || c.Value.Seen < now.AddSeconds(-45)).ToArray();
-            foreach (var entry in stale) _connections[entry.Key] = entry.Value with { Closing = true };
+            foreach (var entry in stale)
+            {
+                if (!entry.Value.Closing) _presenceTimeouts++;
+                _connections[entry.Key] = entry.Value with { Closing = true };
+            }
             foreach (var key in _rates.Where(r => r.Value.Start < now.AddMinutes(-5)).Select(r => r.Key).ToArray())
                 _rates.Remove(key);
         }

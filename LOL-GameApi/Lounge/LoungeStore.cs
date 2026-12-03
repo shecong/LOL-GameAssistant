@@ -183,6 +183,38 @@ public sealed class LoungeStore : IDisposable
         return result.ToArray();
     }
 
+    internal async Task<Admin.LoungeEngagement> ReadEngagementAsync(DateTimeOffset now, CancellationToken token)
+    {
+        var today = LoungeRules.StartOfDay(now.ToOffset(TimeSpan.FromHours(8)));
+        var retainedFrom = now.AddDays(-_retentionDays);
+        var from = today.AddDays(-6);
+        // Read-only reporting; enforce the retention cutoff even if normal lounge traffic has not pruned.
+        var readOnly = new SqliteConnectionStringBuilder(_connectionString) { Mode = SqliteOpenMode.ReadOnly };
+        using var connection = new SqliteConnection(readOnly.ToString());
+        await connection.OpenAsync(token);
+        using var command = connection.CreateCommand();
+        command.CommandTimeout = 3;
+        command.CommandText = """
+            SELECT
+                COUNT(*) FILTER (WHERE kind IN ('chat','mention','sticker') AND sentAt >= $today),
+                COUNT(DISTINCT NULLIF(senderId, '')) FILTER (WHERE kind IN ('chat','mention','sticker') AND sentAt >= $today),
+                COUNT(*) FILTER (WHERE kind = 'recruit' AND sentAt >= $today),
+                COUNT(*) FILTER (WHERE kind IN ('chat','mention','sticker')),
+                COUNT(DISTINCT NULLIF(senderId, '')) FILTER (WHERE kind IN ('chat','mention','sticker')),
+                COUNT(*) FILTER (WHERE kind = 'recruit')
+            FROM messages
+            WHERE sentAt >= $from AND sentAt <= $now AND kind IN ('chat','mention','sticker','recruit')
+            """;
+        command.Parameters.AddWithValue("$today", today.ToUniversalTime().ToString("O"));
+        command.Parameters.AddWithValue("$from", (from < retainedFrom ? retainedFrom : from).ToUniversalTime().ToString("O"));
+        command.Parameters.AddWithValue("$now", now.ToUniversalTime().ToString("O"));
+        using var reader = await command.ExecuteReaderAsync(token);
+        await reader.ReadAsync(token);
+        return new(now, _retentionDays, from < retainedFrom,
+            new(reader.GetInt64(0), reader.GetInt64(1), reader.GetInt64(2)),
+            new(reader.GetInt64(3), reader.GetInt64(4), reader.GetInt64(5)));
+    }
+
     // Serialize capacity checks and membership changes with persistence, including concurrent joins.
     public async Task<LoungeRecruitmentState> ChangeRecruitmentAsync(long id, LoungeMember player,
         string action, CancellationToken token = default)

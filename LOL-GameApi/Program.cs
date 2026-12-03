@@ -14,6 +14,15 @@
             builder.Services.AddControllers();
             // 注册业务服务（DataDragon 版本查询与缓存）
             builder.Services.AddSingleton(TimeProvider.System);
+            builder.Services.AddSingleton<Lounge.PublicStats>();
+            var operations = Admin.AdminEndpoints.Configure(builder);
+            var reportEnabled = builder.Configuration.GetValue("LocalReport:Enabled", true);
+            if (operations is not null || reportEnabled)
+            {
+                builder.Services.AddSingleton<Admin.AdminMetrics>();
+                builder.Services.AddHostedService(sp => sp.GetRequiredService<Admin.AdminMetrics>());
+            }
+            if (reportEnabled) builder.Services.AddHostedService<Admin.LocalOperationsReport>();
             builder.Services.AddOptions<Services.DataDragonOptions>()
                 .Bind(builder.Configuration.GetSection("DataDragon"))
                 .Validate(o => o.CacheDuration > TimeSpan.Zero && o.RequestTimeout > TimeSpan.Zero &&
@@ -59,6 +68,8 @@
 
             app.MapControllers();
             LOL_GameApi.Lounge.LoungeEndpoints.MapLounge(app);
+            Lounge.PublicStats.Map(app);
+            operations?.Map(app);
 
             app.Run();
         }
