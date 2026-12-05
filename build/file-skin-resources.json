@@ -1,10 +1,11 @@
 {
-  "sha256": "a6df5d5affe464d3a574b3ee10123843c7f396524f697becd829e83102c7e8d3",
-  "version": "26.1202.1",
+  "sha256": "f266de54c8c630e7aff694953be0bfd294f192ad41b3305ace6277ed89f8944b",
+  "version": "26.1205.1",
   "urls": [
-    "https://github.com/shecong/LOL-GameAssistant/releases/download/file-skin-resources-26.1202.1/file-skin-resources-26.1202.1.zip"
+    "https://github.com/shecong/LOL-GameAssistant/releases/download/file-skin-resources-26.1205.1/file-skin-resources.zip",
+    "http://159.75.148.241/resources/file-skin-resources-26.1205.1/file-skin-resources.zip"
   ],
-  "notes": "基于本机 16.23.840.6595：173 个英雄，9282 个当前版本皮肤/炫彩定义，另保留 719 个旧炫彩及形态条目（未在当前版本逐项验证），共 10001 项。",
-  "gamePatch": "16.23",
-  "size": 201230815
+  "notes": "PLskin 2.2.1（游戏 16.23.1）合并包：173 个英雄，9913 项 —— 16.23.1 实装 9022 项，另保留旧包独有的 891 项（173 个基础皮肤、714 个变体、4 个旧版限定/形态）。",
+  "gamePatch": "16.23.1",
+  "size": 291009713
 }
