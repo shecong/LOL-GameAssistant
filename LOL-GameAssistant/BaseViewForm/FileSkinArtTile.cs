@@ -15,6 +15,7 @@ internal sealed class FileSkinArtTile : Control, IThemeAware
     [System.ComponentModel.DefaultValue(false)] public bool Selected { get; set; }
     [System.ComponentModel.DefaultValue(false)] public bool Favorite { get; set; }
     [System.ComponentModel.DefaultValue(false)] public bool Compact { get; init; }
+    internal bool HasArtwork => _image != null;
 
     public event Action? SelectedByUser;
 

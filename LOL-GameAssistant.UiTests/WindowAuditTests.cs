@@ -10,6 +10,7 @@ using LOL_GameAssistant.Application.Profiles;
 using LOL_GameAssistant.Application.Settings;
 using LOL_GameAssistant.Application.Skins;
 using LOL_GameAssistant.BaseViewForm;
+using LOL_GameAssistant.Domain.GameData;
 using LOL_GameAssistant.Domain.Matches;
 using LOL_GameAssistant.Domain.Settings;
 using LOL_GameAssistant.Helper;
@@ -53,6 +54,8 @@ public sealed class WindowAuditTests
         var assets = Empty<IGameAssetService>();
         var settings = Service<IApplicationSettingsStore>((m, _) => m.Name == "Load" ? new AssistantSettings() : Default(m.ReturnType));
         var catalog = Service<IChampionCatalog>((m, _) => m.Name == "GetDisplayName" ? "测试英雄" : Default(m.ReturnType));
+        var posterCatalog = Service<IChampionCatalog>((_, _) => Enumerable.Range(1, 15)
+            .Select(id => new ChampionReference(id, $"测试英雄{id}")).ToArray());
         var choices = new OpggBuildChoices(true, "当前条件没有推荐样本", "测试英雄", "上路", []);
         return new()
         {
@@ -81,7 +84,7 @@ public sealed class WindowAuditTests
             [typeof(RunePresetManagerForm)] = () => new RunePresetManagerForm(settings, Empty<IOpggBuildApplyService>(), Empty<IAiCoachingService>(), assets),
             [typeof(TclsAccountsForm)] = () => new TclsAccountsForm(Empty<ITclsAccountStore>(), null),
             [typeof(UpdateAvailableForm)] = () => new UpdateAvailableForm(new(new Version(99, 0), "验收版本", "https://example.invalid", "更新说明\n这是布局验收数据"), _ => { }),
-            [typeof(WallpaperPosterPickerForm)] = () => new WallpaperPosterPickerForm(catalog, Empty<IChampionSkinResourceService>()),
+            [typeof(WallpaperPosterPickerForm)] = () => new WallpaperPosterPickerForm(posterCatalog, Empty<IChampionSkinResourceService>(), assets),
             [typeof(AntdContentWindow)] = () => ContentWindow()
         };
     }

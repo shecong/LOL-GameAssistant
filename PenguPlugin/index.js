@@ -744,286 +744,6 @@ function clearPreviewOverride() {
   previewSaved = null;
 }
 
-/** 把选中态画到炫彩按钮上，并隐藏锁；客户端数据不变，纯界面层。 */
-function markChromaSelected(doc, button) {
-  try {
-    for (const node of deepQueryAll(doc, '.chroma-button')) node.classList.remove('selected');
-    button.classList.add('selected');
-    const host = button.closest?.('.chroma-selection') || button.parentElement;
-    if (host) {
-      for (const node of deepQueryAll(doc, '.chroma-selection.selected')) {
-        if (node !== host) node.classList.remove('selected');
-      }
-      host.classList.add('selected');
-    }
-    for (const node of deepQueryAll(doc, '.chroma-button')) {
-      for (const icon of deepQueryAll(node, '[class*="lock"], img[src*="lock"], [aria-label*="锁"], [title*="锁"]')) {
-        try { icon.style.display = 'none'; } catch { /* ignore */ }
-      }
-    }
-    // 用炫彩自带的色板图当按钮底图，视觉上直接变成“已解锁的样子”。
-    const preview = button.__lgaChromaPreview || '';
-    if (preview) {
-      try { button.style.backgroundImage = `url("${preview}")`; button.style.backgroundSize = 'cover'; }
-      catch { /* ignore */ }
-    }
-  } catch { /* ignore */ }
-}
-
-/** 给单个图标盖色块。 */
-function coverIcon(icon, color) {
-  try {
-    const doc = icon.ownerDocument;
-    let cover = icon.querySelector('.lga-chroma-cover');
-    if (!cover) {
-      cover = doc.createElement('div');
-      cover.className = 'lga-chroma-cover';
-      cover.style.cssText = 'position:absolute;left:2px;top:2px;right:2px;bottom:2px;'
-        + 'border-radius:50%;pointer-events:none;z-index:9;';
-      try { icon.style.position = 'relative'; } catch { /* ignore */ }
-      icon.appendChild(cover);
-    }
-    cover.style.background = color || '#2a3550';
-  } catch { /* ignore */ }
-}
-
-/** 整排炫彩图标按顺序盖色：第一格通常是“无炫彩”。 */
-async function paintNativeChromaRow(doc, win) {
-  try {
-    if (!active || !doc || !win) return;
-    const icons = deepQueryAll(doc, '.skin-selection-item .uikit-framed-icon');
-    if (icons.length < 2) return;
-    let list = carouselCache.list;
-    if (!Array.isArray(list) || Date.now() - carouselCache.at > 3000) {
-      try {
-        list = await fetchJsonFrom(win, '/lol-champ-select/v1/skin-carousel-skins');
-        if (Array.isArray(list)) carouselCache = { at: Date.now(), list };
-      } catch { /* ignore */ }
-    }
-    if (!Array.isArray(list)) return;
-    const index = previewIndex(list, doc);
-    const entry = index >= 0 ? list[index] : null;
-    const children = Array.isArray(entry?.childSkins) ? entry.childSkins : [];
-    if (children.length === 0) return;
-    const offset = Math.max(0, icons.length - children.length);
-    children.forEach((child, i) => {
-      const icon = icons[offset + i];
-      if (!icon) return;
-      const color = String(child?.colors?.[0] || '');
-      if (color) coverIcon(icon, color);
-    });
-  } catch { /* ignore */ }
-}
-
-/** 用色块盖住锁图标（锁是外框遮罩画的，样式清不掉，只能覆盖）。 */
-function coverChromaLocks(win) {
-  try {
-    const doc = win && win.document;
-    if (!doc) return;
-    const buttons = deepQueryAll(doc, '.chroma-button');
-    for (const button of buttons) {
-      let cover = button.querySelector('.lga-chroma-cover');
-      if (!cover) {
-        cover = doc.createElement('div');
-        cover.className = 'lga-chroma-cover';
-        cover.style.cssText = 'position:absolute;left:2px;top:2px;right:2px;bottom:2px;'
-          + 'border-radius:50%;pointer-events:none;z-index:9;';
-        try { button.style.position = 'relative'; } catch { /* ignore */ }
-        button.appendChild(cover);
-      }
-      const color = button.dataset?.lgaColor || '#2a3550';
-      try { cover.style.background = color; } catch { /* ignore */ }
-    }
-  } catch { /* ignore */ }
-}
-
-/** 炫彩面板常驻补丁：去掉 locked 类、盖掉锁图标，颜色取客户端自己的色块。 */
-let chromaCoverTimer = 0;
-const CHROMA_UNLOCK_STYLE_ID = 'lga-chroma-unlock-style';
-
-function refreshChromaCovers() {
-  if (!active || !readConfig().unlockLockedSkins) return;
-  const frames = [];
-  try { frames.push(window); } catch { /* ignore */ }
-  try {
-    for (let index = 0; index < window.frames.length; index++) {
-      try { frames.push(window.frames[index]); } catch { /* cross-origin frame */ }
-    }
-  } catch { /* ignore */ }
-  for (const win of frames) {
-    try {
-      const doc = win && win.document;
-      if (!doc) continue;
-      // 客户端模板：class="chroma-list-item id-X {{unless chroma.unlocked 'locked'}}"
-      // 只要还有 locked 类，锁定样式就会回来，所以每轮都清一次。
-      for (const item of deepQueryAll(doc, '.chroma-list-item.locked')) {
-        try {
-          item.classList.remove('locked');
-          item.setAttribute('data-lga-unlocked', '1');
-        } catch { /* ignore */ }
-      }
-      if (!doc.getElementById(CHROMA_UNLOCK_STYLE_ID)) {
-        try {
-          const style = doc.createElement('style');
-          style.id = CHROMA_UNLOCK_STYLE_ID;
-          style.textContent = '.chroma-list-item.locked::before,.chroma-list-item.locked::after{display:none!important;opacity:0!important}';
-          (doc.head || doc.documentElement).appendChild(style);
-        } catch { /* ignore */ }
-      }
-      const buttons = deepQueryAll(doc, '.chroma-button');
-      if (!buttons.length) continue;
-      for (const button of buttons) {
-        if (button.dataset.lgaColor) continue;
-        let color = '';
-        try {
-          const content = button.querySelector('.content');
-          color = win.getComputedStyle(content || button).backgroundColor || '';
-        } catch { /* ignore */ }
-        if (color && color !== 'rgba(0, 0, 0, 0)') {
-          try { button.dataset.lgaColor = color; } catch { /* ignore */ }
-        }
-      }
-      coverChromaLocks(win);
-    } catch { /* ignore */ }
-  }
-}
-
-function startChromaCoverLoop() {
-  if (chromaCoverTimer) return;
-  chromaCoverTimer = window.setInterval(refreshChromaCovers, 500);
-}
-
-/* ---------- 插件自绘炫彩条：不依赖客户端解锁状态 ---------- */
-const CHROMA_STRIP_ID = 'lga-chroma-strip';
-let chromaStripTimer = 0;
-let chromaStripKey = '';
-
-function ensureChromaStrip(doc) {
-  let strip = doc.getElementById(CHROMA_STRIP_ID);
-  if (!strip) {
-    strip = doc.createElement('div');
-    strip.id = CHROMA_STRIP_ID;
-    (doc.body || doc.documentElement).appendChild(strip);
-  }
-  return strip;
-}
-
-/** 在客户端炫彩行的原位置注入无锁按钮，隐藏原来那排。 */
-function renderInlineChroma(doc, entry, children, clientButtons) {
-  const host = clientButtons[0]?.parentElement || null;
-  if (!host || children.length === 0) return false;
-  for (const node of clientButtons) { try { node.style.display = 'none'; } catch { /* ignore */ } }
-  let row = host.querySelector('#lga-inline-chromas');
-  if (!row) {
-    row = doc.createElement('div');
-    row.id = 'lga-inline-chromas';
-    host.appendChild(row);
-  }
-  const key = String(entry?.id || 0) + ':' + children.map((child) => child?.id).join(',');
-  if (row.dataset.key === key) return true;
-  row.dataset.key = key;
-  row.textContent = '';
-  children.forEach((child, index) => {
-    const button = doc.createElement('button');
-    button.type = 'button';
-    button.title = String(child?.name || child?.id || '');
-    let image = String(child?.chromaPreviewPath || child?.chromaPath || '');
-    const clientButton = clientButtons[index];
-    if (clientButton) {
-      const style = String(clientButton.getAttribute('style') || '');
-      const match = style.match(/url\(([^)]+)\)/);
-      if (match) image = match[1].replace(/["']/g, '');
-    }
-    if (image) button.style.backgroundImage = `url("${image}")`;
-    button.addEventListener('click', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      writeSkinIntent(Number(entry?.id) || 0, Number(child?.id) || 0);
-      for (const node of row.children) node.classList.remove('active');
-      button.classList.add('active');
-    });
-    row.appendChild(button);
-  });
-  return true;
-}
-
-async function refreshChromaStrip(doc, win) {
-  if (!active) return;
-  const strip = ensureChromaStrip(doc);
-  const inChampSelect = deepQueryAll(doc, '.chroma-button').length > 0
-    || deepQueryAll(doc, '.skin-selection-item').length > 0;
-  if (!inChampSelect) { strip.style.display = 'none'; return; }
-  let list = carouselCache.list;
-  if (!Array.isArray(list) || Date.now() - carouselCache.at > 3000) {
-    try {
-      list = await fetchJsonFrom(win, '/lol-champ-select/v1/skin-carousel-skins');
-      if (Array.isArray(list)) carouselCache = { at: Date.now(), list };
-    } catch { /* ignore */ }
-  }
-  if (!Array.isArray(list)) { strip.style.display = 'none'; return; }
-  const index = previewIndex(list, doc);
-  const entry = index >= 0 ? list[index] : null;
-  const children = Array.isArray(entry?.childSkins) ? entry.childSkins : [];
-  if (children.length === 0) { strip.style.display = 'none'; return; }
-  const clientButtons = deepQueryAll(doc, '.chroma-button');
-  // 每次刷新都把客户端那排藏起来并把自绘条放回原位（客户端会重渲染）。
-  const rowHost = deepQueryAll(doc, '.chroma-selection')[0] || null;
-  if (rowHost) {
-    try {
-      const rect = rowHost.getBoundingClientRect();
-      if (rect && rect.width > 4 && rect.height > 4) {
-        strip.style.left = `${rect.left + rect.width / 2}px`;
-        strip.style.top = `${rect.top + rect.height / 2}px`;
-        strip.style.bottom = 'auto';
-        strip.style.transform = 'translate(-50%, -50%)';
-      }
-      rowHost.style.display = 'none';
-    } catch { /* ignore */ }
-  }
-  const key = String(entry?.id || 0) + ':' + children.map((child) => child?.id).join(',');
-  if (key === chromaStripKey) { strip.style.display = 'flex'; return; }
-  chromaStripKey = key;
-
-  // 无炫彩选项
-  const noneButton = doc.createElement('button');
-  noneButton.type = 'button';
-  noneButton.title = '不使用炫彩';
-  noneButton.style.backgroundColor = '#7a1f1f';
-  noneButton.textContent = '×';
-  noneButton.style.color = '#fff';
-  noneButton.addEventListener('click', (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    writeSkinIntent(Number(entry?.id) || 0, 0);
-    for (const node of strip.children) node.classList.remove('active');
-    noneButton.classList.add('active');
-  });
-  strip.textContent = '';
-  strip.style.display = 'flex';
-  strip.appendChild(noneButton);
-  children.forEach((child, childIndex) => {
-    const button = doc.createElement('button');
-    button.type = 'button';
-    button.title = String(child?.name || child?.id || '');
-    let image = String(child?.chromaPreviewPath || child?.chromaPath || '');
-    const clientButton = clientButtons[childIndex];
-    if (clientButton) {
-      const style = String(clientButton.getAttribute('style') || '');
-      const match = style.match(/url\(([^)]+)\)/);
-      if (match) image = match[1].replace(/["']/g, '');
-    }
-    if (image) button.style.backgroundImage = `url("${image}")`;
-    button.addEventListener('click', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      writeSkinIntent(Number(entry.id) || 0, Number(child?.id) || 0);
-      for (const node of strip.children) node.classList.remove('active');
-      button.classList.add('active');
-    });
-    strip.appendChild(button);
-  });
-}
-
 /** 点炫彩：取当前预览皮肤的 childSkins，按按钮位置对出 chromaId。 */
 async function unlockChroma(button, doc, win) {
   try {
@@ -1048,42 +768,11 @@ async function unlockChroma(button, doc, win) {
     const chromaId = Number(chroma?.id) || 0;
     if (!skinId) return;
     writeSkinIntent(skinId, chromaId);
-    markChromaSelected(doc, button);
-    // 客户端数据没变，界面可能被重渲染覆盖：短时间内重复画几次。
-    let repaint = 0;
-    const repaintTimer = win.setInterval(() => {
-      repaint++;
-      if (repaint > 12 || !button.isConnected) { win.clearInterval(repaintTimer); return; }
-      markChromaSelected(doc, button);
-    }, 400);
     // 和客户端自己点已拥有炫彩一样写会话，界面才会真正切过去。
     let httpError = '';
     try { await selectChampionSkin(win, skinId, chromaId); }
     catch (error) { httpError = String((error && error.message) || error); }
     unlockLastResult = { at: Date.now(), id: skinId, chromaId, ok: !httpError, mode: 'chroma-patch', error: httpError };
-    try {
-      const paint = (node, color) => {
-        if (!node || !color) return;
-        try {
-          node.style.setProperty('background-image', 'none', 'important');
-          node.style.setProperty('background-color', color, 'important');
-        } catch { /* ignore */ }
-        const content = node.querySelector?.('.content');
-        if (!content) return;
-        try {
-          content.style.setProperty('background-image', 'none', 'important');
-          content.style.setProperty('background-color', color, 'important');
-        } catch { /* ignore */ }
-      };
-      const color = String(chroma?.colors?.[0] || '');
-      try { button.dataset.lgaColor = color; } catch { /* ignore */ }
-      paint(button, color);
-      coverChromaLocks(doc.defaultView || window);
-      deepQueryAll(doc, '.chroma-button').forEach((node, i) => {
-        const color = String(children[i]?.colors?.[0] || '');
-        if (color) paint(node, color);
-      });
-    } catch { /* ignore */ }
     try {
       const probe = {
         index,
@@ -1247,7 +936,7 @@ function ensureUnlockStyle(doc) {
       style.id = UNLOCK_STYLE_ID;
       (doc.head || doc.documentElement).appendChild(style);
     }
-    style.textContent = 'body.lga-skin-unlock .unlock-skin-hit-area{background:transparent!important;opacity:0!important;pointer-events:none!important}' + 'body.lga-skin-unlock .chroma-button img[src*="lock"],body.lga-skin-unlock .chroma-button [class*="lock"]{display:none!important}' + 'body.lga-skin-unlock .chroma-button::after{content:none!important}' + 'body.lga-skin-unlock .chroma-button .content{background-image:none!important;background-color:#2a3550!important}' + 'body.lga-skin-unlock .chroma-button .content,body.lga-skin-unlock .chroma-button .frame-color,body.lga-skin-unlock .chroma-button .outer-mask{-webkit-mask-image:none!important;mask-image:none!important}' + '#lga-chroma-strip{position:fixed;left:50%;bottom:150px;transform:translateX(-50%);z-index:2147482000;display:none;gap:6px;padding:6px 10px;border-radius:10px;background:rgba(8,12,20,.75);align-items:center}' + '#lga-chroma-strip button{width:26px;height:26px;border-radius:50%;border:2px solid rgba(255,255,255,.28);background-size:cover;background-position:center;cursor:pointer;padding:0}' + '#lga-chroma-strip button.active{border-color:#4ea1ff;box-shadow:0 0 8px #4ea1ff}' + '#lga-inline-chromas{display:flex;gap:6px;align-items:center;justify-content:center}' + '#lga-inline-chromas button{width:26px;height:26px;border-radius:50%;border:2px solid rgba(255,255,255,.28);background-size:cover;background-position:center;cursor:pointer;padding:0}' + '#lga-inline-chromas button.active{border-color:#4ea1ff;box-shadow:0 0 8px #4ea1ff}'
+    style.textContent = 'body.lga-skin-unlock .unlock-skin-hit-area{background:transparent!important;opacity:0!important;pointer-events:none!important}'
       + 'body.lga-skin-unlock .unlock-skin-hit-area img,body.lga-skin-unlock .unlock-skin-hit-area svg{opacity:0!important}'
       + '#lga-skin-unlock-toast{position:fixed;top:12%;left:50%;transform:translateX(-50%);z-index:2147483000;'
       + 'padding:8px 18px;border-radius:6px;background:rgba(12,16,24,.92);color:#fff;font-size:14px;'
@@ -1454,7 +1143,6 @@ export function load() {
   startPlayerStats();
   // 炫彩 UI 全部交还客户端，插件不再绘制。
   installSkinIntentHook();
-  startChromaCoverLoop();
   document.addEventListener('click', onUnlockSkinClick, true);
   void detectMode();
   refreshTimer = window.setInterval(() => {
@@ -1474,8 +1162,6 @@ export function unload() {
   intentRestore = null;
   intentInstalled = false;
   lastIntentSkinId = 0;
-  window.clearInterval(chromaCoverTimer);
-  chromaCoverTimer = 0;
   document.removeEventListener('click', onUnlockSkinClick, true);
   document.getElementById(UNLOCK_TOAST_ID)?.remove();
   stopCounters();

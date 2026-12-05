@@ -127,7 +127,8 @@ public partial class SettingForm
 
     private void ChooseLolWallpaper()
     {
-        using var picker = new WallpaperPosterPickerForm(AppCompositionRoot.ChampionCatalog, AppCompositionRoot.ChampionSkinResourceService);
+        using var picker = new WallpaperPosterPickerForm(AppCompositionRoot.ChampionCatalog,
+            AppCompositionRoot.ChampionSkinResourceService, AppCompositionRoot.GameAssetService);
         if (picker.ShowDialog(FindForm()) != DialogResult.OK || picker.Poster is not { } image) return;
         SaveWallpaperImage(image, picker.PosterName);
     }

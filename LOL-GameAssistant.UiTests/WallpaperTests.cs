@@ -275,7 +275,8 @@ public sealed class WallpaperTests : IDisposable
         {
             new(0, "Lux", ["splash.jpg", "loading.jpg"]) { SplashPaths = ["splash.jpg"] },
             new(1, "Portrait only", ["loading.jpg"]),
-            new(2, "Chroma", ["chroma.jpg"], IsChroma: true) { SplashPaths = ["chroma.jpg"] }
+            new(2, "Chroma", ["chroma.jpg"], IsChroma: true) { SplashPaths = ["chroma.jpg"] },
+            new(3, "Alternate", ["alt.jpg"]) { SplashPaths = ["alt.jpg"] }
         };
         var requested = new List<string>();
         var service = SecondPhaseRegressionTests.Service<IChampionSkinResourceService>((method, args) => method.Name switch
@@ -297,18 +298,49 @@ public sealed class WallpaperTests : IDisposable
             return Task.FromResult<GameAsset?>(new(bytes.ToArray()));
         }
 
-        using var picker = new WallpaperPosterPickerForm(catalog, service) { ShowInTaskbar = false };
+        var icons = SecondPhaseRegressionTests.Service<IGameAssetService>((method, args) =>
+        {
+            Assert.Equal(nameof(IGameAssetService.GetChampionIconAsync), method.Name);
+            return Task.FromResult<GameAsset?>((int)args[0]! == 99 ? new(bytes.ToArray()) : null);
+        });
+
+        using var picker = new WallpaperPosterPickerForm(catalog, service, icons) { ShowInTaskbar = false };
         picker.Show();
         var layout = picker.Controls.OfType<TableLayoutPanel>().Single();
-        var lists = layout.Controls.OfType<AntdUI.Select>().ToArray();
-        Assert.Equal(new[] { "Lux", "Ahri" }, lists[0].Items.OfType<AntdUI.SelectItem>().Select(item => item.Text));
-        layout.GetControlFromPosition(0, 0)!.Text = "lux";
-        Assert.Single(lists[0].Items);
-        lists[0].SelectedIndex = 0;
+        var champions = Assert.Single(layout.Controls.OfType<FlowLayoutPanel>());
+        var posters = Assert.Single(layout.Controls.OfType<AntdUI.Select>());
+        var preview = Assert.Single(layout.Controls.OfType<AntdUI.Avatar>());
+        var apply = Assert.Single(layout.Controls.OfType<AntdUI.Button>());
+        var search = Assert.IsType<AntdUI.Input>(layout.GetControlFromPosition(0, 1));
+        Assert.True(champions.AutoScroll);
+        Assert.Equal(champions.Top, preview.Top);
+        Assert.True(champions.Right < preview.Left && preview.Width > champions.Width);
+        var tiles = champions.Controls.OfType<FileSkinArtTile>().ToArray();
+        Assert.Equal(new[] { "Lux", "Ahri" }, tiles.Select(tile => tile.Caption));
+        SecondPhaseRegressionTests.PumpUntil(() => tiles[0].HasArtwork);
+        Assert.False(tiles[1].HasArtwork);
+        Assert.False(apply.Enabled);
+        search.Text = "lux";
+        var lux = Assert.Single(tiles, tile => tile.Visible);
+        typeof(FileSkinArtTile).GetMethod("OnKeyDown", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(lux, [new KeyEventArgs(Keys.Enter)]);
         SecondPhaseRegressionTests.PumpUntil(() => picker.Poster != null);
-        Assert.Single(lists[1].Items);
+        Assert.Equal(2, posters.Items.Count);
         Assert.Equal("splash.jpg", Assert.Single(requested));
         Assert.Equal(new Size(360, 180), picker.Poster!.Size);
+        Assert.True(apply.Enabled);
+        posters.SelectedIndex = 1;
+        SecondPhaseRegressionTests.PumpUntil(() => picker.Poster != null && picker.PosterName == "Lux · Alternate");
+        Assert.Equal(new[] { "splash.jpg", "alt.jpg" }, requested);
+
+        search.Text = "lu";
+        Assert.True(lux.Selected);
+        Assert.NotNull(picker.Poster);
+        search.Text = "no matching champion";
+        Assert.DoesNotContain(tiles, tile => tile.Visible || tile.Selected);
+        Assert.Null(picker.Poster);
+        Assert.False(apply.Enabled);
+        Assert.False(posters.Enabled);
     });
 
     private static Color Sample(Control control, int x, int y)
