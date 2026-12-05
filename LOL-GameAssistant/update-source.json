@@ -2,15 +2,15 @@
   "serverBaseUrl": "http://159.75.148.241/",
   "allowHttp": true,
   "fileSkinResources": {
-    "sha256": "f266de54c8c630e7aff694953be0bfd294f192ad41b3305ace6277ed89f8944b",
-    "version": "26.1205.1",
+    "sha256": "77ab8b00c34b489767773267db2eb9c709b4a4b18db3444653607c5b2ab0f43d",
+    "version": "26.1205.2",
     "urls": [
-      "https://github.com/shecong/LOL-GameAssistant/releases/download/file-skin-resources-26.1205.1/file-skin-resources.zip",
-      "http://159.75.148.241/resources/file-skin-resources-26.1205.1/file-skin-resources.zip"
+      "https://github.com/shecong/LOL-GameAssistant/releases/download/file-skin-resources-26.1205.2/file-skin-resources.zip",
+      "http://159.75.148.241/resources/file-skin-resources-26.1205.2/file-skin-resources.zip"
     ],
-    "notes": "PLskin 2.2.1（游戏 16.23.1）合并包：173 个英雄，9913 项 —— 16.23.1 实装 9022 项，另保留旧包独有的 891 项（173 个基础皮肤、714 个变体、4 个旧版限定/形态）。",
+    "notes": "PLskin 2.2.1（游戏 16.23.1）合并包：173 个英雄，9913 项 —— 16.23.1 实装 9022 项，另保留旧包独有的 891 项（173 个基础皮肤、714 个变体、4 个旧版限定/形态）。修复 Kai'Sa 形态 2 的非法 skinId。",
     "gamePatch": "16.23.1",
-    "size": 291009713,
+    "size": 291009820,
     "manifestUrls": [
       "https://raw.githubusercontent.com/shecong/LOL-GameAssistant/master/build/file-skin-resources.json"
     ]
