@@ -12,6 +12,7 @@ internal static class CompletePlayerHistoryReader
         var games = new List<MatchHistoryGame>();
         var ids = new HashSet<long>();
         int offset = 0, missing = 0;
+        string? historySource = null;
         string session = PlayerHistorySession.Key;
         var page = seed;
         using var prefetchLifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -30,6 +31,9 @@ internal static class CompletePlayerHistoryReader
                 if (session != PlayerHistorySession.Key) throw new OperationCanceledException("客户端会话已变化。");
                 if (page?.Games is not { } data || page.IsCached)
                     throw new IOException("全量历史读取未取得实时数据，不能用旧缓存确认历史总数。");
+                historySource ??= data.Source;
+                if (historySource != data.Source)
+                    throw new IOException("全量历史读取期间接口来源变化，不能混用 SGP 和 LCU 的分页索引，请重试。");
                 int consumed = checked(data.Games.Count + data.MissingSummaryCount);
                 if (data.GameIndexBegin != offset || (!initial &&
                     (consumed > pageSize || data.GameIndexEnd != offset + consumed - 1)) || consumed < 0)

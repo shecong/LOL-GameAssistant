@@ -52,6 +52,14 @@ public interface ISkinCoreService
     Task<SkinCoreReply> RestoreCameraAsync(string session, CancellationToken token = default) => Task.FromException<SkinCoreReply>(new SkinCoreException("camera_not_supported"));
 
     Task<SkinCoreReply> MoveCameraAsync(string session, float distance, CancellationToken token = default) => Task.FromException<SkinCoreReply>(new SkinCoreException("camera_view_not_supported"));
+
+    Task<SkinCoreReply> GetVisibilityAsync(CancellationToken token = default) => Task.FromException<SkinCoreReply>(new SkinCoreException("range_not_supported"));
+
+    Task<SkinCoreReply> SetVisionFallbackAsync(bool enabled, CancellationToken token = default) => Task.FromException<SkinCoreReply>(new SkinCoreException("range_not_supported"));
+
+    Task<SkinCoreReply> SetTowerRangeAsync(bool enabled, CancellationToken token = default) => Task.FromException<SkinCoreReply>(new SkinCoreException("range_not_supported"));
+
+    Task<SkinCoreReply> SetAttackRangeAsync(bool enabled, CancellationToken token = default) => Task.FromException<SkinCoreReply>(new SkinCoreException("range_not_supported"));
 }
 
 public interface ISkinCoreTransport

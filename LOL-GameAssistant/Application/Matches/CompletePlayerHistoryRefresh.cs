@@ -62,6 +62,7 @@ internal static class CompletePlayerHistoryRefresh
             page ??= await source.GetPageAsync(puuid, offset, checked(offset + 99), token).ConfigureAwait(false);
             if (session != PlayerHistorySession.Key) throw new OperationCanceledException("客户端会话已变化。");
             var data = ValidatePage(page, offset);
+            if (data.Source != old.Source) return null;
             foreach (var game in data.Games)
             {
                 if (!freshIds.Add(game.GameId)) return null;
@@ -86,7 +87,7 @@ internal static class CompletePlayerHistoryRefresh
                 var tail = await source.GetPageAsync(puuid, tailStart, checked(tailStart + 99), token).ConfigureAwait(false);
                 if (session != PlayerHistorySession.Key) throw new OperationCanceledException("客户端会话已变化。");
                 var tailData = ValidatePage(tail, tailStart);
-                if (tailData.HasMore || !tailData.IsTotalKnown || tailData.GameIndexEnd != total - 1 ||
+                if (tailData.Source != old.Source || tailData.HasMore || !tailData.IsTotalKnown || tailData.GameIndexEnd != total - 1 ||
                     !tailData.Games.Any(game => game.GameId == last.GameId && game.HistoryIndex == tailStart)) return null;
                 var merged = old.Games.Select(game => game.CopyAtHistoryIndex(checked(game.HistoryIndex!.Value + shift)))
                     .ToDictionary(game => game.GameId);

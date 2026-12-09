@@ -152,12 +152,14 @@ static int independentDefaultGear(const char* hero, int skin, int current) {
 #include "object_probe.h"
 #include "object_core.h"
 #include "camera_core.h"
+#include "visibility_core.h"
 #include "rank_border_probe.h"
 #include "regalia_profile.h"
 #include "regalia_probe.h"
 #include "rank_border_display.h"
 #include "rank_border_core.h"
 static void independentProcess(Request* r) {
+	if (r->command >= 24 && r->command <= 27) { visibilityCommand(r);return; }
 	if (r->command == 23) { regaliaProbe(r);return; }
 	if (r->command == 22) {
 		__try {

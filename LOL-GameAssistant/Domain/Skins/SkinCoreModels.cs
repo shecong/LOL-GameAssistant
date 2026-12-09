@@ -66,6 +66,12 @@ public sealed record SkinCoreReply
     public string CameraViewId { get; init; } = "";
     public string CameraId { get; init; } = "";
     public bool? CameraRestoreVerified { get; init; }
+    public bool? VisionFallback { get; init; }
+    public bool? TowerRange { get; init; }
+    public bool? AttackRange { get; init; }
+    public string VisionTarget { get; init; } = "";
+    public string TowerTarget { get; init; } = "";
+    public string AttackTarget { get; init; } = "";
     public int LaneCount { get; init; }
     public int OwnWardCount { get; init; }
     public int BaselineMinionSkin { get; init; } = -1;

@@ -295,7 +295,7 @@ namespace LOL_GameAssistant.BaseViewForm
         /// <summary>更新战绩区域的标题和分页信息。</summary>
         private void UpdateHistoryHeader(int totalGames = 0)
         {
-            _historyTitle.Text = !_historyTotalKnown && _selectedMode == "全部" ? "最近对局 · SGP（总数未知）" : _selectedMode == "全部"
+            _historyTitle.Text = !_historyTotalKnown && _selectedMode == "全部" ? $"最近对局 · {_matchHistory?.Games?.Source ?? "接口"}（总数未知）" : _selectedMode == "全部"
                 ? totalGames > 0 ? $"最近对局 · {totalGames} 场" : "最近对局"
                 : $"{_selectedMode} · {totalGames} 场";
             if (!HasListFilters && _matchHistory?.Games?.MissingSummaryCount > 0 && _historyTotalKnown)
@@ -967,7 +967,7 @@ namespace LOL_GameAssistant.BaseViewForm
                 finally { stackMatches.ResumeLayout(false); }
                 ResizeMatchRows();
                 UpdateSummaryWidgets(pageGames, puuid);
-                lblStatus.Text = (_historyTotalKnown ? $"本页 {pageGames.Count} 场 · 第 {requestedPage} 页" : $"SGP · 第 {requestedPage} 页 · 总场数未知") + " · 点击一行查看详情";
+                lblStatus.Text = (_historyTotalKnown ? $"本页 {pageGames.Count} 场 · 第 {requestedPage} 页" : $"{page.Games?.Source ?? "接口"} · 第 {requestedPage} 页 · 总场数未知") + " · 点击一行查看详情";
                 if (HasListFilters) lblStatus.Text += $" · 筛选范围：最近 {_filterHistory?.Count ?? 0} 场" + (_filterHistoryTruncated ? "（非全部历史）" : "");
                 if (page.Games?.MissingSummaryCount > 0) lblStatus.Text += " · " + page.Games.DataWarning;
                 UpdateHistoryHeader(_totalGameCount);

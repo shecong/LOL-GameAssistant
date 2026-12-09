@@ -44,9 +44,16 @@ public static class ClientPluginUnlock
         return null;
     }
 
-    public static bool IsClientRunning() =>
-        System.Diagnostics.Process.GetProcessesByName("LeagueClient").Length > 0 ||
-        System.Diagnostics.Process.GetProcessesByName("LeagueClientUx").Length > 0;
+    public static bool IsClientRunning()
+    {
+        foreach (string name in new[] { "LeagueClient", "LeagueClientUx", "LeagueClientUxRender" })
+        {
+            var processes = System.Diagnostics.Process.GetProcessesByName(name);
+            foreach (var process in processes) process.Dispose();
+            if (processes.Length > 0) return true;
+        }
+        return false;
+    }
 
     public static string WadPath(string clientDirectory, Target target) =>
         Path.Combine(clientDirectory, "Plugins", target.Plugin, "assets.wad");
@@ -159,31 +166,71 @@ public static class ClientPluginUnlock
     {
         var outcomes = new List<Outcome>(Targets.Length);
         foreach (Target target in Targets)
+            outcomes.Add(RestoreTarget(WadPath(clientDirectory, target), BackupPath(clientDirectory, target), target));
+        return outcomes;
+    }
+
+    internal static Outcome RestoreTarget(string path, string backup, Target target)
+    {
+        string legacyBackup = path + ".sc-original";
+        string legacyTemp = path + ".sc-temp";
+        Outcome Result(bool ok, string message) => new(target.Plugin, target.Title, ok, message);
+        bool Matches(string sha, string expected) => string.Equals(sha, expected, StringComparison.OrdinalIgnoreCase);
+        try
         {
-            string path = WadPath(clientDirectory, target);
-            string backup = BackupPath(clientDirectory, target);
-            if (!File.Exists(backup))
+            if (!File.Exists(path)) return Result(false, "插件包缺失，请在 WeGame 中修复游戏");
+            string current = HashFile(path);
+            bool alreadyOriginal = Matches(current, target.OriginalSha256);
+            if (!alreadyOriginal)
             {
-                outcomes.Add(new Outcome(target.Plugin, target.Title, false, "没有原版备份"));
-                continue;
+                if (!Matches(current, target.PatchedSha256))
+                    return Result(false, "当前包不是已知补丁版，未覆盖；请在 WeGame 中修复游戏");
+
+                // 应用目录和客户端可能不在同一卷；校验同目录副本，再一次性替换目标。
+                string temp = path + ".sc-restore-" + Guid.NewGuid().ToString("N");
+                try
+                {
+                    bool verified = false;
+                    foreach (string candidate in new[] { backup, legacyBackup })
+                    {
+                        if (!File.Exists(candidate)) continue;
+                        File.Copy(candidate, temp, overwrite: true);
+                        if (!Matches(HashFile(temp), target.OriginalSha256)) continue;
+                        verified = true;
+                        break;
+                    }
+                    if (!verified) return Result(false, "原版备份缺失或 SHA-256 不符；请在 WeGame 中修复游戏");
+                    if (!Matches(HashFile(path), target.PatchedSha256))
+                        return Result(false, "还原期间插件包发生变化，未覆盖；请重新检查");
+                    File.Move(temp, path, overwrite: true);
+                }
+                finally { File.Delete(temp); }
+
+                if (!Matches(HashFile(path), target.OriginalSha256))
+                    return Result(false, "还原后 SHA-256 不符；请在 WeGame 中修复游戏");
             }
+
             try
             {
-                File.Copy(backup, path, overwrite: true);
-                CleanLegacyFiles(clientDirectory);
-                outcomes.Add(new Outcome(target.Plugin, target.Title, true, "已还原原版"));
+                File.Delete(legacyTemp);
+                File.Delete(legacyBackup);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                outcomes.Add(new Outcome(target.Plugin, target.Title, false, error.Message));
+                return Result(false, "原版 SHA-256 已核对，但旧补丁文件清理失败：" + error.Message);
             }
+            return Result(true, alreadyOriginal ? "已是原版（SHA-256 一致）" : "已还原原版（SHA-256 一致）");
         }
-        return outcomes;
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return Result(false, "还原未完成：" + error.Message);
+        }
     }
 
     private static string HashFile(string path)
     {
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete, bufferSize: 64 * 1024, options: FileOptions.SequentialScan);
         return Convert.ToHexString(SHA256.HashData(stream));
     }
 

@@ -9,6 +9,9 @@ public sealed partial class SkinToolsForm
 {
     private AntdUI.Panel? _otherSettingsCard;
     private readonly AntdUI.Switch _cameraEnabled = new() { Name = "UnlimitedZoomEnabled", Width = 52, Height = 30, AccessibleName = "无限视距" };
+    private readonly AntdUI.Switch _visionFallback = new() { Name = "UnlimitedZoomCodeFallback", Width = 52, Height = 30, AccessibleName = "视距代码兜底" };
+    private readonly AntdUI.Switch _towerRange = new() { Name = "TowerRangeEnabled", Width = 52, Height = 30, AccessibleName = "防御塔攻击范围" };
+    private readonly AntdUI.Switch _attackRange = new() { Name = "HeroAttackRangeEnabled", Width = 52, Height = 30, AccessibleName = "英雄攻击范围" };
 
     private readonly AntdUI.Label _cameraDistance = new()
     {
@@ -20,6 +23,11 @@ public sealed partial class SkinToolsForm
 
     private decimal _cameraDistanceValue;
     private readonly AntdUI.Label _cameraStatus = new() { Name = "UnlimitedZoomStatus", Dock = DockStyle.Top, Height = 96, TextMultiLine = true };
+    private readonly AntdUI.Label _rangeStatus = new() { Name = "RangeStatus", Dock = DockStyle.Top, Height = 72, TextMultiLine = true };
+    private bool _rangeBusy, _updatingRange;
+    private SkinCoreReply? _rangeReply;
+    private bool _visionFallbackActive, _towerRangeActive, _attackRangeActive;
+    private long _nextRangeAttempt;
     private readonly AntdUI.Button _cameraRead = new() { Name = "CameraRead", Text = "重新读取视距", Width = 150, Height = 42 };
     private readonly AntdUI.Button _cameraRestore = new() { Name = "CameraRestore", Text = "关闭并恢复视距", Width = 150, Height = 42 };
     private readonly System.Windows.Forms.Timer _cameraWatch = new() { Interval = 100 };
@@ -42,14 +50,15 @@ public sealed partial class SkinToolsForm
         _otherSettingsCard = new AntdUI.Panel
         {
             Dock = DockStyle.Top,
-            Height = 520,
+            Height = 780,
             Radius = 14,
             Padding = new Padding(24),
             BorderWidth = 1
         };
-        var row = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 52, WrapContents = false };
-        row.Controls.Add(new AntdUI.Label { Text = "无限视距", Width = 180, Height = 32 });
-        row.Controls.Add(_cameraEnabled);
+        var cameraRow = MakeOtherRow("无限视距", _cameraEnabled);
+        var fallbackRow = MakeOtherRow("视距代码兜底（实验性）", _visionFallback);
+        var towerRow = MakeOtherRow("防御塔攻击范围", _towerRange);
+        var attackRow = MakeOtherRow("英雄攻击范围", _attackRange);
         var buttons = new FlowLayoutPanel
         {
             Dock = DockStyle.Top,
@@ -59,18 +68,22 @@ public sealed partial class SkinToolsForm
             WrapContents = true
         };
         buttons.Controls.AddRange([_cameraRead, _cameraRestore]);
-        _surfaceRows.AddRange([row, buttons]);
+        _surfaceRows.AddRange([cameraRow, buttons, fallbackRow, towerRow, attackRow]);
         _otherSettingsCard.Controls.Add(_cameraStatus);
+        _otherSettingsCard.Controls.Add(_rangeStatus);
+        _otherSettingsCard.Controls.Add(attackRow);
+        _otherSettingsCard.Controls.Add(towerRow);
+        _otherSettingsCard.Controls.Add(fallbackRow);
         _otherSettingsCard.Controls.Add(buttons);
         _otherSettingsCard.Controls.Add(new AntdUI.Label
         {
             Dock = DockStyle.Top,
-            Height = 80,
+            Height = 96,
             TextMultiLine = true,
-            Text = "开启时保留当前画面和缩放上限。滚轮每格调整上限 18（600–1700），关闭时恢复开启前的视距和缩放上限。滚轮中键可恢复游戏默认视距，Home 面板可切换开关。"
+            Text = "无限视距：写入相机缩放上限和实际镜头距离，滚轮每格 18（600–1700），中键恢复游戏默认视距。\n代码兜底：数据写入不可用时，用 AOB 签名翻转视距分支（实验性）。\n防御塔/英雄攻击范围：调用游戏原生攻击范围显示，关闭即恢复原字节。"
         });
         _otherSettingsCard.Controls.Add(_cameraDistance);
-        _otherSettingsCard.Controls.Add(row);
+        _otherSettingsCard.Controls.Add(cameraRow);
         _otherSettingsCard.Controls.Add(new AntdUI.Label
         {
             Text = "其他设置",
@@ -85,7 +98,18 @@ public sealed partial class SkinToolsForm
         {
             if (!_updatingCamera) await SetCameraEnabledAsync(_cameraEnabled.Checked);
         };
+        _visionFallback.CheckedChanged += async (_, _) => { if (!_updatingRange) await SetRangeFeatureAsync("vision-fallback", _visionFallback.Checked); };
+        _towerRange.CheckedChanged += async (_, _) => { if (!_updatingRange) await SetRangeFeatureAsync("tower-range", _towerRange.Checked); };
+        _attackRange.CheckedChanged += async (_, _) => { if (!_updatingRange) await SetRangeFeatureAsync("attack-range", _attackRange.Checked); };
         return page;
+    }
+
+    private static FlowLayoutPanel MakeOtherRow(string text, Control toggle)
+    {
+        var row = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 52, WrapContents = false };
+        row.Controls.Add(new AntdUI.Label { Text = text, Width = 220, Height = 32 });
+        row.Controls.Add(toggle);
+        return row;
     }
 
     private void InitializeCameraAutomation()
@@ -93,6 +117,8 @@ public sealed partial class SkinToolsForm
         var settings = _settings.Load();
         SetCameraToggle(settings.UnlimitedZoomEnabled);
         _cameraStatus.Text = settings.UnlimitedZoomEnabled ? "已开启，进入对局后以当前视距为起点。" : "可在游戏前开启无限视距。";
+        SetRangeToggles();
+        UpdateRangeStatus();
         _cameraWatch.Tick += async (_, _) => await PollCameraAsync();
         _cameraWatch.Start();
     }
@@ -113,6 +139,7 @@ public sealed partial class SkinToolsForm
             _cameraOverlay.ReadCameraReset();
             _cameraWheelRemainder = 0;
         }
+        UpdateRangeButtons();
     }
 
     private void SetCameraToggle(bool enabled)
@@ -155,10 +182,14 @@ public sealed partial class SkinToolsForm
         _cameraDistance.Text = "当前缩放上限：进入对局后读取";
         _cameraOverlay.ReadCameraWheel();
         _cameraStatus.Text = _cameraEnabled.Checked ? "已开启，等待下一局自动连接。" : "可在游戏前开启无限视距。";
+        _rangeReply = null;
+        _visionFallbackActive = _towerRangeActive = _attackRangeActive = false;
+        UpdateRangeStatus();
     }
 
     internal async Task PollCameraAsync()
     {
+        if (_inProgress && _core.Enabled && !_rangeBusy && _pageRequests != null) await EnsureRangeStateAsync();
         if (_disposing || !_inProgress || !_core.Enabled || !_cameraEnabled.Checked || _cameraFaulted ||
             _cameraBusy || _busy || _refreshing || _pageRequests == null) return;
         if (_cameraReply == null)
@@ -269,5 +300,120 @@ public sealed partial class SkinToolsForm
                 : "游戏加载中，等待核心就绪后自动连接视距…";
         }
         finally { _cameraBusy = false; if (!_disposing) UpdateButtons(); }
+    }
+
+    private void SetRangeToggles()
+    {
+        var settings = _settings.Load();
+        _updatingRange = true;
+        try
+        {
+            _visionFallback.Checked = settings.UnlimitedZoomCodeFallbackEnabled;
+            _towerRange.Checked = settings.TowerRangeEnabled;
+            _attackRange.Checked = settings.HeroAttackRangeEnabled;
+        }
+        finally { _updatingRange = false; }
+    }
+
+    private void UpdateRangeStatus()
+    {
+        var settings = _settings.Load();
+        bool any = settings.UnlimitedZoomCodeFallbackEnabled || settings.TowerRangeEnabled || settings.HeroAttackRangeEnabled;
+        _rangeStatus.Text = any
+            ? "范围功能已配置：进入对局后自动应用；关闭即恢复原字节。"
+            : "代码兜底与攻击范围默认关闭，可在对局中随时切换。";
+    }
+
+    private void ApplyRangeState(SkinCoreReply reply)
+    {
+        _visionFallbackActive = reply.VisionFallback == true;
+        _towerRangeActive = reply.TowerRange == true;
+        _attackRangeActive = reply.AttackRange == true;
+    }
+
+    private void UpdateRangeButtons()
+    {
+        bool idle = !_disposing && !_rangeBusy && !_busy && !_refreshing;
+        _visionFallback.Enabled = idle;
+        _towerRange.Enabled = idle;
+        _attackRange.Enabled = idle;
+    }
+
+    internal async Task SetRangeFeatureAsync(string feature, bool enabled)
+    {
+        if (_disposing || _rangeBusy || _busy || _refreshing) { SetRangeToggles(); return; }
+        try
+        {
+            _settings.Update(settings =>
+            {
+                switch (feature)
+                {
+                    case "vision-fallback": settings.UnlimitedZoomCodeFallbackEnabled = enabled; break;
+                    case "tower-range": settings.TowerRangeEnabled = enabled; break;
+                    case "attack-range": settings.HeroAttackRangeEnabled = enabled; break;
+                }
+                if (enabled) settings.SkinCoreEnabled = true;
+            });
+            SetRangeToggles();
+            if (enabled && !_enabled.Checked) _enabled.Checked = true;
+            if (_inProgress && _core.Enabled && _pageRequests != null)
+            {
+                _rangeBusy = true; UpdateButtons();
+                try
+                {
+                    var token = _pageRequests.Token;
+                    var reply = feature switch
+                    {
+                        "vision-fallback" => await _core.SetVisionFallbackAsync(enabled, token),
+                        "tower-range" => await _core.SetTowerRangeAsync(enabled, token),
+                        "attack-range" => await _core.SetAttackRangeAsync(enabled, token),
+                        _ => throw new SkinCoreException("invalid_range_feature")
+                    };
+                    _rangeReply = reply;
+                    ApplyRangeState(reply);
+                    _rangeStatus.Text = enabled ? "已开启。" : "已关闭。";
+                }
+                catch (OperationCanceledException) { }
+                catch (Exception error)
+                {
+                    SetRangeToggles();
+                    _rangeStatus.Text = "范围功能应用失败：" + error.Message;
+                }
+                finally { _rangeBusy = false; }
+            }
+            else _rangeStatus.Text = enabled ? "已开启，进入对局后生效。" : "已关闭。";
+        }
+        catch (Exception error)
+        {
+            SetRangeToggles();
+            _rangeStatus.Text = "范围设置保存失败：" + error.Message;
+        }
+        finally { UpdateButtons(); }
+    }
+
+    private async Task EnsureRangeStateAsync()
+    {
+        if (_disposing || _rangeBusy || !_inProgress || !_core.Enabled || _pageRequests == null) return;
+        if (Environment.TickCount64 < _nextRangeAttempt) return;
+        var settings = _settings.Load();
+        bool wantFallback = settings.UnlimitedZoomCodeFallbackEnabled;
+        bool wantTower = settings.TowerRangeEnabled;
+        bool wantAttack = settings.HeroAttackRangeEnabled;
+        if (wantFallback == _visionFallbackActive && wantTower == _towerRangeActive && wantAttack == _attackRangeActive) return;
+        _nextRangeAttempt = Environment.TickCount64 + 2000;
+        _rangeBusy = true;
+        try
+        {
+            var token = _pageRequests.Token;
+            SkinCoreReply? reply = null;
+            if (wantFallback != _visionFallbackActive) reply = await _core.SetVisionFallbackAsync(wantFallback, token);
+            if (wantTower != _towerRangeActive) reply = await _core.SetTowerRangeAsync(wantTower, token);
+            if (wantAttack != _attackRangeActive) reply = await _core.SetAttackRangeAsync(wantAttack, token);
+            if (reply != null) { _rangeReply = reply; ApplyRangeState(reply); }
+            _rangeStatus.Text = "范围功能已同步。";
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) { _rangeStatus.Text = "范围功能同步失败：" + error.Message; }
+        finally { _rangeBusy = false; UpdateButtons(); }
     }
 }

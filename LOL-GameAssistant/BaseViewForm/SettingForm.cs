@@ -485,7 +485,7 @@ namespace LOL_GameAssistant.BaseViewForm
             AttachTipDeep(setting_select_xyx, "要自动抢选的英雄，可多选，按列表顺序尝试选用。");
             AttachTip(flow_pick_preview, "已选抢选英雄的头像预览。");
             AttachTipDeep(label_resolution, select_resolution,
-                "记录你常用的游戏分辨率，便于按分辨率调整界面与浮窗；当前版本只保存该值，不影响其它功能。");
+                "调整助手主窗口的大小，不会更改游戏分辨率或伴随窗口的大小。");
             AttachTipDeep(label_tray, swi_tray,
                 "开启后，关闭窗口只会最小化到系统托盘，单击托盘图标可恢复；关闭则关闭窗口即退出程序。");
             AttachTipDeep(label_auto_refresh, swi_auto_refresh,
@@ -578,7 +578,7 @@ namespace LOL_GameAssistant.BaseViewForm
                 "开启时只有 LOL 位于前台才响应置顶键；关闭则任何窗口下都响应。");
             AddSectionHeader(layout, 8, "窗口行为");
             AddSegmentRow(layout, 9, "最小化到托盘：", swi_tray);
-            AddSegmentRow(layout, 10, "游戏分辨率：", select_resolution);
+            AddSegmentRow(layout, 10, "助手分辨率：", select_resolution);
             layout.ResumeLayout(true);
             return panel;
         }

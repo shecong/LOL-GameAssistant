@@ -6,11 +6,12 @@ namespace LOL_GameAssistant.BaseViewForm;
 /// <summary>下载中心 · 客户端解锁页：一个开关完成 WAD 补丁的写入与还原。</summary>
 internal sealed partial class DownloadCenterForm
 {
-    private AntdUI.Switch? _unlockSwitch;
-    private AntdUI.Label? _unlockStatus;
-    private bool _unlockUpdating;
+    internal sealed record ClientUnlockPageState(bool Patched, bool CanToggle, string Message);
 
-    private Control CreateClientUnlockPage()
+    private static Control CreateClientUnlockPage() => CreateClientUnlockPage(ReadClientUnlockState, ToggleClientUnlock);
+
+    internal static Control CreateClientUnlockPage(Func<ClientUnlockPageState> inspect,
+        Func<bool, ClientUnlockPageState> toggle)
     {
         var page = new Panel
         {
@@ -22,26 +23,28 @@ internal sealed partial class DownloadCenterForm
         var card = new AntdUI.Panel
         {
             Dock = DockStyle.Top,
-            Height = 260,
+            Height = 372,
             Radius = 14,
             Padding = new Padding(22),
             BorderWidth = 1
         };
-        _unlockStatus = new AntdUI.Label
+        var status = new AntdUI.Label
         {
             Name = "ClientUnlockStatus",
             Dock = DockStyle.Top,
-            Height = 110,
+            Height = 140,
             TextMultiLine = true,
             Text = "正在检查客户端插件包…"
         };
-        _unlockSwitch = new AntdUI.Switch
+        var unlockSwitch = new AntdUI.Switch
         {
             Name = "ClientUnlockSwitch",
             Width = 56,
             Height = 30,
             Text = "",
-            Checked = false
+            Checked = false,
+            AutoCheck = false,
+            Enabled = false
         };
         var row = new FlowLayoutPanel
         {
@@ -55,16 +58,25 @@ internal sealed partial class DownloadCenterForm
             Width = 260,
             Height = 34
         });
-        row.Controls.Add(_unlockSwitch);
-        card.Controls.Add(_unlockStatus);
+        row.Controls.Add(unlockSwitch);
+        var restore = new AntdUI.Button
+        {
+            Name = "ClientUnlockRestore",
+            Text = "还原原版",
+            Width = 112,
+            Height = 34,
+            Enabled = false
+        };
+        row.Controls.Add(restore);
+        card.Controls.Add(status);
         card.Controls.Add(row);
         card.Controls.Add(new AntdUI.Label
         {
             Dock = DockStyle.Top,
             Height = 88,
             TextMultiLine = true,
-            Text = "打开后在本机客户端里重建选人页插件包，解锁皮肤与炫彩的显示和点击；关闭则从备份还原原版。"
-                + "需要先完全退出客户端。请用 TCLS 启动客户端，别在 WeGame 里点“修复”，否则补丁会被还原。"
+            Text = "关闭开关或点击“还原原版”可检查并还原选人页和 Jade 插件包。请先完全退出客户端。"
+                + "若 WeGame 仍提示损坏，请使用 WeGame 的游戏修复功能。"
         });
         card.Controls.Add(new AntdUI.Label
         {
@@ -74,32 +86,78 @@ internal sealed partial class DownloadCenterForm
             Font = new Font(UiMetrics.FontFamily, 15, FontStyle.Bold)
         });
         page.Controls.Add(card);
-        // 只在用户真正点击时动作：Switch 在初始化/绑定 Checked 时也会发 CheckedChanged，
-        // 用它会在页面首次打开时误触发“还原”。
-        _unlockSwitch.Click += (_, _) => BeginInvoke(new Action(() => _ = OnClientUnlockToggledAsync()));
+        bool busy = false;
+        bool checkedState = false;
+
+        async Task RunAsync(bool? target)
+        {
+            // 快速切页和重复输入共用当前检查/操作，不排队重复读取 WAD。
+            if (busy || page.IsDisposed || page.Disposing) return;
+            busy = true;
+            unlockSwitch.Enabled = restore.Enabled = false;
+            status.Text = target switch
+            {
+                true => "正在写入补丁…",
+                false => "正在还原原版…",
+                null => "正在检查客户端插件包…"
+            };
+            bool canToggle = false;
+            try
+            {
+                var state = await Task.Run(() => target is bool value ? toggle(value) : inspect());
+                checkedState = state.Patched;
+                canToggle = state.CanToggle;
+                if (!page.IsDisposed && !page.Disposing) status.Text = state.Message;
+            }
+            catch (Exception error)
+            {
+                if (!page.IsDisposed && !page.Disposing)
+                    status.Text = (target is null ? "检查失败：" : "操作失败：") + error.Message;
+                RuntimeDiagnostics.WriteException(error);
+            }
+            finally
+            {
+                busy = false;
+                if (!page.IsDisposed && !page.Disposing)
+                {
+                    unlockSwitch.Checked = checkedState;
+                    unlockSwitch.Enabled = restore.Enabled = canToggle;
+                }
+            }
+        }
+
+        // 只响应实际点击，开关始终显示上一次已确认的磁盘状态。
+        unlockSwitch.Click += (_, _) =>
+        {
+            if (page.Visible && unlockSwitch.Enabled) _ = RunAsync(!checkedState);
+        };
+        restore.Click += (_, _) =>
+        {
+            if (page.Visible && restore.Enabled) _ = RunAsync(false);
+        };
         page.VisibleChanged += (_, _) =>
         {
-            if (page.Visible) RefreshClientUnlockState();
+            if (page.Visible) _ = RunAsync(null);
         };
-        Load += (_, _) => RefreshClientUnlockState();
         return page;
     }
 
     private static string? ClientUnlockDirectory() =>
         ClientPluginUnlock.ResolveClientDirectory(Bootstrap.AppCompositionRoot.ApplicationSettingsStore.Load().CslolGamePath);
 
-    private void RefreshClientUnlockState()
+    private static ClientUnlockPageState MissingClientDirectory() =>
+        new(false, false, "未找到客户端目录，请先在设置里确认游戏安装路径。");
+
+    private static ClientUnlockPageState ReadClientUnlockState()
     {
-        if (_unlockSwitch is null || _unlockStatus is null) return;
         string? directory = ClientUnlockDirectory();
-        if (directory is null)
-        {
-            _unlockStatus.Text = "未找到客户端目录，请先在设置里确认游戏安装路径。";
-            SetSwitchSilently(false);
-            return;
-        }
+        return directory is null ? MissingClientDirectory() : ReadClientUnlockState(directory);
+    }
+
+    private static ClientUnlockPageState ReadClientUnlockState(string directory)
+    {
         var states = ClientPluginUnlock.Inspect(directory);
-        bool patched = states.All(item => item.State == "patched");
+        bool patched = states.Any(item => item.State == "patched");
         string running = ClientPluginUnlock.IsClientRunning() ? "客户端运行中：操作前请完全退出。" : "客户端未运行：可以直接切换。";
         var lines = new List<string> { $"路径：{directory}" };
         foreach (var item in states)
@@ -107,8 +165,8 @@ internal sealed partial class DownloadCenterForm
             lines.Add($"{item.Target.Title}：{DescribeClientUnlockState(item.State)}");
         }
         lines.Add(running);
-        _unlockStatus.Text = string.Join("\n", lines);
-        SetSwitchSilently(patched);
+        if (patched && states.Any(item => item.State != "patched")) lines.Add("检测到部分解锁，可直接还原原版。");
+        return new(patched, true, string.Join("\n", lines));
     }
 
     private static string DescribeClientUnlockState(string state) => state switch
@@ -119,55 +177,35 @@ internal sealed partial class DownloadCenterForm
         _ => "版本不匹配"
     };
 
-    private void SetSwitchSilently(bool value)
+    private static ClientUnlockPageState ToggleClientUnlock(bool target)
     {
-        if (_unlockSwitch is null || _unlockSwitch.Checked == value) return;
-        _unlockUpdating = true;
-        try { _unlockSwitch.Checked = value; }
-        finally { _unlockUpdating = false; }
-    }
-
-    private async Task OnClientUnlockToggledAsync()
-    {
-        if (_unlockUpdating || _unlockSwitch is null || _unlockStatus is null) return;
-        bool target = _unlockSwitch.Checked;
         string? directory = ClientUnlockDirectory();
-        if (directory is null)
-        {
-            RefreshClientUnlockState();
-            return;
-        }
+        if (directory is null) return MissingClientDirectory();
+
+        string message;
         if (ClientPluginUnlock.IsClientRunning())
         {
-            SetSwitchSilently(!target);
-            _unlockStatus.Text = "客户端正在运行。请完全退出 LeagueClient / LeagueClientUx / UxRender 后再切换。";
-            return;
+            message = "客户端正在运行。请完全退出 LeagueClient / LeagueClientUx / UxRender 后再切换。";
         }
-        _unlockUpdating = true;
-        try
+        else
         {
-            _unlockSwitch.Enabled = false;
-            _unlockStatus.Text = target ? "正在写入补丁…" : "正在还原原版…";
-            var outcomes = await Task.Run(() => target
-                ? ClientPluginUnlock.Apply(directory, message => BeginInvoke(() => _unlockStatus.Text = message))
-                : ClientPluginUnlock.Restore(directory));
+            var outcomes = target ? ClientPluginUnlock.Apply(directory) : ClientPluginUnlock.Restore(directory);
             var lines = outcomes.Select(item => $"{item.Title}：{item.Message}").ToList();
             bool ok = outcomes.All(item => item.Ok);
-            if (ok && target) lines.Add("已完成：启动客户端后生效（用 TCLS 启动，别点修复）。");
-            if (ok && !target) lines.Add("已还原原版，客户端恢复默认。");
-            _unlockStatus.Text = string.Join("\n", lines);
+            if (ok && target) lines.Add("已完成：重启客户端后生效。");
+            if (!target) lines.Add(ok ? "两个插件包均为原版；若 WeGame 仍报损坏，请执行游戏修复。" : "还原未完成，请查看以上原因。");
+            message = string.Join("\n", lines);
             RuntimeDiagnostics.Report("客户端解锁", target ? "写入补丁" : "还原原版", string.Join("；", lines));
         }
-        catch (Exception error)
+        // 重新核对磁盘状态（包含部分成功的情形），但保留本次操作结果，不用状态刷新覆盖它。
+        try
         {
-            _unlockStatus.Text = "操作失败：" + error.Message;
-            RuntimeDiagnostics.WriteException(error);
+            return new(ClientPluginUnlock.Inspect(directory).Any(item => item.State == "patched"), true, message);
         }
-        finally
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            _unlockSwitch.Enabled = true;
-            _unlockUpdating = false;
-            RefreshClientUnlockState();
+            RuntimeDiagnostics.WriteException(error);
+            return new(false, false, message + "\n无法重新检查插件包，请重新打开此页：" + error.Message);
         }
     }
 }

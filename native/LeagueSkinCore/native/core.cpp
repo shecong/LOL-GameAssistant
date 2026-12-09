@@ -69,7 +69,7 @@ static bool span(BYTE* first, BYTE* end, BYTE* capacity, size_t stride, size_t m
 #include "standalone_core.h"
 static bool claim(Request* r, DWORD pid, uint64_t nonce) {
 	return r->magic == Magic && r->version == Protocol && r->pid == pid && r->nonce == nonce &&
-		(r->command >= 6 && r->command <= 23) && memchr(r->session, 0, sizeof(r->session)) && InterlockedCompareExchange(&r->phase, 1, 0) == 0;
+		(r->command >= 6 && r->command <= 27) && memchr(r->session, 0, sizeof(r->session)) && InterlockedCompareExchange(&r->phase, 1, 0) == 0;
 }
 static void process(Request* r) { independentProcess(r); }
 static void finishRequest(Request* r) {
@@ -324,6 +324,19 @@ int main(int argc, char** argv) {
 		float selected = strtof(argv[3], &end1), expected = strtof(argv[4], &end2);
 		if (end1 == argv[3] || *end1 || end2 == argv[4] || *end2 || !cameraDistance(selected) || !cameraDistance(expected))return error("invalid_camera_distance", ERROR_INVALID_PARAMETER);
 		index = cameraBits(selected);gear = cameraBits(expected);
+	}
+	if (argc == 2 && !strcmp(argv[1], "visibility-status")) command = 24;
+	if (argc == 4 && !strcmp(argv[1], "vision-fallback")) {
+		command = 25;session = argv[2];
+		if (!integer(argv[3], 0, 1, &index))return error("invalid_switch", ERROR_INVALID_PARAMETER);
+	}
+	if (argc == 4 && !strcmp(argv[1], "tower-range")) {
+		command = 26;session = argv[2];
+		if (!integer(argv[3], 0, 1, &index))return error("invalid_switch", ERROR_INVALID_PARAMETER);
+	}
+	if (argc == 4 && !strcmp(argv[1], "attack-range")) {
+		command = 27;session = argv[2];
+		if (!integer(argv[3], 0, 1, &index))return error("invalid_switch", ERROR_INVALID_PARAMETER);
 	}
 	if (argc == 5 && (!strcmp(argv[1], "objects") || !strcmp(argv[1], "objects-restore"))) { command = !strcmp(argv[1], "objects") ? 13 : 14;session = argv[2];if (!integer(argv[3], -1, command == 13 ? 10 : 10000, &index) || !integer(argv[4], -1, 1000, &gear))return error("invalid_object_selection", ERROR_INVALID_PARAMETER); }
 	if (argc == 3 && !strcmp(argv[1], "inventory")) { command = 10;if (!integer(argv[2], 0, 9999, &index))return error("invalid_entry", ERROR_INVALID_PARAMETER); }

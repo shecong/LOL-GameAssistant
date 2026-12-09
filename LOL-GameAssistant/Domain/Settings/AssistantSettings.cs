@@ -43,6 +43,12 @@ public sealed class AssistantSettings
     /// <summary>旧版布尔开关，仅用于迁移到 <see cref="ForeignSkinChannel"/>。</summary>
     public bool ForeignSkinKernelRelay { get; set; }
     public bool UnlimitedZoomEnabled { get; set; }
+    /// <summary>视距数据写入不可用时的代码分支兜底（AOB 单字节 patch）。</summary>
+    public bool UnlimitedZoomCodeFallbackEnabled { get; set; }
+    /// <summary>防御塔攻击范围显示（AOB 单字节 patch）。</summary>
+    public bool TowerRangeEnabled { get; set; }
+    /// <summary>英雄攻击范围显示（原生 overlay 事件）。</summary>
+    public bool HeroAttackRangeEnabled { get; set; }
     public float? RememberedCameraDistance { get; set; }
     public Dictionary<string, LOL_GameAssistant.Domain.Skins.SkinEntry> RememberedHeroSkins { get; set; } = new();
     public bool SkinHotkeysEnabled { get; set; }

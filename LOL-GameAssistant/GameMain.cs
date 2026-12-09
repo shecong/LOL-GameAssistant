@@ -181,6 +181,12 @@ namespace LOL_GameAssistant
         internal Task SetManagedSkinEnabledAsync(bool enabled, CancellationToken token) =>
             _skinTools.SetManagementEnabledAsync(enabled, token);
 
+        internal Task SetRangeFeatureAsync(string feature, bool enabled) =>
+            _skinTools.SetRangeFeatureAsync(feature, enabled);
+
+        internal Task SetCameraEnabledAsync(bool enabled) =>
+            _skinTools.SetCameraEnabledAsync(enabled);
+
         internal void ShowSkinManagementPage(int section)
         {
             tabs1.SelectedIndex = tabs1.Pages.IndexOf(_skinTab);

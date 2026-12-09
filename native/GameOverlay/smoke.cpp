@@ -237,7 +237,22 @@ int main(int argc, char** argv) {
     Check(frame->renderedFrames == beforeDisable+1, "collapsed panel renders");
     Check(frame->panelWidth == 48 && frame->panelHeight == 48 && frame->hitRegionCount == 1, "collapsed hit area is only 48x48");
     if (layoutOnly) {
-        puts("PASS: 320x566 expanded panel, 48x48 collapsed hit area, and wider pre-overlay capture");
+        auto region = reinterpret_cast<BOOL(*)(unsigned,RECT*)>(GetProcAddress(module,"OverlayTestRegion"));
+        auto checkResolution = [&](UINT width, UINT height, UINT expectedHeight, LONG request) {
+            Check(SUCCEEDED(chain->ResizeBuffers(2,width,height,DXGI_FORMAT_UNKNOWN,0)), "resize Mayhem backbuffer");
+            frame->collapsed = 1; present();
+            RECT bubble{}, client{};
+            Check(GetClientRect(window,&client) && region && region(0,&bubble) && abs(bubble.right-client.right)<=1,
+                "collapsed Mayhem entry stays docked after backbuffer resize");
+            frame->collapsed = 0; frame->captureRequest = request; present(); waitCapture(request);
+            Check(frame->panelWidth == 320 && frame->panelHeight == expectedHeight, "expanded Mayhem panel fits the backbuffer");
+            Check(frame->gameWidth == width && frame->gameHeight == height &&
+                frame->captureWidth == width*84/100 && frame->captureHeight == height*32/100,
+                "Mayhem capture matches the resized backbuffer");
+        };
+        checkResolution(960,540,540,2);
+        checkResolution(2560,1440,566,3);
+        puts("PASS: Mayhem sizing, collapsed docking, and pre-overlay capture at 1280x720, 960x540 and 2560x1440");
         DestroyWindow(window);
         UnmapViewOfFile(frame); CloseHandle(mapping); CloseHandle(mutex);
         return 0;

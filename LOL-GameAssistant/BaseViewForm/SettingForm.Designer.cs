@@ -210,7 +210,7 @@ namespace LOL_GameAssistant.BaseViewForm
             // label_resolution
             // 
             label_resolution.Dock = DockStyle.Fill;
-            label_resolution.Text = "分辨率：";
+            label_resolution.Text = "助手分辨率：";
             label_resolution.TextAlign = ContentAlignment.MiddleLeft;
             // 
             // select_resolution

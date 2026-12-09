@@ -240,6 +240,28 @@ public sealed class ChampSelectCompanionTests
             });
 
     [Fact]
+    public void CompanionResizesWithClientWithinItsScreenWorkingArea() => MatchListScrollingTests.OnUiThread(() =>
+            {
+                var origin = Screen.PrimaryScreen!.WorkingArea.Location;
+                Rectangle client = new(origin, new Size(800, 500));
+                using var fixture = new Fixture(() => client);
+                fixture.Form.StartTracking();
+                Assert.True(fixture.Form.SyncClientVisibility());
+                AssertLayout(260, 390);
+
+                client.Size = new Size(1600, 900);
+                Assert.True(fixture.Form.SyncClientVisibility());
+                AssertLayout(300, 490);
+
+                void AssertLayout(int width, int height)
+                {
+                    Rectangle work = Screen.FromRectangle(client).WorkingArea;
+                    Assert.Equal(new Size(Math.Min(width, work.Width), Math.Min(height, work.Height)), fixture.Form.Size);
+                    Assert.True(work.Contains(fixture.Form.Bounds));
+                }
+            });
+
+    [Fact]
     public void BuildEntryCoalescesClicksAndDoesNotFollowClientWhileOpen() => MatchListScrollingTests.OnUiThread(() =>
             {
                 int opens = 0;

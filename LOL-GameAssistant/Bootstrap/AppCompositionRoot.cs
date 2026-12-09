@@ -206,13 +206,17 @@ public static class AppCompositionRoot
         () => ApplicationSettingsStore.Load(), TclsAccounts);
 
     /// <summary>战绩列表和单局详情查询服务。</summary>
-    public static IMatchHistoryService MatchHistoryService { get; } = new CachedMatchHistoryService(new Infrastructure.Sgp.SgpMatchHistoryService(Sgp), context: PlayerCacheScope.GetAsync);
+    public static IMatchHistoryService MatchHistoryService { get; } = new CachedMatchHistoryService(
+        new LcuFallbackMatchHistoryService(new Infrastructure.Sgp.SgpMatchHistoryService(Sgp), new LegacyMatchHistoryService()),
+        context: PlayerCacheScope.GetAsync);
 
     public static EnemyJungleRouteService CreateEnemyJungleRouteService() =>
         new(LobbyService, PlayerProfileService, MatchHistoryService, new Infrastructure.Sgp.SgpMatchTimelineService(Sgp));
 
     /// <summary>单双排、灵活组排查询服务。</summary>
-    public static IRankedStatsService RankedStatsService { get; } = new CachedRankedStatsService(new Infrastructure.Sgp.SgpRankedStatsService(Sgp), context: PlayerCacheScope.GetAsync);
+    public static IRankedStatsService RankedStatsService { get; } = new CachedRankedStatsService(
+        new LcuFallbackRankedStatsService(new Infrastructure.Sgp.SgpRankedStatsService(Sgp), new LegacyRankedStatsService()),
+        context: PlayerCacheScope.GetAsync);
 
     /// <summary>游戏数据版本初始化服务。</summary>
     public static Task EnsureGameDataVersionAsync(CancellationToken token)

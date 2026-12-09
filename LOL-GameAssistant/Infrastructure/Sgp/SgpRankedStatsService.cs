@@ -14,8 +14,9 @@ public sealed class SgpRankedStatsService(SgpClient client) : IRankedStatsServic
         var context = await client.GetContextAsync(cancellationToken).ConfigureAwait(false);
         var result = await client.ReadAsync(context, $"/leagues-ledge/v2/rankedStats/puuid/{Uri.EscapeDataString(puuid)}", true, cancellationToken).ConfigureAwait(false);
         if (result["queues"] is not JArray queues) throw new IOException("SGP 排位响应缺少队列数据。");
-        foreach (JObject queue in queues)
+        foreach (var item in queues)
         {
+            if (item is not JObject queue) throw new IOException("SGP 排位响应中的队列格式无效。");
             queue["division"] = queue["rank"]?.DeepClone();
             queue["highestDivision"] = queue["highestRank"]?.DeepClone();
             queue["isProvisional"] = (queue.Value<int?>("provisionalGamesRemaining") ?? 0) > 0;

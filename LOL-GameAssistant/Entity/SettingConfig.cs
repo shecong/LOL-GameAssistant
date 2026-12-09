@@ -41,6 +41,9 @@ namespace LOL_GameAssistant.Entity
         public LOL_GameAssistant.Domain.Skins.SkinInjectionChannel ForeignSkinChannel { get; set; }
         public bool ForeignSkinKernelRelay { get; set; }
         public bool UnlimitedZoomEnabled { get; set; }
+        public bool UnlimitedZoomCodeFallbackEnabled { get; set; }
+        public bool TowerRangeEnabled { get; set; }
+        public bool HeroAttackRangeEnabled { get; set; }
         public float? RememberedCameraDistance { get; set; }
 
         [JsonProperty("rememberedHeroSkins")]

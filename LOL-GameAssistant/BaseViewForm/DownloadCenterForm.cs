@@ -233,8 +233,6 @@ internal sealed partial class DownloadCenterForm : UserControl, IThemeAware
         {
             if (available is not { } selected) return;
             RefreshVersion();
-            string previousDirectory = loader.SourceDirectory;
-            bool previouslyInstalled = currentLoader != null;
             install.Enabled = refresh.Enabled = uninstall.Enabled = false;
             install.Loading = true;
             status.Text = "正在从 Gitee 下载并校验视觉组件…";
@@ -245,12 +243,20 @@ internal sealed partial class DownloadCenterForm : UserControl, IThemeAware
                 plugin.SelectDirectory(prepared.PluginsDirectory);
                 plugin.Install();
                 plugin.SetEnabled(true);
+
+                string result;
+                try
+                {
+                    // Keep the existing conflict checks; auto-activation must not replace another local Loader.
+                    loader.SetActivated(true);
+                    result = UiLanguage.T("视觉组件安装完成，已激活客户端加载。若 LOL 客户端已打开，请完整退出并重启后生效。");
+                }
+                catch (Exception ex)
+                {
+                    result = UiLanguage.T("视觉组件已安装，但未能自动激活客户端加载：") + ex.Message;
+                }
                 RefreshVersion();
-                bool switched = !Path.TrimEndingDirectorySeparator(previousDirectory)
-                    .Equals(Path.TrimEndingDirectorySeparator(loader.SourceDirectory), StringComparison.OrdinalIgnoreCase);
-                status.Text = switched ? "已切换 Loader 目录并安装视觉插件。请在客户端工具中激活加载，然后重启 LOL 客户端。"
-                    : previouslyInstalled ? "已复用当前 Loader 目录，视觉插件已刷新。重启 LOL 客户端后生效。"
-                    : "已安装 Loader 和视觉插件。请在客户端工具中激活加载，然后重启 LOL 客户端。";
+                status.Text = result;
             }
             catch (OperationCanceledException) when (lifetime.Token.IsCancellationRequested) { }
             catch (Exception ex) { if (!page.IsDisposed) { RefreshVersion(); status.Text = "安装未完成：" + ex.Message; } }

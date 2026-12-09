@@ -120,9 +120,12 @@ public sealed class DownloadCenterTests
     });
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void UpdateAddressFollowsSelectedSourceAndPenguReportsDirectoryChanges(bool switchDirectory) => MatchListScrollingTests.OnUiThread(() =>
+    [InlineData(false, true, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, true)]
+    public void UpdateAddressFollowsSelectedSourceAndPenguActivatesAfterInstall(
+        bool switchDirectory, bool alreadyInstalled, bool activationFails) => MatchListScrollingTests.OnUiThread(() =>
     {
         var release = new UpdateRelease(new Version(99, 7, 1), "v99.7.1", "https://example.test/releases", "Test notes")
         {
@@ -144,17 +147,30 @@ public sealed class DownloadCenterTests
         {
             ReleaseTag = switchDirectory && directory == @"C:\Pengu" ? "visuals-v0.4.5" : penguRelease.Tag
         };
+        PreparedPenguLoader InspectLoader() => alreadyInstalled || calls.Contains("Download")
+            ? Prepare()
+            : throw new InvalidOperationException("Loader not installed");
         Task<PreparedPenguLoader> Install()
         {
+            calls.Add("Download");
             if (switchDirectory) directory = @"C:\Pengu-New";
             return Task.FromResult(Prepare());
         }
-        var loader = Service<IPenguLocalLoaderService>((method, _) => method.Name switch
+        object? Activate(object?[] args)
+        {
+            calls.Add("SetActivated");
+            Assert.Equal(true, args[0]);
+            Assert.Equal(false, args[1]); // The download page must not replace an unrelated registration.
+            if (activationFails) throw new InvalidOperationException("客户端加载入口已被占用");
+            return null;
+        }
+        var loader = Service<IPenguLocalLoaderService>((method, args) => method.Name switch
         {
             "get_SourceDirectory" => directory,
-            "Prepare" => Prepare(),
+            "Prepare" => InspectLoader(),
             "GetLatestReleaseAsync" => Check(),
             "InstallFromGiteeAsync" => Install(),
+            "SetActivated" => Activate(args),
             _ => throw new InvalidOperationException(method.Name)
         });
         var plugin = Service<IPenguPluginService>((method, _) =>
@@ -187,7 +203,7 @@ public sealed class DownloadCenterTests
             var penguCategory = Find<AntdUI.Button>(page, "DownloadCategoryPengu");
             penguCategory.PerformClick();
             Assert.Equal(0, penguChecks);
-            if (switchDirectory)
+            if (switchDirectory && alreadyInstalled)
             {
                 Assert.Contains("有更新", penguCategory.Text);
                 Assert.Contains("发现新版 visuals-v0.4.6（当前 visuals-v0.4.5）", Find<AntdUI.Label>(page, "PenguDownloadStatus").Text);
@@ -200,16 +216,26 @@ public sealed class DownloadCenterTests
             Assert.Equal(@"C:\Pengu", Find<AntdUI.Input>(page, "PenguInstallLocationValue").Text);
             Find<AntdUI.Button>(page, "PenguDownloadInstall").PerformClick();
             Assert.DoesNotContain("有更新", penguCategory.Text);
-            Assert.Equal(new[] { "SelectDirectory", "Install", "SetEnabled" }, calls);
+            Assert.Equal(new[] { "Download", "SelectDirectory", "Install", "SetEnabled", "SetActivated" }, calls);
             Assert.Equal(directory, Find<AntdUI.Input>(page, "PenguInstallLocationValue").Text);
             Assert.StartsWith(plugins, Find<AntdUI.Input>(page, "PenguPluginLocationValue").Text);
             var versions = Find<AntdUI.Label>(page, "PenguDownloadVersion").Text;
             Assert.Contains($"当前安装包：{penguRelease.Tag}", versions);
             Assert.Contains("Loader 内核版本：1.2.0", versions);
             Assert.Contains("已安装视觉插件：0.4.5", versions);
-            Assert.Contains(switchDirectory ? "已切换 Loader 目录" : "已复用当前 Loader 目录",
-                Find<AntdUI.Label>(page, "PenguDownloadStatus").Text);
+            var status = Find<AntdUI.Label>(page, "PenguDownloadStatus").Text;
+            if (activationFails)
+            {
+                Assert.Contains("视觉组件已安装，但未能自动激活客户端加载", status);
+                Assert.Contains("客户端加载入口已被占用", status);
+            }
+            else
+            {
+                Assert.Contains("已激活客户端加载", status);
+                Assert.Contains("重启", status);
+            }
             Assert.True(Find<AntdUI.Button>(page, "PenguUninstall").Enabled);
+            Assert.True(Find<AntdUI.Button>(page, "PenguDownloadInstall").Enabled);
         }
         finally { AppUpdateChecker.SetAvailableRelease(previous); }
     });

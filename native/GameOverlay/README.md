@@ -31,7 +31,7 @@ dotnet publish LOL-GameAssistant/LOL-GameGUI.csproj -c Release -r win-x64 --self
 
 ## 验证范围与限制
 
-`build.ps1 -MayhemLayoutTest` 在普通和 flip 无边框交换链验证增幅侧边栏的展开/收起尺寸和绘制前截图，不依赖前台鼠标交互。
+`build.ps1 -MayhemLayoutTest` 在普通和 flip 无边框交换链验证增幅侧边栏的展开/收起尺寸和绘制前截图，并在切换到 960×540 和 2560×1440 后检查面板尺寸、收起入口贴边与截图范围，不依赖前台鼠标交互。
 
 浮窗绘制和 OCR 取图使用独立的 DX11.1 管线状态对象（`SwapDeviceContextState`），完成后由运行时恢复游戏状态。不能只用 DX11.0 的逐项 Get/Set 保存状态：例如 `VSSetConstantBuffers` 会丢失游戏通过 `VSSetConstantBuffers1` 设置的常量缓冲区偏移与长度。独立状态也隔离游戏的条件绘制。退出浮窗状态前清空其资源绑定，避免保留后缓冲区导致分辨率切换失败。
 
