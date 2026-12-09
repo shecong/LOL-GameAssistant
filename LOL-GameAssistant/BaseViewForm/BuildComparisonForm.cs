@@ -54,7 +54,7 @@ internal sealed class BuildComparisonForm : BorderlessAntdWindow, IThemeAware
             foreach (var row in rows) { names[row.Id] = row.Name ?? $"装备 #{row.Id}"; descriptions[row.Id] = Regex.Replace(row.Description ?? "说明未取得", "<[^>]+>", " ").Trim(); }
         }
         string Items(IEnumerable<int> items) => string.Join("、", items.Select(id => names.GetValueOrDefault(id, $"#{id}")));
-        var text = new StringBuilder($"{choices.ChampionName} · {choices.PositionName} · {choices.Mode}\n来源：{(choices.Mode == "aram_mayhem" ? "aramgg / ARAMKit" : "OP.GG")} · 读取 {choices.RetrievedAt.ToLocalTime():MM-dd HH:mm}\n样本版本：{(string.IsNullOrWhiteSpace(choices.DataVersion) ? "来源未提供，不等同于当前客户端版本" : choices.DataVersion)}\n\n");
+        var text = new StringBuilder($"{choices.ChampionName} · {choices.PositionName} · {choices.Mode}\n来源：{(choices.Mode == "aram_mayhem" ? "ARAMKit" : "OP.GG")} · 读取 {choices.RetrievedAt.ToLocalTime():MM-dd HH:mm}\n样本版本：{(string.IsNullOrWhiteSpace(choices.DataVersion) ? "来源未提供，不等同于当前客户端版本" : choices.DataVersion)}\n\n");
         var mostPlayed = options.OrderByDescending(o => o.Matches).FirstOrDefault();
         var bestRate = options.Where(o => o.Matches >= 100).OrderByDescending(o => o.WinRate).FirstOrDefault();
         foreach (var option in options)

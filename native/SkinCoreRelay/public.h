@@ -16,6 +16,13 @@
 #define SKIN_RELAY_COMPLETE CTL_CODE(FILE_DEVICE_UNKNOWN, 0x903, METHOD_BUFFERED, FILE_READ_ACCESS)
 #define SKIN_RELAY_FETCH CTL_CODE(FILE_DEVICE_UNKNOWN, 0x904, METHOD_BUFFERED, FILE_WRITE_ACCESS)
 #define SKIN_RELAY_CANCEL CTL_CODE(FILE_DEVICE_UNKNOWN, 0x905, METHOD_BUFFERED, FILE_WRITE_ACCESS)
+// Kernel-callback-table injection. Write access is restricted to administrators/SYSTEM
+// by the device SDDL, and the target image name is validated in kernel mode.
+#define SKIN_RELAY_KCT_INJECT CTL_CODE(FILE_DEVICE_UNKNOWN, 0x906, METHOD_BUFFERED, FILE_WRITE_ACCESS)
+#define SKIN_RELAY_KCT_RESTORE CTL_CODE(FILE_DEVICE_UNKNOWN, 0x907, METHOD_BUFFERED, FILE_WRITE_ACCESS)
+#define SKIN_KCT_MAX_DLL_BYTES (64ull * 1024ull * 1024ull)
+#define SKIN_KCT_MAX_PATH_CHARS 1024u
+#define SKIN_KCT_TABLE_ENTRIES 64u
 
 typedef struct _SKIN_RELAY_CAPABILITIES {
 	ULONG Size, Version, MaxResultBytes, MaxRequests;
@@ -27,6 +34,25 @@ typedef struct _SKIN_RELAY_COMMAND {
 	LONG Index, Gear;
 	CHAR Session[32];
 } SKIN_RELAY_COMMAND;
+
+// KernelCallbackTable injection request. The DLL path follows this header in the
+// IOCTL input buffer; no pointer crosses the boundary.
+typedef struct _SKIN_RELAY_INJECT_REQUEST {
+	ULONG Size, Version, ProcessId, TableIndex;
+	ULONG PathChars;		// wchar count including the terminating NUL
+	ULONG Reserved;
+	ULONGLONG LoadLibraryA;	// user-mode LoadLibraryA address inside the target
+} SKIN_RELAY_INJECT_REQUEST;
+
+typedef struct _SKIN_RELAY_INJECT_RESULT {
+	ULONG Size, Version, Stage, Win32;
+	ULONGLONG DllBase, ShellBlock, NewTable, OriginalTable, StubAddress;
+} SKIN_RELAY_INJECT_RESULT;
+
+typedef struct _SKIN_RELAY_RESTORE_REQUEST {
+	ULONG Size, Version, ProcessId, Reserved;
+	ULONGLONG OriginalTable;
+} SKIN_RELAY_RESTORE_REQUEST;
 // Payload immediately follows this header. No pointers cross the boundary.
 typedef struct _SKIN_RELAY_RESULT {
 	ULONG Size, Version, Phase, ResultBytes;

@@ -67,6 +67,18 @@ public sealed partial class SkinToolsForm
         Radius = 8
     };
 
+    private readonly AntdUI.Button _foreignSkinTab = new()
+    {
+        Name = "ForeignSkinTab",
+        Text = "外服换肤",
+        Width = 156,
+        Height = 48,
+        Font = new Font(UiMetrics.FontFamily, 11F, FontStyle.Bold),
+        Margin = new Padding(0, 0, 18, 0),
+        BorderWidth = 1,
+        Radius = 8
+    };
+
     private readonly IChampionSkinResourceService _skinResources;
     private readonly Dictionary<int, ChampionSkinResource> _clientSkins = [];
     private readonly PictureBox _poster = new() { Name = "SkinPoster", Dock = DockStyle.Fill, ImageFit = AntdUI.TFit.Contain };
@@ -82,7 +94,7 @@ public sealed partial class SkinToolsForm
     {
         var navigation = _skinNavigation;
         navigation.AutoScroll = true;
-        navigation.Controls.AddRange([_heroSkinTab, _fileSkinTab, _objectSkinTab, _rankBorderTab, _otherSettingsTab]);
+        navigation.Controls.AddRange([_heroSkinTab, _fileSkinTab, _objectSkinTab, _rankBorderTab, _foreignSkinTab, _otherSettingsTab]);
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Padding = new Padding(0, 8, 12, 12) };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
@@ -110,17 +122,22 @@ public sealed partial class SkinToolsForm
             LOL_GameAssistant.Bootstrap.AppCompositionRoot.FileSkinPreferences,
             LOL_GameAssistant.Bootstrap.AppCompositionRoot.FileSkinArtwork))
         { Dock = DockStyle.Fill, Visible = false };
+        var foreign = new DeferredPageHost(() => new ForeignSkinForm(
+            LOL_GameAssistant.Bootstrap.AppCompositionRoot.ForeignSkins, _skinEngines, _settings))
+        { Dock = DockStyle.Fill, Visible = false };
         Controls.Add(files);
+        Controls.Add(foreign);
         Controls.Add(navigation);
         void SelectPage(int index)
         {
             layout.Visible = index < 4;
             files.Visible = index == 4;
+            foreign.Visible = index == 5;
             heroPage.Visible = index == 0;
             objects.Visible = index == 1;
             otherSettings.Visible = index == 2;
             rankBorders.Visible = index == 3;
-            var tabs = new[] { _heroSkinTab, _objectSkinTab, _otherSettingsTab, _rankBorderTab, _fileSkinTab };
+            var tabs = new[] { _heroSkinTab, _objectSkinTab, _otherSettingsTab, _rankBorderTab, _fileSkinTab, _foreignSkinTab };
             for (int i = 0; i < tabs.Length; i++)
             {
                 tabs[i].Type = i == index ? AntdUI.TTypeMini.Primary : AntdUI.TTypeMini.Default;
@@ -134,6 +151,7 @@ public sealed partial class SkinToolsForm
         _objectSkinTab.Click += (_, _) => SelectPage(1);
         _otherSettingsTab.Click += (_, _) => SelectPage(2);
         _rankBorderTab.Click += (_, _) => SelectPage(3);
+        _foreignSkinTab.Click += (_, _) => SelectPage(5);
         layout.SizeChanged += (_, _) =>
         {
             bool wide = layout.ClientSize.Width >= 900;

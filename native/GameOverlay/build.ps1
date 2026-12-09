@@ -1,4 +1,4 @@
-﻿param([switch]$Test)
+﻿param([switch]$Test, [switch]$MayhemLayoutTest)
 $ErrorActionPreference = 'Stop'
 $overlayPins = @{
     imgui = @('https://github.com/ocornut/imgui.git', 'v1.93.0', 'c1aaac65e896a45f81f47a4d68f9959e0f86c859')
@@ -39,14 +39,16 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Overlay compilation failed' }
     & cl.exe @overlayCommon "$PSScriptRoot/host.cpp" /Fe:sc-game-overlay-host.exe /link user32.lib
     if ($LASTEXITCODE -ne 0) { throw 'Overlay host compilation failed' }
-    if ($Test) {
+    if ($Test -or $MayhemLayoutTest) {
         & cl.exe @overlayCommon /LD /DSC_OVERLAY_TEST @overlaySources /Fe:sc-game-overlay-test.dll /link user32.lib d3d11.lib dxgi.lib d3dcompiler.lib
         if ($LASTEXITCODE -ne 0) { throw 'Test overlay compilation failed' }
         & cl.exe @overlayCommon "$PSScriptRoot/smoke.cpp" /Fe:sc-game-overlay-smoke.exe /link user32.lib d3d11.lib dxgi.lib d3dcompiler.lib
         if ($LASTEXITCODE -ne 0) { throw 'Smoke harness compilation failed' }
-        & ./sc-game-overlay-smoke.exe
+        $overlaySmokeArgs = @()
+        if ($MayhemLayoutTest -and -not $Test) { $overlaySmokeArgs += '--mayhem-layout-only' }
+        & ./sc-game-overlay-smoke.exe @overlaySmokeArgs
         if ($LASTEXITCODE -ne 0) { throw 'Overlay render smoke test failed' }
-        & ./sc-game-overlay-smoke.exe --flip --borderless
+        & ./sc-game-overlay-smoke.exe @overlaySmokeArgs --flip --borderless
         if ($LASTEXITCODE -ne 0) { throw 'Overlay flip-model render smoke test failed' }
     }
     $overlayDestination = Join-Path $PSScriptRoot '../../LOL-GameAssistant/Tools/GameOverlay'

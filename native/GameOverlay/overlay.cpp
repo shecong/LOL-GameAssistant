@@ -271,7 +271,14 @@ HRESULT Capture(IDXGISwapChain* chain, Session& target, LONG request) {
     HRESULT result = chain->GetBuffer(0, IID_PPV_ARGS(&back));
     if (FAILED(result)) return result;
     D3D11_TEXTURE2D_DESC desc{}; back->GetDesc(&desc);
-    UINT width = desc.Width * 2 / 3, height = desc.Height * 32 / 100;
+    // Match AugmentImageRecognizer.CaptureRegion and keep the outside cards
+    // in frame. Fall back to the legacy region if the frame exceeds the mapping.
+    UINT left = desc.Width * 8 / 100, top = desc.Height * 28 / 100;
+    UINT width = desc.Width * 84 / 100, height = desc.Height * 32 / 100;
+    if (uint64_t(width) * height * 4 > PixelCapacity) {
+        left = desc.Width / 6;
+        width = desc.Width * 2 / 3;
+    }
     if (width == 0 || height == 0 || uint64_t(width) * height * 4 > PixelCapacity) return E_INVALIDARG;
     bool rgba = desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM || desc.Format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
     bool bgra = desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM || desc.Format == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB;
@@ -297,7 +304,7 @@ HRESULT Capture(IDXGISwapChain* chain, Session& target, LONG request) {
         result=device->CreateTexture2D(&stagingDesc,nullptr,&target.captureTexture);
         if(FAILED(result)) return result;
     }
-    D3D11_BOX box{desc.Width/6,desc.Height*28/100,0,desc.Width/6+width,desc.Height*28/100+height,1};
+    D3D11_BOX box{left,top,0,left+width,top+height,1};
     context->CopySubresourceRegion(target.captureTexture.Get(),0,0,0,0,resolved ? resolved.Get() : back.Get(),0,&box);
     target.capturePending=request; target.captureStarted=GetTickCount64();
     target.captureGameWidth=desc.Width; target.captureGameHeight=desc.Height;

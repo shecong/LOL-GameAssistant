@@ -20,7 +20,8 @@ if (args.Contains("--self-test"))
 {
     using var engine = AugmentOcrEngine.Create();
     var gameSize = new Size(2544, 1353);
-    using var region = new Bitmap(gameSize.Width * 2 / 3, gameSize.Height * 32 / 100);
+    var capture = AugmentImageRecognizer.CaptureRegion(gameSize);
+    using var region = new Bitmap(capture.Width, capture.Height);
     using (var graphics = Graphics.FromImage(region)) graphics.Clear(Color.Black);
     using var cancellation = new CancellationTokenSource();
     cancellation.Cancel();
@@ -28,31 +29,54 @@ if (args.Contains("--self-test"))
     try { AugmentImageRecognizer.Recognize(region, gameSize, engine, names, cancellation.Token); }
     catch (OperationCanceledException) { cancelled = true; }
     bool empty = AugmentImageRecognizer.Recognize(region, gameSize, engine, names).AugmentIds.Count == 0;
-    string[] expected = ["火上浇油", "急急小子", "关键暴击"];
-    using (var graphics = Graphics.FromImage(region))
-    using (var font = new Font("Microsoft YaHei UI", 26, GraphicsUnit.Pixel))
+    var cases = new[]
     {
-        graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-        for (int index = 0; index < 3; index++)
+        (Name: "three", Size: gameSize, Centers: new[] { .31, .50, .69 },
+            Titles: new string?[] { "火上浇油", "急急小子", "关键暴击" }, TitleY: .402, Legacy: true),
+        (Name: "four", Size: new Size(1280, 720), Centers: new[] { .213, .404, .596, .787 },
+            Titles: new string?[] { "精怪魔法", "最终形态", "终极刷新", "不祥契约" }, TitleY: .402, Legacy: false),
+        (Name: "four-shifted-with-missing-title", Size: gameSize, Centers: new[] { .213, .404, .596, .787 },
+            Titles: new string?[] { "精怪魔法", null, "终极刷新", "不祥契约" }, TitleY: .383, Legacy: false)
+    };
+    bool passed = cancelled && empty;
+    var casesReport = new List<object>();
+    foreach (var test in cases)
+    {
+        var bounds = test.Legacy
+            ? new Rectangle(test.Size.Width / 6, test.Size.Height * 28 / 100, test.Size.Width * 2 / 3, test.Size.Height * 32 / 100)
+            : AugmentImageRecognizer.CaptureRegion(test.Size);
+        using var frame = new Bitmap(bounds.Width, bounds.Height);
+        using (var graphics = Graphics.FromImage(frame))
+        using (var font = new Font("Microsoft YaHei UI", test.Size.Height * .019f, GraphicsUnit.Pixel))
         {
-            float center = gameSize.Width * new[] {31,50,69}[index] / 100f - gameSize.Width / 6f;
-            var width = graphics.MeasureString(expected[index], font).Width;
-            graphics.DrawString(expected[index], font, Brushes.White, center - width / 2, gameSize.Height * 12 / 100 + 2);
+            graphics.Clear(Color.Black);
+            graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            for (int index = 0; index < test.Titles.Length; index++)
+            {
+                if (test.Titles[index] is not { } title) continue;
+                float center = (float)(test.Size.Width * test.Centers[index] - bounds.X);
+                float width = graphics.MeasureString(title, font).Width;
+                graphics.DrawString(title, font, Brushes.White, center - width / 2, (float)(test.Size.Height * test.TitleY - bounds.Y));
+            }
         }
+        if (test.Name == "three") frame.Save(Path.Combine(output, "synthetic-titles.png"));
+        var scan = AugmentImageRecognizer.Recognize(frame, test.Size, engine, names);
+        var actual = scan.Cards.Select(card => card.Id is int id ? labels[id] : null).ToArray();
+        bool correct = actual.SequenceEqual(test.Titles) &&
+            scan.Cards.Select(card => card.Position).SequenceEqual(Enumerable.Range(0, test.Titles.Length));
+        passed &= correct;
+        casesReport.Add(new { test.Name, Expected = test.Titles, Actual = actual, Passed = correct });
+        Console.WriteLine($"OCR {test.Name}: {correct}; titles={string.Join(',', actual)}");
     }
-    region.Save(Path.Combine(output, "synthetic-titles.png"));
-    var scan = AugmentImageRecognizer.Recognize(region, gameSize, engine, names);
-    var actual = scan.AugmentIds.Select(id => labels[id]).ToArray();
-    bool passed = cancelled && empty && actual.SequenceEqual(expected);
     File.WriteAllText(Path.Combine(output, "self-test.json"), JsonSerializer.Serialize(new
     {
         EngineVersion = typeof(PaddleOcrAll).Assembly.GetName().Version?.ToString(),
         ModelVersion = typeof(ChineseV6SmallModels).Assembly.GetName().Version?.ToString(),
         Architecture = RuntimeInformation.ProcessArchitecture.ToString(),
-        Expected = expected, Actual = actual, Cancelled = cancelled, Empty = empty, Passed = passed,
+        Cases = casesReport, Cancelled = cancelled, Empty = empty, Passed = passed,
         Scope = "Synthetic images; does not validate historical game screenshots"
     }, new JsonSerializerOptions { WriteIndented = true }));
-    Console.WriteLine($"OCR self-test: {passed}; cancellation={cancelled}, empty={empty}, titles={string.Join(',',actual)}");
+    Console.WriteLine($"OCR self-test: {passed}; cancellation={cancelled}, empty={empty}");
     if (!passed) Environment.ExitCode = 1;
     return;
 }
@@ -78,10 +102,11 @@ foreach (string model in args.Contains("--production-only") ? Array.Empty<string
     {
         using var source=new Bitmap(Path.IsPathRooted(sample.Path) ? sample.Path : Path.Combine(Path.GetDirectoryName(samplesFile)!, sample.Path));
         using var client=source.Clone(new Rectangle(sample.X,sample.Y,sample.Width,sample.Height),PixelFormat.Format24bppRgb);
-        for(int card=0;card<3;card++)
+        int[] centers = sample.Expected.Length == 4 ? [213, 404, 596, 787] : [310, 500, 690];
+        for(int card=0;card<centers.Length;card++)
         {
-            int width=client.Width*15/100,center=new[]{31,50,69}[card];
-            using var crop=client.Clone(new Rectangle(client.Width*center/100-width/2,client.Height*40/100,width,client.Height*3/100),PixelFormat.Format24bppRgb);
+            int width=client.Width*15/100,center=centers[card];
+            using var crop=client.Clone(new Rectangle(client.Width*center/1000-width/2,client.Height*40/100,width,client.Height*3/100),PixelFormat.Format24bppRgb);
             var timer=Stopwatch.StartNew(); var data=crop.LockBits(new Rectangle(Point.Empty,crop.Size),ImageLockMode.ReadOnly,PixelFormat.Format24bppRgb);
             PaddleOcrResult result;
             try
@@ -107,11 +132,11 @@ using (var production = AugmentOcrEngine.Create())
     {
         using var source=new Bitmap(Path.IsPathRooted(sample.Path) ? sample.Path : Path.Combine(Path.GetDirectoryName(samplesFile)!, sample.Path));
         using var client=source.Clone(new Rectangle(sample.X,sample.Y,sample.Width,sample.Height),PixelFormat.Format24bppRgb);
-        using var region=client.Clone(new Rectangle(client.Width/6,client.Height*28/100,client.Width*2/3,client.Height*32/100),PixelFormat.Format24bppRgb);
+        using var region=client.Clone(AugmentImageRecognizer.CaptureRegion(client.Size),PixelFormat.Format24bppRgb);
         var timer=Stopwatch.StartNew();
         var scan=AugmentImageRecognizer.Recognize(region,client.Size,production,names);
         var actual=scan.AugmentIds.Select(id=>labels[id]).ToArray();
-        bool correct=actual.SequenceEqual(sample.Expected); passed &= correct;
+        bool correct=actual.SequenceEqual(sample.Expected) && scan.Cards.Count == sample.Expected.Length; passed &= correct;
         productionRows.Add(new {Sample=sample.Name,Expected=sample.Expected,Actual=actual,Passed=correct,Milliseconds=timer.Elapsed.TotalMilliseconds,Text=scan.RecognizedText});
         Console.WriteLine($"Production {sample.Name}: {correct}, {timer.ElapsedMilliseconds}ms, {string.Join(",",actual)}");
     }

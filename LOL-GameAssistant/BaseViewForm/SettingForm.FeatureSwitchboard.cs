@@ -106,7 +106,7 @@ public partial class SettingForm
             new("客户端与数据",
             [
                 Check("AutoLaunchGameClient", "随助手启动 LOL", "启动助手时，尝试启动配置的 LOL 客户端。", _autoLaunchClient),
-                Check("TclsAutoLoginEnabled", "TCLS 自动登录", "使用已选择的账号填写 TCLS 登录信息并选择大区。未配置账号时不可开启。", _tclsAutoLogin),
+                Check("TclsAutoLoginEnabled", "TCLS 自动登录", "使用所选账号自动登录并选择大区。不配置账号也能启动 LOL，可在启动器里手动登录。", _tclsAutoLogin),
                 new("RuntimeDiagnosticsEnabled", "运行诊断", "开启时才记录运行状态和诊断日志。", () => _settingsStore.Load().RuntimeDiagnosticsEnabled, value =>
                 {
                     _settingsStore.Update(s => s.RuntimeDiagnosticsEnabled = value);
@@ -192,6 +192,7 @@ public partial class SettingForm
                     () => !_isLoading && Main() != null,
                     WriteAsync: enabled => Main()?.SetManagedSkinEnabledAsync(enabled, _lifetime.Token) ?? Task.CompletedTask),
                 Link("SkinCore", "游戏换肤与皮肤切换快捷键", "在原页面管理换肤内核、快捷键冲突与皮肤热度排序。", () => Main()?.ShowSkinManagementPage(0), () => Main() != null),
+                Link("ForeignSkin", "外服换肤", "面向 Riot 直营（外服）客户端，使用内核中继注入；在原页选择安装目录并启停。", () => Main()?.ShowSkinManagementPage(5), () => Main() != null),
                 Link("FileSkin", "游戏外换肤", "需要已安装的文件资源和对应引擎；在原页管理启停。", () => Main()?.ShowSkinManagementPage(4), () => Main() != null),
                 Link("RankBorder", "段位边框自动应用", "先选择有效段位边框，再在原页启用自动应用。", () => Main()?.ShowSkinManagementPage(3), () => Main() != null),
                 Link("UnlimitedZoom", "无限视距", "在原页切换和查看当前游戏的视距状态。", () => Main()?.ShowSkinManagementPage(2), () => Main() != null)

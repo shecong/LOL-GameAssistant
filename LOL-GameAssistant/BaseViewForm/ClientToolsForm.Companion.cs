@@ -8,7 +8,7 @@ public sealed partial class ClientToolsForm
     private Control CreateAugmentReviewCard()
     {
         var card = Card("增幅识别校正", 110, out FlowLayoutPanel body);
-        body.Controls.Add(Button("查看三张卡片与校正名称", (_, _) => { using var form = new AugmentReviewForm(AppCompositionRoot.AugmentScanner, AppCompositionRoot.AugmentReview); form.ShowDialog(FindForm()); }));
+        body.Controls.Add(Button("查看增幅卡片与校正名称", (_, _) => { using var form = new AugmentReviewForm(AppCompositionRoot.AugmentScanner, AppCompositionRoot.AugmentReview); form.ShowDialog(FindForm()); }));
         return card;
     }
 

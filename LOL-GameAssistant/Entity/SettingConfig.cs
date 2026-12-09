@@ -34,6 +34,12 @@ namespace LOL_GameAssistant.Entity
         public LOL_GameAssistant.Domain.Skins.SkinCoreMode SkinCoreMode { get; set; }
         public LOL_GameAssistant.Domain.Skins.SkinEngineMode SkinEngineMode { get; set; }
         public string CslolGamePath { get; set; } = "";
+
+        /// <summary>外服换肤开关与路径，独立于内存换肤。</summary>
+        public bool ForeignSkinEnabled { get; set; }
+        public string ForeignSkinGamePath { get; set; } = "";
+        public LOL_GameAssistant.Domain.Skins.SkinInjectionChannel ForeignSkinChannel { get; set; }
+        public bool ForeignSkinKernelRelay { get; set; }
         public bool UnlimitedZoomEnabled { get; set; }
         public float? RememberedCameraDistance { get; set; }
 
@@ -248,7 +254,13 @@ namespace LOL_GameAssistant.Entity
             if ((int)SkinEngineMode == 2) SkinEngineMode = LOL_GameAssistant.Domain.Skins.SkinEngineMode.None;
             else if (!Enum.IsDefined(SkinEngineMode)) SkinEngineMode = LOL_GameAssistant.Domain.Skins.SkinEngineMode.Memory;
             CslolGamePath ??= "";
+            ForeignSkinGamePath ??= "";
             if (SkinEngineMode != LOL_GameAssistant.Domain.Skins.SkinEngineMode.Memory) { SkinCoreEnabled = false; UnlimitedZoomEnabled = false; RankBorderAutoApplyEnabled = false; }
+            if (SkinEngineMode != LOL_GameAssistant.Domain.Skins.SkinEngineMode.Foreign) ForeignSkinEnabled = false;
+            if (!Enum.IsDefined(ForeignSkinChannel)) ForeignSkinChannel = LOL_GameAssistant.Domain.Skins.SkinInjectionChannel.Classic;
+            if (ForeignSkinKernelRelay && ForeignSkinChannel == LOL_GameAssistant.Domain.Skins.SkinInjectionChannel.Classic)
+                ForeignSkinChannel = LOL_GameAssistant.Domain.Skins.SkinInjectionChannel.KernelRelay;
+            ForeignSkinKernelRelay = ForeignSkinChannel != LOL_GameAssistant.Domain.Skins.SkinInjectionChannel.Classic;
             // The Regalia profile id is build-bound: keep an existing tier choice
             // across game updates by moving it onto the current profile.
             if (LOL_GameAssistant.Domain.Skins.RankBorderPresets.IsValid(PreferredRankBorderId))

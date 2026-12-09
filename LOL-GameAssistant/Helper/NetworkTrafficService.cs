@@ -15,7 +15,7 @@ public sealed class NetworkTrafficService
     public static IReadOnlyList<NetworkModuleInfo> Modules { get; } = new NetworkModuleInfo[]
     {
         new(NetworkModule.Assets, "图片与游戏资源", "英雄、装备、符文图片及静态数据；本地缓存仍可使用"),
-        new(NetworkModule.Builds, "出装与英雄统计", "OP.GG、ARAMKit、aramgg 推荐与胜率数据"),
+        new(NetworkModule.Builds, "出装与英雄统计", "OP.GG、ARAMKit 推荐与胜率数据"),
         new(NetworkModule.Augments, "增幅数据更新", "增幅对照表自动更新及增幅图标"),
         new(NetworkModule.Patch, "版本资源检查", "Data Dragon 版本和资源变更检查"),
         new(NetworkModule.Ranked, "跨区战绩查询", "SGP 跨区战绩、段位与玩家查询"),

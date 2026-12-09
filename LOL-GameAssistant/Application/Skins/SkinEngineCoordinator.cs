@@ -5,14 +5,20 @@ namespace LOL_GameAssistant.Application.Skins;
 
 /// <summary>Skin pages share engine ownership, never catalog or selection state.</summary>
 public sealed class SkinEngineCoordinator(ISkinCoreService memory, ICslolSkinService files,
-    IApplicationSettingsStore settings, Func<bool> gameRunning) : ISkinEngineCoordinator
+    IApplicationSettingsStore settings, Func<bool> gameRunning, IForeignSkinService? foreign = null) : ISkinEngineCoordinator
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     public event Action? Changed;
 
-    public bool IsEnabled(SkinEngineMode mode) => mode is SkinEngineMode.Memory or SkinEngineMode.File && settings.Load().SkinEngineMode == mode
-        && (mode != SkinEngineMode.Memory || memory.Enabled);
+    public bool IsEnabled(SkinEngineMode mode) => mode switch
+    {
+        SkinEngineMode.Memory => settings.Load().SkinEngineMode == SkinEngineMode.Memory && memory.Enabled,
+        // 文件引擎的启停进程由 CSLOL 自己持有，这里只以保存的模式为准（保持原有语义）。
+        SkinEngineMode.File => settings.Load().SkinEngineMode == SkinEngineMode.File,
+        SkinEngineMode.Foreign => foreign is not null && settings.Load().SkinEngineMode == SkinEngineMode.Foreign && foreign.Enabled,
+        _ => false
+    };
 
     public async Task SelectAsync(SkinEngineMode mode, CancellationToken token = default)
     {
@@ -38,6 +44,11 @@ public sealed class SkinEngineCoordinator(ISkinCoreService memory, ICslolSkinSer
                     memory.SetEnabled(true);
                     settings.Update(config => config.SkinCoreEnabled = true);
                 }
+                else if (mode == SkinEngineMode.Foreign)
+                {
+                    if (foreign is null) throw new InvalidOperationException("外服换肤组件未初始化");
+                    await foreign.SetEnabledAsync(true, token).ConfigureAwait(false);
+                }
             }
             else
             {
@@ -45,6 +56,8 @@ public sealed class SkinEngineCoordinator(ISkinCoreService memory, ICslolSkinSer
                 if (settings.Load().SkinEngineMode != mode) return;
                 // Stopping CSLOL only stops our overlay process; allow recovery even when the game has no window.
                 if (mode == SkinEngineMode.File) await StopFilesAsync().ConfigureAwait(false);
+                if (mode == SkinEngineMode.Foreign && foreign is not null)
+                    await foreign.SetEnabledAsync(false, token).ConfigureAwait(false);
                 await memory.SuspendAsync(token).ConfigureAwait(false);
                 SaveMode(SkinEngineMode.None);
             }
@@ -55,9 +68,11 @@ public sealed class SkinEngineCoordinator(ISkinCoreService memory, ICslolSkinSer
     private async Task SelectCoreAsync(SkinEngineMode mode, CancellationToken token)
     {
         if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
+        if (mode == SkinEngineMode.Foreign && foreign is null) throw new InvalidOperationException("外服换肤组件未初始化");
         var current = settings.Load().SkinEngineMode;
         bool otherEnginesOff = (mode == SkinEngineMode.Memory || !memory.Enabled)
-            && (mode == SkinEngineMode.File || !files.IsRunning);
+            && (mode == SkinEngineMode.File || !files.IsRunning)
+            && (mode == SkinEngineMode.Foreign || foreign?.Enabled != true);
         if (current == mode && otherEnginesOff) return;
         // The native feature can be toggled during a match when the file engine is off.
         bool nativeFromOff = mode == SkinEngineMode.Memory && current == SkinEngineMode.None && otherEnginesOff;
@@ -82,6 +97,7 @@ public sealed class SkinEngineCoordinator(ISkinCoreService memory, ICslolSkinSer
             config.SkinCoreEnabled = false;
             config.UnlimitedZoomEnabled = false;
             config.RankBorderAutoApplyEnabled = false;
+            if (mode != SkinEngineMode.Foreign) config.ForeignSkinEnabled = false;
         });
     }
 

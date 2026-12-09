@@ -302,7 +302,7 @@ internal sealed class OpggBuildPickerForm : BorderlessAntdWindow, IThemeAware
         var compare = new AntdUI.Button { Text = "比较方案与依据", Name = "compareBuildChoices", Dock = DockStyle.Right, Width = 160 };
         var sourceRow = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
         footer.RowStyles[1].Height = 36;
-        _source.Text = "数据来源：" + (_choices.Mode == "aram_mayhem" ? "aramgg / ARAMKit" : "OP.GG");
+        _source.Text = "数据来源：" + (_choices.Mode == "aram_mayhem" ? "ARAMKit" : "OP.GG");
         _source.Dock = DockStyle.Fill;
         _source.ForeColor = Muted;
         sourceRow.Controls.Add(_source); sourceRow.Controls.Add(compare);
@@ -392,7 +392,7 @@ internal sealed class OpggBuildPickerForm : BorderlessAntdWindow, IThemeAware
             (option.Order == 1 ? "热门出装" : "备选出装") + $"    [{choices.PositionName}]", Gold);
         heading.Font = new Font(Font, FontStyle.Bold);
         layout.Controls.Add(heading, 0, 0);
-        layout.Controls.Add(TextLabel(mayhem ? "aramgg / ARAMKit" : "OP.GG 推荐", Gold), 1, 0);
+        layout.Controls.Add(TextLabel(mayhem ? "ARAMKit" : "OP.GG 推荐", Gold), 1, 0);
 
         var details = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 3, ColumnCount = 2, Margin = Padding.Empty };
         details.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 28));
@@ -730,7 +730,7 @@ internal sealed class OpggBuildPickerForm : BorderlessAntdWindow, IThemeAware
                         Lanes.First(lane => lane.Key == item.Role).Name).ToArray();
                     if (ranked && missing.Length > 0 && _cards.Count > 0)
                         _note.Text += $" · {string.Join("、", missing)}暂无可用数据";
-                    _source.Text = "数据来源：" + (queryMode == "aram_mayhem" ? "aramgg / ARAMKit" : "OP.GG");
+                    _source.Text = "数据来源：" + (queryMode == "aram_mayhem" ? "ARAMKit" : "OP.GG");
                     _replaceCurrentRunePage.Visible = _cards.Any(card => card.Option.RunePerkIds.Count >= 6);
                     // 已到达的分路可立即应用，不等待最慢的网络请求。
                     _loading = _cards.Count == 0 && pending.Count > 0;

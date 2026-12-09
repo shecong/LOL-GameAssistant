@@ -40,6 +40,20 @@ public sealed class CslolChampionSearchTests
     public void SupportsAllFivePositionsAndMultiplePositions(string key, string position) =>
         Assert.True(_search.Matches(key, _names.Champion(key), "", position));
 
+    [Theory]
+    [InlineData(266, "TOP", true)]
+    [InlineData(9, "JUNGLE", true)]
+    [InlineData(99, "MIDDLE", true)]
+    [InlineData(99, "SUPPORT", true)]
+    [InlineData(99, "JUNGLE", false)]
+    [InlineData(67, "BOTTOM", true)]
+    [InlineData(805, "MIDDLE", true)]
+    [InlineData(805, "JUNGLE", true)]
+    [InlineData(int.MaxValue, "TOP", false)]
+    [InlineData(int.MaxValue, "", true)]
+    public void WallpaperLaneFilterUsesStableChampionIds(int championId, string lane, bool expected) =>
+        Assert.Equal(expected, _search.MatchesPosition(championId, lane));
+
     [Fact]
     public void PositionAndSearchAreCombinedAndUnknownHeroesRemainInAll()
     {

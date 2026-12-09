@@ -354,7 +354,8 @@ public sealed partial class CoachForm : UserControl, IThemeAware
                 cancellationToken.ThrowIfCancellationRequested();
                 if (IsDisposed) return;
                 if (!choices.Succeeded) ScheduleOpggRetry(promptKey);
-                _buildStatus.Text = choices.Succeeded ? "推荐方案已就绪，点击一键配置查看并应用。" : choices.Message;
+                _buildStatus.Text = choices is { Succeeded: true, Options.Count: > 0 }
+                    ? "推荐方案已就绪，点击一键配置查看并应用。" : choices.Message;
                 RuntimeDiagnostics.Report("OP.GG 选人推荐", choices.Succeeded ? "后台已加载" : "后台加载失败", _buildStatus.Text);
                 return;
             }

@@ -1,4 +1,4 @@
-﻿using LOL_GameAssistant.Application.Builds;
+using LOL_GameAssistant.Application.Builds;
 using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.Application.LeagueClient;
 using LOL_GameAssistant.Domain.Builds;
@@ -6,7 +6,6 @@ using LOL_GameAssistant.Helper;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System.Net.Http.Headers;
-using System.Text.RegularExpressions;
 
 namespace LOL_GameAssistant.Infrastructure.LeagueClient;
 
@@ -25,6 +24,7 @@ public sealed partial class OpggBuildApplyService : IOpggBuildApplyService
     private readonly ILcuRequestSender _lcu;
     private readonly IChampionCatalog _championCatalog;
     private readonly GameItemSetCache? _itemSetCache;
+    private readonly HttpClient _mayhemHttp;
 
     /// <summary>初始化 OpggBuildApplyService 的实例状态，并保存传入的依赖或数据。</summary>
     public OpggBuildApplyService(ILcuRequestSender lcu, IChampionCatalog championCatalog,
@@ -33,12 +33,13 @@ public sealed partial class OpggBuildApplyService : IOpggBuildApplyService
     }
 
     internal OpggBuildApplyService(ILcuRequestSender lcu, IChampionCatalog championCatalog,
-        Action<PersonalRunePreset>? recordAppliedRune, GameItemSetCache? itemSetCache)
+        Action<PersonalRunePreset>? recordAppliedRune, GameItemSetCache? itemSetCache, HttpClient? mayhemHttp = null)
     {
         _recordAppliedRune = recordAppliedRune;
         _lcu = lcu;
         _championCatalog = championCatalog;
         _itemSetCache = itemSetCache;
+        _mayhemHttp = mayhemHttp ?? OpggHttp;
     }
 
     public async Task<IReadOnlyList<PersonalRunePreset>> GetLocalRunePagesAsync(CancellationToken cancellationToken = default)
@@ -175,28 +176,32 @@ public sealed partial class OpggBuildApplyService : IOpggBuildApplyService
         if (championId <= 0)
             return OpggBuildChoices.Failure("未识别到当前英雄。请在选择英雄并锁定后再试。");
 
+        string mode = NormalizeMode(request.GameMode, request.QueueId);
+        bool mayhem = mode == "aram_mayhem";
         try
         {
             string role = NormalizePosition(position);
-            string mode = NormalizeMode(request.GameMode, request.QueueId);
             if (mode == "unknown")
                 return OpggBuildChoices.Failure("尚未识别当前对局模式，无法确认 OP.GG 方案适用性。请在选人界面稍后重试。");
-            OpggBuildPayload payload = mode == "aram_mayhem"
+            OpggBuildPayload payload = mayhem
                 ? await FetchMayhemBuildPayloadAsync(championId, cancellationToken).ConfigureAwait(false)
                 : await FetchBuildPayloadAsync(championId, role, mode, cancellationToken).ConfigureAwait(false);
             IReadOnlyList<OpggBuildOption> options = payload.Options
                 .DistinctBy(option => $"{option.PrimaryStyleId}/{option.SubStyleId}:{string.Join(',', option.RunePerkIds)}:{string.Join(',', option.CoreItemIds.Order())}")
                 .Skip(Math.Max(0, request.Offset)).Take(Math.Clamp(request.Limit, 1, 15)).ToArray();
-            if (options.Count == 0)
-                return OpggBuildChoices.Failure(request.Offset > 0 ? "已显示全部可用搭配。" : "OP.GG 没有返回可用的核心出装方案。");
+            if (options.Count == 0 && (request.Offset > 0 || !mayhem || payload.Augments.Count == 0))
+                return OpggBuildChoices.Failure(request.Offset > 0 ? "已显示全部可用搭配。" : mayhem
+                    ? "ARAMKit 暂无该英雄的海克斯大乱斗推荐数据。"
+                    : "OP.GG 没有返回可用的核心出装方案。");
 
             string championName = _championCatalog.GetDisplayName(championId);
             if (string.IsNullOrWhiteSpace(championName)) championName = $"英雄{championId}";
             string positionName = mode == "ranked" ? GetPositionName(role) : GetModeName(mode);
             return new OpggBuildChoices(
                 true,
-                mode == "aram_mayhem"
-                    ? "海克斯大乱斗使用专属出装与增幅数据；本模式没有常规符文页，应用时只写入出装和召唤师技能。"
+                mayhem
+                    ? options.Count == 0 ? "ARAMKit 暂无可应用的核心出装，仍可查看增幅推荐。"
+                        : "海克斯大乱斗使用专属出装与增幅数据；本模式没有常规符文页，应用时只写入出装和召唤师技能。"
                     : "请选择要应用的出装路线。召唤师技能会随方案写入；海克斯与对位仅供展示参考。",
                 championName,
                 positionName,
@@ -204,7 +209,7 @@ public sealed partial class OpggBuildApplyService : IOpggBuildApplyService
                 mode,
                 payload.Augments,
                 payload.Matchups,
-                championId);
+                championId) { DataVersion = payload.DataVersion };
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -212,11 +217,13 @@ public sealed partial class OpggBuildApplyService : IOpggBuildApplyService
         }
         catch (HttpRequestException)
         {
-            return OpggBuildChoices.Failure("无法连接 OP.GG 推荐数据，请检查网络后重试。");
+            return OpggBuildChoices.Failure(mayhem ? "无法连接 ARAMKit 推荐数据，请检查网络后重试。"
+                : "无法连接 OP.GG 推荐数据，请检查网络后重试。");
         }
         catch (JsonException)
         {
-            return OpggBuildChoices.Failure("OP.GG 返回的数据格式已变化，本次未写入客户端。");
+            return OpggBuildChoices.Failure(mayhem ? "ARAMKit 返回的数据格式已变化，本次未写入客户端。"
+                : "OP.GG 返回的数据格式已变化，本次未写入客户端。");
         }
         catch (InvalidOperationException ex)
         {
@@ -224,7 +231,7 @@ public sealed partial class OpggBuildApplyService : IOpggBuildApplyService
         }
         catch
         {
-            return OpggBuildChoices.Failure("获取 OP.GG 出装失败，请稍后重试。");
+            return OpggBuildChoices.Failure(mayhem ? "获取 ARAMKit 推荐失败，请稍后重试。" : "获取 OP.GG 出装失败，请稍后重试。");
         }
     }
 
@@ -340,107 +347,6 @@ public sealed partial class OpggBuildApplyService : IOpggBuildApplyService
         var http = new HttpClient(NetworkTrafficService.Handler(NetworkModule.Builds)) { Timeout = TimeSpan.FromSeconds(12) };
         http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("LOLGameAssistant", "1.0"));
         return http;
-    }
-
-    /// <summary>海克斯大乱斗独立数据源；不会把普通 ARAM 推荐伪装为本模式数据。</summary>
-    private static async Task<OpggBuildPayload> FetchMayhemBuildPayloadAsync(
-        int championId, CancellationToken cancellationToken)
-    {
-        string html = await OpggHttp.GetStringAsync(
-            $"https://aramgg.com/en/champion-stats/{championId}", cancellationToken).ConfigureAwait(false);
-        var options = ParseMayhemBuildOptions(html);
-
-        var augments = new List<OpggAugmentRecommendation>();
-        try
-        {
-            JObject versions = JObject.Parse(await OpggHttp.GetStringAsync(
-                "https://data.aramkit.com/data/versions.json", cancellationToken).ConfigureAwait(false));
-            string? latest = versions.Value<string>("latest");
-            string? path = versions["versions"]?.OfType<JObject>()
-                .FirstOrDefault(item => item.Value<string>("version") == latest)?.Value<string>("dataPath");
-            if (!string.IsNullOrWhiteSpace(path) && !path.Contains("..", StringComparison.Ordinal))
-            {
-                JObject detail = JObject.Parse(await OpggHttp.GetStringAsync(
-                    $"https://data.aramkit.com/{path.Trim('/')}/stats/all/champion-details/{championId}.json",
-                    cancellationToken).ConfigureAwait(false));
-                augments.AddRange((detail.SelectToken("augments.all") as JArray ?? new JArray())
-                    .OfType<JObject>()
-                    .Select(item => new OpggAugmentRecommendation(
-                        item.Value<int?>("id") ?? 0, -1,
-                        item.Value<int?>("sampleCount") ?? 0,
-                        (int)Math.Round((item.Value<double?>("winRate") ?? 0) *
-                            (item.Value<int?>("sampleCount") ?? 0))))
-                    .Where(item => item.Id > 0 && item.Matches >= 100)
-                    .OrderByDescending(item => item.WinRate).ThenByDescending(item => item.Matches));
-            }
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-        catch { /* 出装数据可用时，增幅网络暂不可用不阻止应用。 */ }
-        return new OpggBuildPayload(options, augments, new List<OpggMatchup>());
-    }
-
-    /// <summary>将海克斯大乱斗装备数据解析为可选择的方案。</summary>
-    internal static IReadOnlyList<OpggBuildOption> ParseMayhemBuildOptions(string html)
-    {
-        if (!html.Contains("Core Items", StringComparison.Ordinal))
-            throw new InvalidOperationException("海克斯大乱斗专属出装暂不可用，未使用普通大乱斗方案代替。");
-
-        int spellsAt = html.IndexOf("Summoner Spells", StringComparison.Ordinal);
-        int[] spells = spellsAt < 0 ? Array.Empty<int>() :
-            Regex.Matches(html.Substring(spellsAt, Math.Min(4500, html.Length - spellsAt)),
-                @"summoner-spell-icons/(\d+)\.png", RegexOptions.IgnoreCase)
-                .Select(match => int.Parse(match.Groups[1].Value))
-                .Distinct().Take(2).ToArray();
-
-        MatchCollection panels = Regex.Matches(html, "data-build-panel=\"[0-9]+\"");
-        var options = new List<OpggBuildOption>();
-        int panelCount = panels.Count == 0 ? 1 : Math.Min(panels.Count, 5);
-        for (int panelIndex = 0; panelIndex < panelCount; panelIndex++)
-        {
-            int start = panels.Count == 0 ? 0 : panels[panelIndex].Index;
-            int end = panels.Count == 0 ? html.Length :
-                panelIndex + 1 < panels.Count ? panels[panelIndex + 1].Index : Math.Min(html.Length, start + 25000);
-            string panel = html[start..end];
-            // 提取指定推荐阶段中的装备标识。
-            static List<int> ItemsInSection(string source, string heading, params string[] following)
-            {
-                int from = source.IndexOf(heading, StringComparison.Ordinal);
-                if (from < 0) return new List<int>();
-                int to = source.Length;
-                foreach (string next in following)
-                {
-                    int nextAt = source.IndexOf(next, from + heading.Length, StringComparison.Ordinal);
-                    if (nextAt >= 0) to = Math.Min(to, nextAt);
-                }
-                return Regex.Matches(source[from..to], @"item-icons/(\d+)\.png")
-                    .Select(match => int.Parse(match.Groups[1].Value)).ToList();
-            }
-
-            List<int> starter = ItemsInSection(panel, "Starting Items", "Core Items", "Situational Items");
-            List<int> situational = ItemsInSection(panel, "Situational Items", "Starting Items");
-            int coreAt = panel.IndexOf("Core Items", StringComparison.Ordinal);
-            int nextAt = coreAt < 0 ? -1 : panel.IndexOf("Situational Items", coreAt, StringComparison.Ordinal);
-            string coreSection = coreAt < 0 ? "" : panel[coreAt..(nextAt < 0 ? panel.Length : nextAt)];
-            MatchCollection routes = Regex.Matches(coreSection,
-                @"#\d+\s*</span>(?<items>.*?)Win Rate:\s*<span[^>]*>(?<win>[\d.]+)%</span>.*?Pick Rate:\s*<span[^>]*>(?<pick>[\d.]+)%</span>",
-                RegexOptions.Singleline | RegexOptions.IgnoreCase);
-            foreach (Match route in routes.Cast<Match>().Take(3))
-            {
-                int[] core = Regex.Matches(route.Groups["items"].Value, @"item-icons/(\d+)\.png")
-                    .Select(match => int.Parse(match.Groups[1].Value)).Take(3).ToArray();
-                if (core.Length != 3 ||
-                    !double.TryParse(route.Groups["win"].Value, System.Globalization.NumberStyles.Float,
-                        System.Globalization.CultureInfo.InvariantCulture, out double winRate) ||
-                    !double.TryParse(route.Groups["pick"].Value, System.Globalization.NumberStyles.Float,
-                        System.Globalization.CultureInfo.InvariantCulture, out double pickRate)) continue;
-                options.Add(new OpggBuildOption(options.Count + 1, starter.Take(5).ToArray(),
-                    core, situational.Distinct().Take(6).ToArray(),
-                    0, 0, Array.Empty<int>(), 0, 0, spells, "aram_mayhem", winRate, pickRate));
-            }
-        }
-        if (options.Count == 0)
-            throw new InvalidOperationException("海克斯大乱斗出装页面结构已变化，未找到可应用的三件核心装备。");
-        return options;
     }
 
     /// <summary>
@@ -945,5 +851,6 @@ public sealed partial class OpggBuildApplyService : IOpggBuildApplyService
     internal sealed record OpggBuildPayload(
         IReadOnlyList<OpggBuildOption> Options,
         IReadOnlyList<OpggAugmentRecommendation> Augments,
-        IReadOnlyList<OpggMatchup> Matchups);
+        IReadOnlyList<OpggMatchup> Matchups,
+        string DataVersion = "");
 }

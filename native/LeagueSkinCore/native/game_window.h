@@ -83,8 +83,33 @@ static bool discoverGameWindow() {
 	if (!EnumWindows(collectGameWindow, (LPARAM)&info)) { info.state = "window_enumeration_failed";info.win32 = GetLastError();return false; }
 	return selectGameWindow(info);
 }
-static void windowText(Writer* writer, const wchar_t* value) {
-	char utf8[640]{};WideCharToMultiByte(CP_UTF8, 0, value, -1, utf8, sizeof(utf8), nullptr, nullptr);quoted(writer, utf8);
+#ifdef SKIN_CORE_SELF_DRIVEN
+// A recognized window that is still 1x1 means the game window is being created (loading
+// screen). Hooking that thread returns NULL with GetLastError()==0, so wait for a real size.
+static bool gameWindowReady() {
+	auto& item = windowDiscovery.selected;
+	return item.window != nullptr && item.width >= 64 && item.height >= 64;
+}
+static bool waitReadyGameWindow(int attempts, DWORD delayMs) {
+	for (int attempt = 0; attempt < attempts; attempt++) {
+		if (discoverGameWindow() && gameWindowReady()) return true;
+		Sleep(delayMs);
+	}
+	return false;
+}
+// The window can be recreated while the runtime signature scan runs (~2s). Re-read the
+// owning thread; callers must refuse the retry when the process itself changed.
+static bool refreshGameWindowThread(DWORD* pid, DWORD* thread) {
+	DWORD currentPid = 0;
+	DWORD current = GetWindowThreadProcessId(windowDiscovery.selected.window, &currentPid);
+	if (!current || currentPid != *pid || current != *thread) {
+		if (!waitReadyGameWindow(3, 150)) return false;
+		*pid = windowDiscovery.selected.pid;*thread = windowDiscovery.selected.thread;
+	}
+	return true;
+}
+#endif // SKIN_CORE_SELF_DRIVEN
+static void windowText(Writer* writer, const wchar_t* value) {	char utf8[640]{};WideCharToMultiByte(CP_UTF8, 0, value, -1, utf8, sizeof(utf8), nullptr, nullptr);quoted(writer, utf8);
 }
 static void printWindowDiscovery() {
 	if (!strcmp(windowDiscovery.state, "not_checked"))return;

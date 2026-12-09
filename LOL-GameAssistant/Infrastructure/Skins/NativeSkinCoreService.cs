@@ -130,6 +130,23 @@ public sealed partial class NativeSkinCoreService(ISkinCoreTransport transport, 
     public Task<SkinCoreReply> GetCatalogAsync(CancellationToken token = default) =>
         RunAsync(async (revision, ct) => await CatalogAsync(revision, ct).ConfigureAwait(false), token);
 
+    /// <summary>
+    /// 驱动预检不要求内核已启用：它在启用前执行，用来判断内核中继是否真的可用。
+    /// 驱动未签名、未安装或设备打不开时统一抛出 <c>kernel_driver_unavailable</c>。
+    /// </summary>
+    public async Task<SkinCoreReply> GetDriverStatusAsync(CancellationToken token = default)
+    {
+        if (Volatile.Read(ref _stopping) != 0) throw new SkinCoreException("core_stopping");
+        await _gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            if (Volatile.Read(ref _stopping) != 0) throw new SkinCoreException("core_stopping");
+            return await transport.InvokeAsync(["driver-status"], token).ConfigureAwait(false);
+        }
+        catch (SkinCoreException error) { Log(new { stage = "driver_status_failed", error.Code, error.Details }); throw; }
+        finally { _gate.Release(); }
+    }
+
     public Task<SkinCoreReply> ApplyAsync(string session, string entryId, CancellationToken token = default) =>
         RunAsync((revision, ct) => ApplyInternalAsync(revision, session, entryId, false, ct), token);
 

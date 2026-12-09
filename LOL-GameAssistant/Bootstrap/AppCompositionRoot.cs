@@ -96,7 +96,14 @@ public static class AppCompositionRoot
                 ApplicationSettingsStore.Load().SkinCoreMode),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "SkinCore", "events.jsonl"),
             loggingEnabled: () => RuntimeDiagnostics.Enabled,
-            memoryAllowed: () => ApplicationSettingsStore.Load().SkinEngineMode == LOL_GameAssistant.Domain.Skins.SkinEngineMode.Memory && CslolSkins?.IsRunning != true);
+            memoryAllowed: () => (ApplicationSettingsStore.Load().SkinEngineMode is LOL_GameAssistant.Domain.Skins.SkinEngineMode.Memory
+                or LOL_GameAssistant.Domain.Skins.SkinEngineMode.Foreign) && CslolSkins?.IsRunning != true);
+
+    /// <summary>外服换肤：与内存换肤共用内核，但固定内核中继并独立管理外服安装目录。</summary>
+    public static IForeignSkinService ForeignSkins { get; } =
+        new LOL_GameAssistant.Infrastructure.Skins.ForeignSkinService(
+            SkinCoreService, ApplicationSettingsStore,
+            LOL_GameAssistant.Infrastructure.Skins.CslolSkinService.IsGameRunning);
 
     public static ICslolSkinService CslolSkins { get; } = new LOL_GameAssistant.Infrastructure.Skins.OptionalCslolSkinService(
         AppContext.BaseDirectory,
@@ -108,7 +115,7 @@ public static class AppCompositionRoot
     private static readonly ILcuRequestSender LcuRequestSender = new LcuHttpRequestSender();
 
     public static ISkinEngineCoordinator SkinEngines { get; } = new SkinEngineCoordinator(SkinCoreService, CslolSkins,
-        ApplicationSettingsStore, LOL_GameAssistant.Infrastructure.Skins.CslolSkinService.IsGameRunning);
+        ApplicationSettingsStore, LOL_GameAssistant.Infrastructure.Skins.CslolSkinService.IsGameRunning, ForeignSkins);
 
     /// <summary>选人页皮肤点击意图 → 游戏外 CSLOL 预挂载 / 局内内存换肤。</summary>
     public static LOL_GameAssistant.Infrastructure.Skins.SkinIntentAutoApply SkinIntentAutoApply { get; } =

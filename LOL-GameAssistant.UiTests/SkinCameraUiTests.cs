@@ -120,7 +120,7 @@ public sealed class SkinCameraUiTests
                     host.Controls.Add(page); host.Show(); page.OnGamePhaseChanged(true);
                     AntdUI.Button Button(string name) => Descendants(page).OfType<AntdUI.Button>().Single(c => c.Name == name);
                     var navigation = Descendants(page).Single(c => c.Name == "SkinNavigation");
-                    Assert.Equal(new[] { "HeroSkinTab", "FileSkinTab", "ObjectSkinTab", "RankBorderTab", "OtherSkinSettingsTab" }, navigation.Controls.Cast<Control>().Select(c => c.Name));
+                    Assert.Equal(new[] { "HeroSkinTab", "FileSkinTab", "ObjectSkinTab", "RankBorderTab", "ForeignSkinTab", "OtherSkinSettingsTab" }, navigation.Controls.Cast<Control>().Select(c => c.Name));
                     Button("RankBorderTab").PerformClick();
                     Assert.True(Descendants(page).Single(c => c.Name == "RankBorderPage").Visible);
                     Assert.False(Button("RankBorderApply").Enabled);

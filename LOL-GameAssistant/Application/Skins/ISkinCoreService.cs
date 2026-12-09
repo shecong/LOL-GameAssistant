@@ -14,6 +14,13 @@ public interface ISkinCoreService
 
     Task<SkinCoreReply> GetCatalogAsync(CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// 探询内核中继驱动状态。仅在切换到 <c>SkinCoreMode.KernelRelay</c> 时有意义；
+    /// 内核不支持或驱动未签名安装时抛出对应错误码，调用方据此回退用户态后端。
+    /// </summary>
+    Task<SkinCoreReply> GetDriverStatusAsync(CancellationToken cancellationToken = default) =>
+        Task.FromException<SkinCoreReply>(new SkinCoreException("driver_status_not_supported"));
+
     Task<SkinCoreReply> ApplyAsync(string session, string entryId, CancellationToken cancellationToken = default);
 
     Task<SkinCoreReply> RestoreAsync(string session, CancellationToken cancellationToken = default);

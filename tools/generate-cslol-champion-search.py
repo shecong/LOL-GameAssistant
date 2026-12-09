@@ -21,25 +21,25 @@ def main():
     parser.add_argument("positions_json")
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
-    heroes = {hero["alias"]: hero for hero in read(args.tencent_json)["hero"]}
-    positions = read(args.positions_json)
+    heroes = {hero["alias"].casefold(): hero for hero in read(args.tencent_json)["hero"]}
+    positions = {key.casefold(): value for key, value in read(args.positions_json).items()}
     names = read(root / "LOL-GameAssistant/Resources/cslol-names.zh-CN.json")["champions"]
     result = {}
     for key, name in sorted(names.items()):
         base = key.removeprefix("Jade_")
         if base == "Wukong":
             base = "MonkeyKing"
-        hero = heroes.get(base, {})
+        hero = heroes.get(base.casefold(), {})
         words = set(filter(None, [name, key, base, hero.get("name"), hero.get("title")]))
         words.update(filter(None, hero.get("keywords", "").split(",")))
         for word in list(words):
             words.add("".join(lazy_pinyin(word)))
             words.add("".join(lazy_pinyin(word, style=Style.FIRST_LETTER)))
-        lanes = positions.get(base, {}).get("positions", [])
-        # New champion missing from the position snapshot; its base role is top.
-        if base == "Zaahen" and not lanes:
-            lanes = ["TOP"]
-        result[key] = {"keywords": sorted(words), "positions": sorted(set(lanes))}
+        lanes = positions.get(base.casefold(), {}).get("positions", [])
+        # Fallbacks for champions missing from older position snapshots.
+        if not lanes:
+            lanes = {"Zaahen": ["TOP"], "Locke": ["JUNGLE", "MIDDLE"]}.get(base, [])
+        result[key] = {"championId": int(hero.get("heroId", 0)), "keywords": sorted(words), "positions": sorted(set(lanes))}
     output = root / "LOL-GameAssistant/Resources/cslol-champion-search.json"
     output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"Wrote {len(result)} champion search records to {output}")

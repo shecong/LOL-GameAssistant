@@ -311,7 +311,12 @@ public sealed class WallpaperTests : IDisposable
         var posters = Assert.Single(layout.Controls.OfType<AntdUI.Select>());
         var preview = Assert.Single(layout.Controls.OfType<AntdUI.Avatar>());
         var apply = Assert.Single(layout.Controls.OfType<AntdUI.Button>());
-        var search = Assert.IsType<AntdUI.Input>(layout.GetControlFromPosition(0, 1));
+        var filters = Assert.IsType<TableLayoutPanel>(layout.GetControlFromPosition(0, 1));
+        var search = Assert.IsType<AntdUI.Input>(filters.GetControlFromPosition(0, 0));
+        var lane = Assert.IsType<AntdUI.Select>(filters.GetControlFromPosition(1, 0));
+        Assert.Equal(0, lane.SelectedIndex);
+        Assert.Equal(6, lane.Items.Count);
+        Assert.True(search.Right <= lane.Left);
         Assert.True(champions.AutoScroll);
         Assert.Equal(champions.Top, preview.Top);
         Assert.True(champions.Right < preview.Left && preview.Width > champions.Width);
@@ -320,6 +325,8 @@ public sealed class WallpaperTests : IDisposable
         SecondPhaseRegressionTests.PumpUntil(() => tiles[0].HasArtwork);
         Assert.False(tiles[1].HasArtwork);
         Assert.False(apply.Enabled);
+        lane.SelectedIndex = 3; // Mid: Lux and Ahri.
+        Assert.All(tiles, tile => Assert.True(tile.Visible));
         search.Text = "lux";
         var lux = Assert.Single(tiles, tile => tile.Visible);
         typeof(FileSkinArtTile).GetMethod("OnKeyDown", BindingFlags.Instance | BindingFlags.NonPublic)!
@@ -335,7 +342,18 @@ public sealed class WallpaperTests : IDisposable
 
         search.Text = "lu";
         Assert.True(lux.Selected);
-        Assert.NotNull(picker.Poster);
+        var currentPoster = Assert.IsAssignableFrom<Image>(picker.Poster);
+        lane.SelectedIndex = 5; // Support: still contains the selected Lux.
+        Assert.True(lux.Selected);
+        Assert.Same(currentPoster, picker.Poster);
+        lane.SelectedIndex = 2; // Jungle: the search text is retained but Lux is excluded.
+        Assert.Equal("lu", search.Text);
+        Assert.DoesNotContain(tiles, tile => tile.Visible || tile.Selected);
+        Assert.Null(picker.Poster);
+        Assert.False(apply.Enabled);
+        Assert.False(posters.Enabled);
+        lane.SelectedIndex = 0;
+        Assert.Same(lux, Assert.Single(tiles, tile => tile.Visible));
         search.Text = "no matching champion";
         Assert.DoesNotContain(tiles, tile => tile.Visible || tile.Selected);
         Assert.Null(picker.Poster);

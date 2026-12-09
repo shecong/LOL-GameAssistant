@@ -14,7 +14,7 @@ internal sealed class MayhemOverlayController : IDisposable
     private readonly IOpggBuildApplyService _builds = AppCompositionRoot.OpggBuildApplyService;
     private readonly IAugmentScanner _scanner;
     private readonly IGameOverlayBridge _overlay;
-    private readonly IAugmentInfoService _augments = AppCompositionRoot.AugmentInfoService;
+    private readonly IAugmentInfoService _augments;
     private readonly IGameAssetService _assets = AppCompositionRoot.GameAssetService;
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 6000 };
     private readonly System.Windows.Forms.Timer _visibilityTimer = new() { Interval = 100 };
@@ -27,15 +27,18 @@ internal sealed class MayhemOverlayController : IDisposable
     private int _championId, _pendingOfferScans, _autoScanMisses;
     private bool _tracking, _mayhemActive, _busy, _scanning, _collapsed, _sawOfferGap;
     private string _lastOfferKey = "", _dismissedOfferKey = "", _pendingOfferKey = "";
+    private string _lastRarityOfferKey = "";
     public bool IsDisposed { get; private set; }
 
     public MayhemOverlayController() : this(AppCompositionRoot.AugmentScanner)
     {
     }
 
-    internal MayhemOverlayController(IAugmentScanner scanner, IGameOverlayBridge? overlay = null)
+    internal MayhemOverlayController(IAugmentScanner scanner, IGameOverlayBridge? overlay = null,
+        IAugmentInfoService? augments = null)
     {
         _scanner = scanner; _overlay = overlay ?? AppCompositionRoot.GameOverlay;
+        _augments = augments ?? AppCompositionRoot.AugmentInfoService;
         _timer.Tick += async (_, _) => await PollAsync();
         _visibilityTimer.Tick += (_, _) => MaintainOverlayVisibility();
         UiLanguage.Changed += LanguageChanged;
@@ -60,7 +63,7 @@ internal sealed class MayhemOverlayController : IDisposable
     {
         if (IsDisposed) return;
         _tracking = _mayhemActive = false; _timer.Stop(); _visibilityTimer.Stop(); _overlay.Disable();
-        _collapsed = false; _lastOfferKey = _dismissedOfferKey = _pendingOfferKey = "";
+        _collapsed = false; _lastOfferKey = _dismissedOfferKey = _pendingOfferKey = _lastRarityOfferKey = "";
         _pendingOfferScans = 0; _sawOfferGap = false;
     }
 
@@ -106,8 +109,9 @@ internal sealed class MayhemOverlayController : IDisposable
             }
             if (context.MyChampionId <= 0)
             { _status = UiLanguage.T("正在等待当前英雄数据…"); return; }
+            int refreshMinutes = _choices is { Succeeded: true } ? 20 : 1;
             if (_choices == null || _championId != context.MyChampionId ||
-                DateTimeOffset.UtcNow - _loadedAt > TimeSpan.FromMinutes(20))
+                DateTimeOffset.UtcNow - _loadedAt > TimeSpan.FromMinutes(refreshMinutes))
             {
                 _status = UiLanguage.T("正在获取本版本海克斯出装与增幅数据…");
                 _choices = await _builds.GetBuildChoicesAsync(context.MyChampionId, context.MyRole,
@@ -134,11 +138,13 @@ internal sealed class MayhemOverlayController : IDisposable
     {
         if (_choices is not { Succeeded: true })
         {
+            _coreRecommendation = _recommendations = "";
+            _namedAugments = new Dictionary<int, AugmentInfo>();
             _status = UiLanguage.T(_choices?.Message ?? "专属数据暂不可用") +
                 (UiLanguage.IsEnglish ? "; OCR scanning is still available" : "；仍可扫描增幅卡片");
             return;
         }
-        _status = UiLanguage.IsEnglish
+        _status = _choices.Options.Count == 0 ? UiLanguage.T(_choices.Message) : UiLanguage.IsEnglish
             ? $"{_choices.ChampionName} · Mayhem augments and build · scan the offers in game"
             : $"{_choices.ChampionName} · 专属增幅与出装；游戏内可点击扫描";
         var choices = _choices;
@@ -213,8 +219,8 @@ internal sealed class MayhemOverlayController : IDisposable
         _scanning = true;
         try
         {
-            // Capture only the central card region; keep the sidebar's position and
-            // display affinity stable to avoid a visible flash on each OCR pass.
+            // The game capture runs before the overlay is drawn, so we don't
+            // need to move or hide the sidebar while scanning the cards.
             AugmentScanResult result = await _scanner.ScanAsync(_lifetime.Token);
             if (IsDisposed || _lifetime.IsCancellationRequested || !_tracking) return;
             if (result.AugmentIds.Count == 0)
@@ -225,7 +231,7 @@ internal sealed class MayhemOverlayController : IDisposable
                 if (!automatic) _offered = UiLanguage.T(result.Message);
                 else
                 {
-                    if (++_autoScanMisses >= 2) _offered = "";
+                    if (++_autoScanMisses >= 2) _offered = _lastRarityOfferKey = "";
                     if (_collapsed && _autoScanMisses >= 3) _sawOfferGap = true;
                 }
                 return;
@@ -250,13 +256,22 @@ internal sealed class MayhemOverlayController : IDisposable
             if (IsDisposed || _lifetime.IsCancellationRequested || !_tracking) return;
             var stats = (_choices?.Augments ?? Array.Empty<OpggAugmentRecommendation>())
                 .ToDictionary(item => item.Id);
+            if (DetectOfferRarity(result.AugmentIds, named, stats) is int rarity)
+            {
+                // Do not undo a manual tab change on each automatic scan of the same cards.
+                if ((!automatic || offerKey != _lastRarityOfferKey) && _rarity != rarity)
+                {
+                    _rarity = rarity;
+                    RenderSelectedRarity();
+                }
+                _lastRarityOfferKey = offerKey;
+            }
             var scored = result.AugmentIds.Select(id => (Id: id, Stats: stats.GetValueOrDefault(id)))
                 .OrderByDescending(item => item.Stats?.Matches ?? -1)
                 .ThenByDescending(item => item.Stats?.WinRate ?? -1).ToArray();
             _offered = (UiLanguage.IsEnglish ? "Detected offers · recommended order" : "本次识别 · 建议顺序") + Environment.NewLine +
                 string.Join(Environment.NewLine, scored.Select((item, index) =>
-                    AugmentOverlayText.Format($"{index + 1}. [{RarityName(named.GetValueOrDefault(item.Id)?.Rarity ?? item.Stats?.Rarity ?? -1)}] " +
-                    $"{DisplayName(named.GetValueOrDefault(item.Id))}  " +
+                    AugmentOverlayText.Format($"{index + 1}. {DisplayName(named.GetValueOrDefault(item.Id))}  " +
                     (item.Stats == null ? (UiLanguage.IsEnglish ? "No champion sample" : "暂无该英雄样本") :
                         $"{item.Stats.WinRate:0.0}% · {item.Stats.Matches:N0} " + (UiLanguage.IsEnglish ? "matches" : "场")),
                         named.GetValueOrDefault(item.Id)?.Description)));
@@ -272,6 +287,25 @@ internal sealed class MayhemOverlayController : IDisposable
         {
             _scanning = false;
         }
+    }
+
+    private static int? DetectOfferRarity(IReadOnlyList<int> ids, IReadOnlyDictionary<int, AugmentInfo> named,
+        IReadOnlyDictionary<int, OpggAugmentRecommendation> stats)
+    {
+        Span<int> counts = [0, 0, 0];
+        int known = 0;
+        foreach (int id in ids.Distinct())
+        {
+            int? rarity = named.GetValueOrDefault(id)?.Rarity;
+            if (rarity is not (>= 0 and <= 2)) rarity = stats.GetValueOrDefault(id)?.Rarity;
+            if (rarity is not (>= 0 and <= 2)) continue;
+            counts[rarity.Value]++;
+            known++;
+        }
+        // A conflicting scan without a clear majority should not move the current tab.
+        for (int rarity = 0; rarity < counts.Length; rarity++)
+            if (counts[rarity] > known / 2) return rarity;
+        return null;
     }
 
     private static string DisplayName(AugmentInfo? item) => item == null ? "未知增幅" :

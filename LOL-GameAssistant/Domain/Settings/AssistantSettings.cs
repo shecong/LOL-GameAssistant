@@ -1,4 +1,4 @@
-﻿using LOL_GameAssistant.Domain.Builds;
+using LOL_GameAssistant.Domain.Builds;
 using LOL_GameAssistant.Domain.MatchAnalysis;
 
 namespace LOL_GameAssistant.Domain.Settings;
@@ -33,6 +33,15 @@ public sealed class AssistantSettings
     public LOL_GameAssistant.Domain.Skins.SkinCoreMode SkinCoreMode { get; set; }
     public LOL_GameAssistant.Domain.Skins.SkinEngineMode SkinEngineMode { get; set; }
     public string CslolGamePath { get; set; } = "";
+
+    /// <summary>外服换肤是否启用（独立于内存换肤开关，二者共用同一内核但互斥）。</summary>
+    public bool ForeignSkinEnabled { get; set; }
+    /// <summary>外服 League of Legends 安装目录或 Game 目录；空表示自动检测。</summary>
+    public string ForeignSkinGamePath { get; set; } = "";
+    /// <summary>外服注入通道；Classic 为窗口钩子，另外两种需要已签名驱动。</summary>
+    public LOL_GameAssistant.Domain.Skins.SkinInjectionChannel ForeignSkinChannel { get; set; }
+    /// <summary>旧版布尔开关，仅用于迁移到 <see cref="ForeignSkinChannel"/>。</summary>
+    public bool ForeignSkinKernelRelay { get; set; }
     public bool UnlimitedZoomEnabled { get; set; }
     public float? RememberedCameraDistance { get; set; }
     public Dictionary<string, LOL_GameAssistant.Domain.Skins.SkinEntry> RememberedHeroSkins { get; set; } = new();
@@ -161,7 +170,14 @@ public sealed class AssistantSettings
         if ((int)SkinEngineMode == 2) SkinEngineMode = LOL_GameAssistant.Domain.Skins.SkinEngineMode.None;
         else if (!Enum.IsDefined(SkinEngineMode)) SkinEngineMode = LOL_GameAssistant.Domain.Skins.SkinEngineMode.Memory;
         CslolGamePath ??= "";
+        ForeignSkinGamePath ??= "";
         if (SkinEngineMode != LOL_GameAssistant.Domain.Skins.SkinEngineMode.Memory) { SkinCoreEnabled = false; UnlimitedZoomEnabled = false; RankBorderAutoApplyEnabled = false; }
+        if (SkinEngineMode != LOL_GameAssistant.Domain.Skins.SkinEngineMode.Foreign) ForeignSkinEnabled = false;
+        if (!Enum.IsDefined(ForeignSkinChannel)) ForeignSkinChannel = LOL_GameAssistant.Domain.Skins.SkinInjectionChannel.Classic;
+        // 旧配置只有布尔开关：true 曾表示内核中继。
+        if (ForeignSkinKernelRelay && ForeignSkinChannel == LOL_GameAssistant.Domain.Skins.SkinInjectionChannel.Classic)
+            ForeignSkinChannel = LOL_GameAssistant.Domain.Skins.SkinInjectionChannel.KernelRelay;
+        ForeignSkinKernelRelay = ForeignSkinChannel != LOL_GameAssistant.Domain.Skins.SkinInjectionChannel.Classic;
         if (RememberedCameraDistance is float distance && (!float.IsFinite(distance) || distance is < 600 or > 1700)) RememberedCameraDistance = null;
         SkinPickerHotkey = string.IsNullOrWhiteSpace(SkinPickerHotkey) ? "Home" : SkinPickerHotkey;
         WindowOpacityPercent = Math.Clamp(WindowOpacityPercent, 40, 100);

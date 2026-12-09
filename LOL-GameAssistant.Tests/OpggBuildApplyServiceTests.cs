@@ -283,20 +283,101 @@ public sealed class OpggBuildApplyServiceTests
     }
 
     [Fact]
-    public void MayhemBuilds_ParseSinglePanelPageWithoutPanelMarker()
+    public async Task MayhemBuilds_ResolveLatestVersionAndReadStructuredBuildsWithAugments()
     {
-        const string html = "Summoner Spells summoner-spell-icons/4.png summoner-spell-icons/32.png " +
-            "Starting Items item-icons/1054.png Core Items</h3> " +
-            "#1 </span> item-icons/3084.png item-icons/3111.png item-icons/3065.png " +
-            "Win Rate: <span class='rate'>55.5%</span> Pick Rate: <span class='rate'>15.7%</span> " +
-            "Situational Items item-icons/3001.png";
+        const string detail = """
+        {
+          "champion":{"id":60,"stats":{"sampleCount":1000}},
+          "summoners":[{"spells":[{"id":4},{"id":14}],"sampleCount":50},
+                       {"spells":[{"id":4},{"id":32}],"sampleCount":720}],
+          "augments":{"all":[{"id":1920,"sampleCount":250,"winRate":0.6},
+                             {"id":1920,"sampleCount":101,"winRate":0.1},
+                             {"id":1963,"sampleCount":99,"winRate":0.8},
+                             {"id":1,"sampleCount":555,"winRate":0.8},
+                             {"id":1765,"sampleCount":500,"winRate":55.0}]},
+          "builds":{"filtered":{"archetypes":[{"profiles":[
+            {"sampleCount":200,"winRate":0.555,"pickRate":0.8,
+             "itemSet":[{"id":3111},{"id":3084},{"id":3065}],
+             "routes":[{"sampleCount":190,"purchaseOrder":[{"id":3001},{"id":3111},{"id":3065}]},
+                       {"sampleCount":140,"purchaseOrder":[{"id":3084},{"id":3111},{"id":3065}],
+                        "starters":[{"sampleCount":99,"items":[{"id":1054},{"id":1054}]}],
+                        "boots":[{"sampleCount":80,"item":{"id":0}},{"sampleCount":30,"item":{"id":3009}}],
+                        "laterItems":[{"sampleCount":62,"item":{"id":3001}},{"sampleCount":40,"item":{"id":3065}}]}]},
+            {"sampleCount":250,"winRate":0.6,"itemSet":[{"id":3001},{"id":3001},{"id":3065}]}
+          ]}]}}
+        }
+        """;
+        using var handler = new MayhemHttpHandler(detail);
+        using var http = new HttpClient(handler);
+        var lcu = new FakeLcuRequestSender(0, null);
+        var service = new OpggBuildApplyService(lcu, new FakeChampionCatalog(), null, null, http);
 
-        var options = OpggBuildApplyService.ParseMayhemBuildOptions(html);
+        var choices = await service.GetBuildChoicesAsync(60, null, new OpggBuildRequest("KIWI"));
 
-        Assert.Single(options);
-        Assert.Equal([3084, 3111, 3065], options[0].CoreItemIds);
-        Assert.Equal([4, 32], options[0].SummonerSpellIds);
-        Assert.Equal(55.5, options[0].WinRate);
+        Assert.True(choices.Succeeded, choices.Message);
+        Assert.Equal("16.23", choices.DataVersion);
+        Assert.Equal(["https://data.aramkit.com/data/versions.json",
+            "https://data.aramkit.com/data/16.23-fixture/stats/all/champion-details/60.json"], handler.Requests);
+        var build = Assert.Single(choices.Options);
+        Assert.Equal([3084, 3111, 3065], build.CoreItemIds);
+        Assert.Equal([1054, 1054], build.StarterItemIds);
+        Assert.Equal([3009, 3001], build.SituationalItemIds);
+        Assert.Equal([4, 32], build.SummonerSpellIds);
+        Assert.Empty(build.RunePerkIds);
+        Assert.Equal(200, build.Matches);
+        Assert.Equal(55.5, build.WinRate, 8);
+        Assert.Equal(20d, build.PickRate);
+        Assert.Equal(new OpggAugmentRecommendation(1920, -1, 250, 150), Assert.Single(choices.Augments!));
+        Assert.Empty(lcu.PutEndpoints);
+        Assert.Empty(lcu.PatchEndpoints);
+    }
+
+    [Fact]
+    public async Task MayhemBuilds_KeepsAugmentsWhenNoBuildsAreAvailable()
+    {
+        using var handler = new MayhemHttpHandler("""
+            {"champion":{"id":60},"augments":{"all":[{"id":1920,"sampleCount":100,"winRate":0.5}]}}
+            """);
+        using var http = new HttpClient(handler);
+        var service = new OpggBuildApplyService(new FakeLcuRequestSender(0, null), new FakeChampionCatalog(), null, null, http);
+        var choices = await service.GetBuildChoicesAsync(60, null, new OpggBuildRequest("ARAM", QueueId: 2400));
+        Assert.True(choices.Succeeded, choices.Message);
+        Assert.Empty(choices.Options);
+        Assert.Equal(1920, Assert.Single(choices.Augments!).Id);
+    }
+
+    [Theory]
+    [InlineData("//example.test/other", 60, 1)]
+    [InlineData("data/16.23-fixture", 17, 2)]
+    public async Task MayhemBuilds_RejectsForeignDataPathsAndWrongChampion(string path, int returnedId, int requests)
+    {
+        string detail = new JObject { ["champion"] = new JObject { ["id"] = returnedId } }.ToString(Formatting.None);
+        using var handler = new MayhemHttpHandler(detail, path);
+        using var http = new HttpClient(handler);
+        var service = new OpggBuildApplyService(new FakeLcuRequestSender(0, null), new FakeChampionCatalog(), null, null, http);
+
+        var choices = await service.GetBuildChoicesAsync(60, null, new OpggBuildRequest("KIWI"));
+
+        Assert.False(choices.Succeeded);
+        Assert.Empty(choices.Options);
+        Assert.Contains("ARAMKit", choices.Message);
+        Assert.Equal(requests, handler.Requests.Count);
+    }
+
+    private sealed class MayhemHttpHandler(string detail, string path = "data/16.23-fixture") : HttpMessageHandler
+    {
+        public List<string> Requests { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Assert.Equal(HttpMethod.Get, request.Method);
+            var uri = request.RequestUri!;
+            Requests.Add(uri.AbsoluteUri);
+            string json = uri.AbsolutePath == "/data/versions.json" ? $$"""
+                {"latest":"16.23","versions":[{"version":"16.22","dataPath":"data/stale"},{"version":"16.23","dataPath":"{{path}}"}]}
+                """ : detail;
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(json) });
+        }
     }
 
     /// <summary>

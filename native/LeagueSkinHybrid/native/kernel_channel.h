@@ -1,4 +1,5 @@
 #pragma once
+#include "relay_device.h"
 static bool relayCaps(HANDLE device) {
 	SKIN_RELAY_CAPABILITIES caps{}; DWORD bytes = 0;
 	return DeviceIoControl(device, SKIN_RELAY_CAPS, nullptr, 0, &caps, sizeof(caps), &bytes, nullptr) &&
@@ -12,7 +13,7 @@ extern "C" __declspec(dllexport) LRESULT CALLBACK KernelHookProc(int code, WPARA
 		if (message->message == KernelMessage && message->wParam == Magic) {
 			SKIN_RELAY_KEY key{ (ULONGLONG)message->lParam };
 			message->message = WM_NULL; message->wParam = 0; message->lParam = 0;
-			HANDLE device = CreateFileW(SKIN_RELAY_PATH, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+			HANDLE device = CreateFileW(lgaRelayDevicePath(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
 			if (device != INVALID_HANDLE_VALUE) {
 				SKIN_RELAY_COMMAND command{}; DWORD bytes = 0;
 				if (relayCaps(device) && DeviceIoControl(device, SKIN_RELAY_CLAIM, &key, sizeof(key), &command, sizeof(command), &bytes, nullptr) &&
@@ -56,7 +57,7 @@ static bool relayReceive(HANDLE device, DWORD operation, ULONGLONG nonce, BYTE* 
 		bytes == sizeof(*header) + header->ResultBytes && (header->Phase == SKIN_RELAY_DONE || header->ResultBytes == 0);
 }
 static int kernelHost(const SKIN_RELAY_COMMAND& command, DWORD thread, HWND window) {
-	HANDLE device = CreateFileW(SKIN_RELAY_PATH, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+	HANDLE device = CreateFileW(lgaRelayDevicePath(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
 	if (device == INVALID_HANDLE_VALUE) return error("kernel_driver_unavailable", GetLastError());
 	if (!relayCaps(device)) { CloseHandle(device); return error("kernel_protocol_mismatch", ERROR_REVISION_MISMATCH); }
 	auto response = (BYTE*)calloc(1, sizeof(SKIN_RELAY_RESULT) + SKIN_RELAY_RESULT_MAX);
@@ -72,9 +73,19 @@ static int kernelHost(const SKIN_RELAY_COMMAND& command, DWORD thread, HWND wind
 	else {
 		auto callback = (HOOKPROC)GetProcAddress(dll, "KernelHookProc");
 		hook = callback ? SetWindowsHookExW(WH_GETMESSAGE, callback, dll, thread) : nullptr;
-		if (!hook) result = error("standard_windows_hook_rejected", GetLastError(), "hook_install");
-		else if (!postGameRequest(window, command.ProcessId, thread, KernelMessage, Magic, (LPARAM)command.Nonce)) result = error("message_post_failed", GetLastError(), "message_post");
-		else {
+		if (!hook) {
+			DWORD firstError = GetLastError(); DWORD retryPid = command.ProcessId, retryThread = thread;
+			// Retry once against a refreshed window thread; the shared-memory/kernel request
+			// already carries the pid, so the process must not have changed.
+			if (refreshGameWindowThread(&retryPid, &retryThread) && retryPid == command.ProcessId) {
+				thread = retryThread;
+				window = windowDiscovery.selected.window;
+				hook = callback ? SetWindowsHookExW(WH_GETMESSAGE, callback, dll, thread) : nullptr;
+			}
+			if (!hook) result = error("standard_windows_hook_rejected", firstError ? firstError : GetLastError(), "hook_install");
+		}
+		if (hook && !postGameRequest(window, command.ProcessId, thread, KernelMessage, Magic, (LPARAM)command.Nonce)) result = error("message_post_failed", GetLastError(), "message_post");
+		else if (hook) {
 			const DWORD capacity = sizeof(SKIN_RELAY_RESULT) + SKIN_RELAY_RESULT_MAX;
 			ULONGLONG until = GetTickCount64() + 5500;
 			bool valid = true;

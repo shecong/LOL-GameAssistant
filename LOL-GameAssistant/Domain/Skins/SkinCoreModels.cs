@@ -4,7 +4,24 @@ public enum SkinCoreMode
 { Classic, KernelRelay }
 
 public enum SkinEngineMode
-{ Memory = 0, File = 1, None = 3 }
+{
+    Memory = 0,
+    File = 1,
+    // 2 是已移除的资源包引擎，Normalize 会把历史值 2 归零，外服换肤固定使用 4。
+    None = 3,
+    Foreign = 4
+}
+
+/// <summary>外服换肤把 DLL 送进游戏的通道。</summary>
+public enum SkinInjectionChannel
+{
+    /// <summary>SetWindowsHookEx 窗口钩子（无需驱动，Vanguard 环境会被拒）。</summary>
+    Classic = 0,
+    /// <summary>内核中继驱动装载后由驱动持有通道（需已签名驱动）。</summary>
+    KernelRelay = 1,
+    /// <summary>KernelCallbackTable 劫持（需已签名驱动 + KctLoader.dll）。</summary>
+    KernelCallbackTable = 2
+}
 
 public enum SkinPickerCategory
 { Hero, Ward, Minion }

@@ -1,3 +1,4 @@
+using LOL_GameAssistant.Application.Builds;
 using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.BaseViewForm;
 using System.Reflection;
@@ -75,7 +76,94 @@ public sealed class MayhemFullscreenTests
                 Assert.Contains("测试识别结果", bridge.Frames[^1].Offered);
             });
 
-    private static void SetField(MayhemOverlayController window, string name, bool value) =>
+    [Fact]
+    public void ScannedOffersKeepStatsAndDescriptionsWithoutRarityPrefixes() => MatchListScrollingTests.OnUiThread(() =>
+    {
+        using var bridge = new RecordingBridge();
+        var scanner = new PendingScanner();
+        IReadOnlyList<AugmentInfo> catalog =
+        [
+            new(1001, "增幅一", null, Rarity: 1) { Description = "效果一" },
+            new(1002, "增幅二", null, Rarity: 2) { Description = "效果二" }
+        ];
+        var augments = SecondPhaseRegressionTests.Service<IAugmentInfoService>((_, _) => Task.FromResult(catalog));
+        using var window = new MayhemOverlayController(scanner, bridge, augments) { GameBounds = () => new Rectangle(0, 0, 1280, 720) };
+        SetField(window, "_tracking", true);
+        SetField(window, "_mayhemActive", true);
+        SetField(window, "_choices", new OpggBuildChoices(true, "", "测试英雄", "", [], Augments:
+            [new(1001, 1, 200, 100), new(1002, 2, 100, 60)]));
+        bridge.Command = 1;
+        window.MaintainOverlayVisibility();
+        scanner.Completion.SetResult(new AugmentScanResult([1002, 1001], "已识别"));
+
+        SecondPhaseRegressionTests.PumpUntil(() =>
+        {
+            window.MaintainOverlayVisibility();
+            return !bridge.Frames[^1].Scanning;
+        });
+        string offered = bridge.Frames[^1].Offered;
+        Assert.Contains("1. 增幅一  ", offered);
+        Assert.Contains("2. 增幅二  ", offered);
+        Assert.Contains($"{50d:0.0}% · {200:N0}", offered);
+        Assert.Contains("\t效果一", offered);
+        Assert.Contains("\t效果二", offered);
+    });
+
+    [Theory]
+    [InlineData(0, 0, -1, 0)]
+    [InlineData(1, 1, -1, 1)]
+    [InlineData(2, 2, 1, 2)]
+    [InlineData(1, 2, -1, -1)]
+    [InlineData(-1, -1, -1, -1)]
+    public void ScannedOffersSelectTheCorrespondingRecommendationTab(int first, int second, int third, int expected) =>
+        MatchListScrollingTests.OnUiThread(() =>
+        {
+            using var bridge = new RecordingBridge();
+            var scanner = new PendingScanner();
+            IReadOnlyList<AugmentInfo> catalog = [new(1001, "增幅一", null, Rarity: first),
+                new(1002, "增幅二", null, Rarity: second), new(1003, "增幅三", null, Rarity: third)];
+            var augments = SecondPhaseRegressionTests.Service<IAugmentInfoService>((_, _) => Task.FromResult(catalog));
+            using var window = new MayhemOverlayController(scanner, bridge, augments) { GameBounds = () => new Rectangle(0, 0, 1280, 720) };
+            SetField(window, "_tracking", true);
+            SetField(window, "_mayhemActive", true);
+            int initial = expected == 0 ? 2 : 0;
+            SetField(window, "_rarity", initial);
+            SetField(window, "_namedAugments", catalog.ToDictionary(item => item.Id));
+            SetField(window, "_choices", new OpggBuildChoices(true, "", "测试英雄", "", [], Augments:
+                [new(1001, -1, 200, 100), new(1002, -1, 120, 60), new(1003, -1, 100, 60)]));
+            scanner.Completion.SetResult(new AugmentScanResult([1001, 1002, 1003], "已识别"));
+
+            RunAutomaticScan(window);
+            window.MaintainOverlayVisibility();
+            Assert.Equal(expected >= 0 ? expected : initial, bridge.Frames[^1].Rarity);
+            if (expected >= 0) Assert.Contains("增幅一", bridge.Frames[^1].Recommendations);
+
+            bridge.Command = initial + 10; // Manual tab choice survives a repeat of the same offers.
+            window.MaintainOverlayVisibility();
+            RunAutomaticScan(window);
+            window.MaintainOverlayVisibility();
+            Assert.Equal(initial, bridge.Frames[^1].Rarity);
+
+            if (expected < 0) return;
+            bridge.Command = 1; // An explicit rescan follows the cards again.
+            window.MaintainOverlayVisibility();
+            SecondPhaseRegressionTests.PumpUntil(() =>
+            {
+                window.MaintainOverlayVisibility();
+                return !bridge.Frames[^1].Scanning;
+            });
+            Assert.Equal(expected, bridge.Frames[^1].Rarity);
+        });
+
+    private static void RunAutomaticScan(MayhemOverlayController window)
+    {
+        var method = typeof(MayhemOverlayController).GetMethod("ScanOffersAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var scan = (Task)method.Invoke(window, [true])!;
+        SecondPhaseRegressionTests.PumpUntil(() => scan.IsCompleted);
+        scan.GetAwaiter().GetResult();
+    }
+
+    private static void SetField(MayhemOverlayController window, string name, object value) =>
         typeof(MayhemOverlayController).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, value);
 
     private sealed class RecordingBridge : IGameOverlayBridge

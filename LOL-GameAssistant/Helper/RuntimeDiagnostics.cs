@@ -55,6 +55,7 @@ public static class RuntimeDiagnostics
             "host_start_failed" => "核心宿主启动失败。",
             "load_own_bridge_failed" => "核心 DLL 加载失败，请检查完整运行包。",
             "standard_windows_hook_rejected" => "Windows 拒绝核心连接。",
+            "game_window_not_ready" => "游戏窗口仍在加载（尺寸未就绪），请进入对局画面后再读取。",
             "core_files_missing" or "hybrid_files_missing" => "核心运行文件缺失，请检查完整运行包。",
             _ => "核心请求未完成。"
         };

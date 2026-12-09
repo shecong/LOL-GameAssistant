@@ -48,8 +48,13 @@ static LRESULT CALLBACK TestWndProc(HWND window,UINT message,WPARAM wParam,LPARA
 }
 
 int main(int argc, char** argv) {
-    bool exclusive=false,borderless=false,flip=false;
-    for(int i=1;i<argc;++i) { exclusive|=strcmp(argv[i],"--exclusive")==0; borderless|=strcmp(argv[i],"--borderless")==0; flip|=strcmp(argv[i],"--flip")==0; }
+    bool exclusive=false,borderless=false,flip=false,layoutOnly=false;
+    for(int i=1;i<argc;++i) {
+        exclusive|=strcmp(argv[i],"--exclusive")==0;
+        borderless|=strcmp(argv[i],"--borderless")==0;
+        flip|=strcmp(argv[i],"--flip")==0;
+        layoutOnly|=strcmp(argv[i],"--mayhem-layout-only")==0;
+    }
     wchar_t name[160]{}; uint64_t nonce = GetTickCount64() | 1;
     MappingName(name, GetCurrentProcessId(), GetCurrentProcessId(), nonce);
     HANDLE mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, DWORD(MappingSize), name);
@@ -201,6 +206,7 @@ int main(int argc, char** argv) {
     frame->captureRequest = 1;
     present();
     Check(frame->status == 2 && frame->renderedFrames == 1, "actual game-frame rendering");
+    Check(frame->panelWidth == 320 && frame->panelHeight == 566, "expanded mayhem panel uses the narrower width");
     if (exclusive) {
         BOOL fullscreen = FALSE; chain->GetFullscreenState(&fullscreen, nullptr);
         if(!fullscreen || GetForegroundWindow()!=window) printf("fullscreen diagnostic: state=%d focus=%d\n",fullscreen,GetForegroundWindow()==window);
@@ -217,7 +223,7 @@ int main(int argc, char** argv) {
     waitCapture(1);
     auto beforeDisable=frame->renderedFrames;
     Check(frame->captureResponse == 1 && frame->captureError == 0, "pre-overlay backbuffer capture");
-    Check(frame->captureWidth == 853 && frame->captureHeight == 230, "capture region dimensions");
+    Check(frame->captureWidth == 1075 && frame->captureHeight == 230, "capture region dimensions cover both card layouts");
     auto pixels = reinterpret_cast<unsigned char*>(frame) + PixelOffset;
     Check(pixels[0] >= 75 && pixels[0] <= 78 && pixels[1] == 51 && pixels[2] >= 25 && pixels[2] <= 27, "RGBA converted to BGRA");
     // The captured region overlaps the panel. Its final pixel must still be the
@@ -230,6 +236,12 @@ int main(int argc, char** argv) {
     frame->heartbeat = GetTickCount64(); frame->collapsed = 1; present();
     Check(frame->renderedFrames == beforeDisable+1, "collapsed panel renders");
     Check(frame->panelWidth == 48 && frame->panelHeight == 48 && frame->hitRegionCount == 1, "collapsed hit area is only 48x48");
+    if (layoutOnly) {
+        puts("PASS: 320x566 expanded panel, 48x48 collapsed hit area, and wider pre-overlay capture");
+        DestroyWindow(window);
+        UnmapViewOfFile(frame); CloseHandle(mapping); CloseHandle(mutex);
+        return 0;
+    }
     // Exercise actual window messages, without Alt or a desktop overlay window.
     auto region = reinterpret_cast<BOOL(*)(unsigned,RECT*)>(GetProcAddress(module,"OverlayTestRegion"));
     auto setPointer = reinterpret_cast<void(*)(LONG,LONG,BOOL)>(GetProcAddress(module,"OverlayTestPointer"));

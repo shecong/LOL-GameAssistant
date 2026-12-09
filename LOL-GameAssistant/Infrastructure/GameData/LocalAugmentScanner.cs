@@ -67,13 +67,8 @@ public sealed class LocalAugmentScanner : IAugmentScanner
             return new AugmentScanResult(Array.Empty<int>(), "未找到可截取的游戏窗口，请保持游戏在前台。");
         if (!IsGameOrSidebarForeground(gameProcessId))
             return new AugmentScanResult(Array.Empty<int>(), "请将游戏或增幅侧边栏置于前台后重试扫描。");
-        // The title height varies with resolution and the in-game UI scale.
-        // Capture enough vertical space for several narrow OCR passes per card.
-        var region = new Rectangle(
-            game.Left + game.Width / 6,
-            game.Top + game.Height * 28 / 100,
-            game.Width * 2 / 3,
-            game.Height * 32 / 100);
+        var region = AugmentImageRecognizer.CaptureRegion(game.Size);
+        region.Offset(game.Location);
         using var screenshot = capture == null ? new Bitmap(region.Width, region.Height) : null;
         if (screenshot != null)
             using (Graphics graphics = Graphics.FromImage(screenshot))

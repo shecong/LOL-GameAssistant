@@ -140,7 +140,7 @@ void DrawPanels(Session& current, Frame& frame, Auxiliary& aux, float sx, float 
         const bool compact = frame.collapsed != 0;
         static bool positioned = false, wasCompact = false;
         static float verticalPosition = 0;
-        ImVec2 size = compact ? ImVec2(48,48) : ImVec2((std::min)(400.f,display.x), (std::min)(566.f,display.y));
+        ImVec2 size = compact ? ImVec2(48,48) : ImVec2((std::min)(320.f,display.x), (std::min)(566.f,display.y));
         ImGui::SetNextWindowPos(ImVec2((std::max)(0.f,display.x-size.x-18), (std::max)(0.f,(display.y-size.y)/2)),ImGuiCond_FirstUseEver);
         // Position before Begin so ImGui computes clipping and mouse hit boxes at
         // the docked location, rather than at the expanded panel's previous left edge.
@@ -202,11 +202,12 @@ void DrawPanels(Session& current, Frame& frame, Auxiliary& aux, float sx, float 
             if (ImGui::Button(frame.scanning ? "正在识别…" : "扫描当前增幅",ImVec2(-1,35))) current.pendingCommand=1;
             ImGui::EndDisabled();
             const char* tabs[]={"白银","黄金","棱彩"};
+            const float tabWidth=(ImGui::GetContentRegionAvail().x-2*style.ItemSpacing.x)/3;
             for(int i=0;i<3;++i) {
                 if(i) ImGui::SameLine();
                 ImGui::PushID(i);
                 if(frame.rarity==unsigned(i)) ImGui::PushStyleColor(ImGuiCol_Button,ImVec4(.30f,.25f,.46f,1));
-                if(ImGui::Button(tabs[i],ImVec2((ImGui::GetWindowWidth()-44)/3,30))) current.pendingCommand=10+i;
+                if(ImGui::Button(tabs[i],ImVec2(tabWidth,30))) current.pendingCommand=10+i;
                 if(frame.rarity==unsigned(i)) ImGui::PopStyleColor();
                 ImGui::PopID();
             }

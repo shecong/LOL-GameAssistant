@@ -83,6 +83,56 @@ static void finishRequest(Request* r) {
 	}
 	InterlockedExchange(&r->phase, 2);
 }
+// ---------------------------------------------------------------------------
+// Self-driven delivery. The DLL owns a worker thread and accepts requests through a
+// fixed-name mailbox, so the host does not have to install a window hook. Any loader
+// (hook, remote thread, kernel driver) only has to get the DLL in once.
+// ---------------------------------------------------------------------------
+// Off by default: the classic (Tencent/ACE) path keeps the stock hook delivery.
+// Only the hybrid/foreign build defines SKIN_CORE_SELF_DRIVEN.
+#ifdef SKIN_CORE_SELF_DRIVEN
+constexpr DWORD MailboxMagic = 0x4c53434d;	// "LSKCM"
+struct Mailbox { DWORD magic, version, pid, reserved; uint64_t nonce; };
+static void mailboxNames(DWORD pid, wchar_t* mapping, wchar_t* event) {
+	swprintf_s(mapping, 128, L"Local\\LeagueSkinCore.Auto.v1.MailboxData.%lu", pid);
+	swprintf_s(event, 128, L"Local\\LeagueSkinCore.Auto.v1.Mailbox.%lu", pid);
+}
+#if !defined(BUILD_HOST) || defined(SKIN_CORE_MAILBOX_HELPERS)
+static bool serveNonce(uint64_t nonce) {
+	wchar_t mapping[128], event[128];names(GetCurrentProcessId(), nonce, mapping, event);
+	HANDLE file = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, mapping);
+	HANDLE signal = OpenEventW(EVENT_MODIFY_STATE, FALSE, event);
+	bool served = false;
+	if (file && signal) {
+		auto r = (Request*)MapViewOfFile(file, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(Request));
+		if (r) {
+			if (claim(r, GetCurrentProcessId(), nonce)) { finishRequest(r);served = SetEvent(signal) != FALSE; }
+			UnmapViewOfFile(r);
+		}
+	}
+	if (file) CloseHandle(file);if (signal) CloseHandle(signal);
+	return served;
+}
+#endif
+#ifndef BUILD_HOST
+static DWORD WINAPI mailWorker(LPVOID parameter) {
+	UNREFERENCED_PARAMETER(parameter);
+	wchar_t mapping[128], event[128];mailboxNames(GetCurrentProcessId(), mapping, event);
+	HANDLE signal = CreateEventW(nullptr, FALSE, FALSE, event);
+	HANDLE file = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(Mailbox), mapping);
+	if (!signal || !file) { if (signal) CloseHandle(signal);if (file) CloseHandle(file);return 0; }
+	auto box = (Mailbox*)MapViewOfFile(file, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(Mailbox));
+	if (!box) { CloseHandle(signal);CloseHandle(file);return 0; }
+	box->magic = MailboxMagic;box->version = Protocol;box->pid = GetCurrentProcessId();box->nonce = 0;
+	for (;;) {
+		if (WaitForSingleObject(signal, 1000) != WAIT_OBJECT_0) continue;
+		if (box->magic != MailboxMagic || box->pid != GetCurrentProcessId()) continue;
+		uint64_t nonce = box->nonce;box->nonce = 0;
+		if (nonce) serveNonce(nonce);
+	}
+}
+#endif
+#endif // SKIN_CORE_SELF_DRIVEN
 #ifndef BUILD_HOST
 extern "C" __declspec(dllexport) DWORD StudioBridgeProtocol() { return Protocol; }
 extern "C" __declspec(dllexport) LRESULT CALLBACK StudioHookProc(int code, WPARAM removed, LPARAM data) {
@@ -118,7 +168,17 @@ extern "C" __declspec(dllexport) LRESULT CALLBACK StudioHookProc(int code, WPARA
 	}
 	return CallNextHookEx(nullptr, code, removed, data);
 }
-BOOL WINAPI DllMain(HINSTANCE, DWORD, LPVOID) { return TRUE; }
+BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
+	if (reason == DLL_PROCESS_ATTACH) {
+		DisableThreadLibraryCalls(instance);
+#ifdef SKIN_CORE_SELF_DRIVEN
+		// Worker must not run under the loader lock: it only opens the mailbox and blocks.
+		HANDLE worker = CreateThread(nullptr, 0, mailWorker, nullptr, 0, nullptr);
+		if (worker) CloseHandle(worker);
+#endif
+	}
+	return TRUE;
+}
 #else
 #include <tlhelp32.h>
 #include <climits>
@@ -168,6 +228,54 @@ static int moduleState(DWORD pid) {
 	loaded = loaded && running;
 	printf("{\"ok\":true,\"independent\":true,\"original_required\":false,\"pid\":%lu,\"game_running\":%s,\"module_loaded\":%s,\"module_unload_verified\":%s}\n", pid, running ? "true" : "false", loaded ? "true" : "false", loaded ? "false" : "true");return 0;
 }
+// Mailbox delivery and the remote-thread fallback loader run only in the host.
+#ifdef SKIN_CORE_SELF_DRIVEN
+static bool postMailbox(DWORD pid, uint64_t nonce) {
+	wchar_t mapping[128], event[128];mailboxNames(pid, mapping, event);
+	HANDLE file = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, mapping);
+	HANDLE signal = OpenEventW(EVENT_MODIFY_STATE, FALSE, event);
+	bool posted = false;
+	if (file && signal) {
+		auto box = (Mailbox*)MapViewOfFile(file, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(Mailbox));
+		if (box) {
+			if (box->magic == MailboxMagic && box->pid == pid) { box->nonce = nonce;posted = SetEvent(signal) != FALSE; }
+			UnmapViewOfFile(box);
+		}
+	}
+	if (file) CloseHandle(file);if (signal) CloseHandle(signal);
+	return posted;
+}
+static bool waitMailbox(DWORD pid, DWORD timeoutMs) {
+	wchar_t mapping[128], event[128];mailboxNames(pid, mapping, event);
+	ULONGLONG until = GetTickCount64() + timeoutMs;
+	for (;;) {
+		HANDLE signal = OpenEventW(SYNCHRONIZE, FALSE, event);
+		if (signal) { CloseHandle(signal);return true; }
+		if (GetTickCount64() > until) return false;
+		Sleep(50);
+	}
+}
+// Fallback loader for environments where SetWindowsHookEx is refused (loading window,
+// recreating window thread, protected target). Needs the usual inject rights.
+static bool remoteThreadLoad(DWORD pid, const wchar_t* dllPath) {
+	HANDLE process = OpenProcess(PROCESS_CREATE_THREAD | PROCESS_VM_OPERATION | PROCESS_VM_WRITE | PROCESS_QUERY_INFORMATION, FALSE, pid);
+	if (!process) return false;
+	SIZE_T bytes = (wcslen(dllPath) + 1) * sizeof(wchar_t);
+	void* remote = VirtualAllocEx(process, nullptr, bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+	bool loaded = false;
+	if (remote) {
+		HMODULE kernel = GetModuleHandleW(L"kernel32.dll");
+		auto loadLibrary = kernel ? (LPTHREAD_START_ROUTINE)GetProcAddress(kernel, "LoadLibraryW") : nullptr;
+		if (loadLibrary && WriteProcessMemory(process, remote, dllPath, bytes, nullptr)) {
+			HANDLE thread = CreateRemoteThread(process, nullptr, 0, loadLibrary, remote, 0, nullptr);
+			if (thread) { WaitForSingleObject(thread, 5000);CloseHandle(thread);loaded = true; }
+		}
+		if (!loaded) VirtualFreeEx(process, remote, 0, MEM_RELEASE);
+	}
+	CloseHandle(process);
+	return loaded;
+}
+#endif // SKIN_CORE_SELF_DRIVEN
 int main(int argc, char** argv) {
 	if (argc == 3 && !strcmp(argv[1], "module-state")) {
 		int pid = 0;if (!integer(argv[2], 1, 2147483647, &pid))return error("invalid_process", ERROR_INVALID_PARAMETER);
@@ -227,6 +335,10 @@ int main(int argc, char** argv) {
 		for (const char* p = session;*p;p++) if (!((*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'f'))) return error("invalid_session", ERROR_INVALID_PARAMETER);
 	}
 	if (!discoverGameWindow())return error("game_window_not_found", ERROR_NOT_FOUND, "window_discovery");
+#ifdef SKIN_CORE_SELF_DRIVEN
+	// Loading screens expose a 1x1 recognized window; hooking that thread fails with Win32=0.
+	if (!gameWindowReady() && !waitReadyGameWindow(6, 250))return error("game_window_not_ready", ERROR_INVALID_WINDOW_HANDLE, "window_discovery");
+#endif
 	DWORD pid = windowDiscovery.selected.pid, thread = windowDiscovery.selected.thread;uint64_t nonce = 0;
 	if (BCryptGenRandom(nullptr, (PUCHAR)&nonce, sizeof(nonce), BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0) return error("nonce_failed", ERROR_INVALID_DATA);
 	diagnosticPid = pid;diagnosticThread = thread;diagnosticNonce = nonce;
@@ -239,31 +351,56 @@ int main(int argc, char** argv) {
 	if (!signal || !r) { DWORD code = GetLastError();if (signal) CloseHandle(signal);CloseHandle(file);return error("create_channel_failed", code); }
 	r->magic = Magic;r->version = Protocol;r->command = command;r->pid = pid;r->nonce = nonce;r->deadline = GetTickCount64() + 5000;
 	r->index = index;r->gear = gear;strcpy_s(r->session, session);
-	wchar_t path[32768];GetModuleFileNameW(nullptr, path, 32768);wchar_t* slash = wcsrchr(path, L'\\');HMODULE dll = nullptr;HHOOK hook = nullptr;int result = 1;bool completed = false;
-	if (slash) { wcscpy_s(slash + 1, 32768 - (slash + 1 - path), L"league-skin-core.dll");dll = LoadLibraryW(path); }
-	if (!dll) result = error("load_own_bridge_failed", GetLastError(), "bridge_load");
-	else {
-		auto version = (DWORD(__cdecl*)())GetProcAddress(dll, "StudioBridgeProtocol");
-		if (!version || version() != Protocol) { FreeLibrary(dll);dll = nullptr;UnmapViewOfFile(r);CloseHandle(signal);CloseHandle(file);return error("bridge_version_mismatch", ERROR_REVISION_MISMATCH, "bridge_load"); }
-		auto callback = (HOOKPROC)GetProcAddress(dll, "StudioHookProc");hook = callback ? SetWindowsHookExW(WH_GETMESSAGE, callback, dll, thread) : nullptr;
-		if (!hook) result = error("standard_windows_hook_rejected", GetLastError(), "hook_install");
+	wchar_t path[32768];GetModuleFileNameW(nullptr, path, 32768);wchar_t* slash = wcsrchr(path, L'\\');HMODULE dll = nullptr;HHOOK hook = nullptr;int result = 1;bool completed = false;bool delivered = false;
+	// A DLL loaded by an earlier request answers through its mailbox worker, so no hook is
+	// needed once it is resident.
+#ifdef SKIN_CORE_SELF_DRIVEN
+	delivered = postMailbox(pid, nonce);
+#endif
+	if (!delivered) {
+		if (slash) { wcscpy_s(slash + 1, 32768 - (slash + 1 - path), L"league-skin-core.dll");dll = LoadLibraryW(path); }
+		if (!dll) result = error("load_own_bridge_failed", GetLastError(), "bridge_load");
 		else {
-			if (!postGameRequest(windowDiscovery.selected.window, pid, thread, BridgeMessage, Magic, (LPARAM)nonce)) {
-				DWORD code = GetLastError();InterlockedCompareExchange(&r->phase, 3, 0);
-				result = error("message_post_failed", code, "message_post");
-			}
-			else {
-				DWORD wait = WaitForSingleObject(signal, 5500);
-				DWORD code = wait == WAIT_FAILED ? GetLastError() : ERROR_TIMEOUT;
-				if (wait == WAIT_OBJECT_0 && r->phase == 2 && r->result[0]) { completed = true;result = 0; }
-				else {
-					LONG phase = InterlockedCompareExchange(&r->phase, 3, 0);
-					// Completion may race the wait timeout. Preserve its result if already published.
-					if (phase == 2 && r->result[0]) { completed = true;result = 0; }
-					else result = error(phase == 1 ? "request_outcome_unknown" : wait == WAIT_FAILED ? "response_wait_failed" : "core_response_timeout",
-						code, "response_wait", phase);
+			auto version = (DWORD(__cdecl*)())GetProcAddress(dll, "StudioBridgeProtocol");
+			if (!version || version() != Protocol) { FreeLibrary(dll);dll = nullptr;UnmapViewOfFile(r);CloseHandle(signal);CloseHandle(file);return error("bridge_version_mismatch", ERROR_REVISION_MISMATCH, "bridge_load"); }
+			auto callback = (HOOKPROC)GetProcAddress(dll, "StudioHookProc");hook = callback ? SetWindowsHookExW(WH_GETMESSAGE, callback, dll, thread) : nullptr;
+			if (!hook) {
+				DWORD firstError = GetLastError();DWORD retryPid = pid, retryThread = thread;
+#ifdef SKIN_CORE_SELF_DRIVEN
+				// The window can be recreated while the signature scan runs; retry once, but only
+				// while the owning process is unchanged (the shared-memory name embeds the pid).
+				if (refreshGameWindowThread(&retryPid, &retryThread) && retryPid == pid) {
+					thread = retryThread;hook = callback ? SetWindowsHookExW(WH_GETMESSAGE, callback, dll, thread) : nullptr;
+				}
+#endif
+				if (!hook) {
+#ifdef SKIN_CORE_SELF_DRIVEN
+					// Hook refused (loading window / recreating thread / protected target): load the
+					// bridge with a remote thread instead and drive it through the mailbox.
+					delivered = remoteThreadLoad(pid, path) && waitMailbox(pid, 4000) && postMailbox(pid, nonce);
+#endif
+					if (!delivered) result = error("standard_windows_hook_rejected", firstError ? firstError : GetLastError(), "hook_install");
 				}
 			}
+			if (hook && !delivered) {
+				if (!postGameRequest(windowDiscovery.selected.window, pid, thread, BridgeMessage, Magic, (LPARAM)nonce)) {
+					DWORD code = GetLastError();InterlockedCompareExchange(&r->phase, 3, 0);
+					result = error("message_post_failed", code, "message_post");
+				}
+				else delivered = true;
+			}
+		}
+	}
+	if (delivered) {
+		DWORD wait = WaitForSingleObject(signal, 5500);
+		DWORD code = wait == WAIT_FAILED ? GetLastError() : ERROR_TIMEOUT;
+		if (wait == WAIT_OBJECT_0 && r->phase == 2 && r->result[0]) { completed = true;result = 0; }
+		else {
+			LONG phase = InterlockedCompareExchange(&r->phase, 3, 0);
+			// Completion may race the wait timeout. Preserve its result if already published.
+			if (phase == 2 && r->result[0]) { completed = true;result = 0; }
+			else result = error(phase == 1 ? "request_outcome_unknown" : wait == WAIT_FAILED ? "response_wait_failed" : "core_response_timeout",
+				code, "response_wait", phase);
 		}
 	}
 	bool released = !hook || UnhookWindowsHookEx(hook) != FALSE;

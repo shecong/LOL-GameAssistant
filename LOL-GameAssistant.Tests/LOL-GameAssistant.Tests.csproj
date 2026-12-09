@@ -40,6 +40,9 @@
     <Compile Include="..\LOL-GameAssistant\Domain\Matches\MatchHonors.cs" Link="Domain\Matches\MatchHonors.cs" />
     <Compile Include="..\LOL-GameAssistant\Domain\Skins\SkinEntryCycle.cs" Link="Domain\Skins\SkinEntryCycle.cs" />
     <Compile Include="..\LOL-GameAssistant\Application\Skins\ISkinCoreService.cs" Link="Application\Skins\ISkinCoreService.cs" />
+    <Compile Include="..\LOL-GameAssistant\Application\Skins\ForeignSkinModels.cs" Link="Application\Skins\ForeignSkinModels.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\ForeignSkinLocator.cs" Link="Infrastructure\Skins\ForeignSkinLocator.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\ForeignSkinRelayPolicy.cs" Link="Infrastructure\Skins\ForeignSkinRelayPolicy.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\NativeSkinCoreService.cs" Link="Infrastructure\Skins\NativeSkinCoreService.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\NativeSkinCoreService.Camera.cs" Link="Infrastructure\Skins\NativeSkinCoreService.Camera.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\NativeSkinCoreService.RankBorder.cs" Link="Infrastructure\Skins\NativeSkinCoreService.RankBorder.cs" />
@@ -94,6 +97,7 @@
     <Compile Include="..\LOL-GameAssistant\Application\LeagueClient\LcuResponse.cs" Link="Application\LeagueClient\LcuResponse.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\GameData\AsyncByteCache.cs" Link="Infrastructure\GameData\AsyncByteCache.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\LeagueClient\OpggBuildApplyService.cs" Link="Infrastructure\LeagueClient\OpggBuildApplyService.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\LeagueClient\OpggBuildApplyService.Mayhem.cs" Link="Infrastructure\LeagueClient\OpggBuildApplyService.Mayhem.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\LeagueClient\OpggBuildApplyService.PersonalItems.cs" Link="Infrastructure\LeagueClient\OpggBuildApplyService.PersonalItems.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\LeagueClient\GameItemSetCache.cs" Link="Infrastructure\LeagueClient\GameItemSetCache.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\LeagueClient\LcuQuickShoutService.cs" Link="Infrastructure\LeagueClient\LcuQuickShoutService.cs" />

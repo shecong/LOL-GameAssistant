@@ -3,6 +3,7 @@ using LOL_GameAssistant.Application.Skins;
 using LOL_GameAssistant.Domain.GameData;
 using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Infrastructure.Settings;
+using LOL_GameAssistant.Infrastructure.Skins;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -14,7 +15,12 @@ internal sealed class WallpaperPosterPickerForm : BorderlessAntdWindow, IThemeAw
     private readonly UiRequestScope _requests = new();
     private readonly Dictionary<ChampionReference, FileSkinArtTile> _tiles = [];
     private readonly ToolTip _toolTip = new();
+    private readonly CslolChampionSearch _championSearch = new();
     private readonly AntdUI.Input _search = new() { Dock = DockStyle.Fill, PlaceholderText = "搜索英雄" };
+    private readonly AntdUI.Select _laneFilter = new()
+    {
+        Name = "WallpaperChampionLaneFilter", Dock = DockStyle.Fill, List = true, DropDownArrow = true
+    };
     private readonly FlowLayoutPanel _champions = new()
     {
         Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(4), TabStop = false
@@ -56,10 +62,29 @@ internal sealed class WallpaperPosterPickerForm : BorderlessAntdWindow, IThemeAw
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
         _champions.AccessibleName = _championHeading.Text;
         _posters.AccessibleName = "皮肤海报";
-        _search.Margin = _champions.Margin = _championHeading.Margin = new Padding(3, 3, 12, 3);
+        _champions.Margin = _championHeading.Margin = new Padding(3, 3, 12, 3);
+        var filters = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = _champions.Margin
+        };
+        filters.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        filters.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 100));
+        filters.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _search.Margin = new Padding(0, 0, 5, 0);
+        _laneFilter.Margin = Padding.Empty;
+        _laneFilter.AccessibleName = UiLanguage.IsEnglish ? "Filter champions by lane" : "英雄分路筛选";
+        foreach (var (key, zh, en) in new[]
+        {
+            ("", "全部分路", "All lanes"), ("TOP", "上单", "Top"), ("JUNGLE", "打野", "Jungle"),
+            ("MIDDLE", "中单", "Mid"), ("BOTTOM", "下路", "Bot"), ("SUPPORT", "辅助", "Support")
+        })
+            _laneFilter.Items.Add(new AntdUI.SelectItem(UiLanguage.IsEnglish ? en : zh, key));
+        _laneFilter.SelectedIndex = 0;
+        filters.Controls.Add(_search, 0, 0);
+        filters.Controls.Add(_laneFilter, 1, 0);
         layout.Controls.Add(_championHeading, 0, 0);
         layout.Controls.Add(_posterHeading, 1, 0);
-        layout.Controls.Add(_search, 0, 1);
+        layout.Controls.Add(filters, 0, 1);
         layout.Controls.Add(_posters, 1, 1);
         layout.Controls.Add(_champions, 0, 2);
         layout.SetRowSpan(_champions, 3);
@@ -73,6 +98,7 @@ internal sealed class WallpaperPosterPickerForm : BorderlessAntdWindow, IThemeAw
         BuildChampionTiles();
         FilterChampions();
         _search.TextChanged += (_, _) => FilterChampions();
+        _laneFilter.SelectedIndexChanged += (_, _) => FilterChampions();
         _search.KeyDown += async (_, e) =>
         {
             if (e.KeyCode != Keys.Enter || _filteredChampions.Length == 0) return;
@@ -119,7 +145,10 @@ internal sealed class WallpaperPosterPickerForm : BorderlessAntdWindow, IThemeAw
     private void FilterChampions()
     {
         string filter = _search.Text.Trim();
-        _filteredChampions = _catalog.Where(champion => champion.DisplayName.Contains(filter, StringComparison.CurrentCultureIgnoreCase)).ToArray();
+        string lane = _laneFilter.SelectedValue as string ?? "";
+        _filteredChampions = _catalog.Where(champion =>
+            champion.DisplayName.Contains(filter, StringComparison.CurrentCultureIgnoreCase) &&
+            _championSearch.MatchesPosition(champion.Id, lane)).ToArray();
         var matches = _filteredChampions.ToHashSet();
         _champions.SuspendLayout();
         try

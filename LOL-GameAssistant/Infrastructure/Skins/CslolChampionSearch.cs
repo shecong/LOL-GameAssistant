@@ -18,6 +18,16 @@ public sealed class CslolChampionSearch
         return new(champions, StringComparer.OrdinalIgnoreCase);
     });
 
+    private static readonly Lazy<Dictionary<int, HashSet<string>>> PositionsById = new(() =>
+        Champions.Value.Values.Where(champion => champion.ChampionId > 0)
+            .GroupBy(champion => champion.ChampionId)
+            .ToDictionary(group => group.Key,
+                group => group.SelectMany(champion => champion.Positions).ToHashSet(StringComparer.OrdinalIgnoreCase)));
+
+    public bool MatchesPosition(int championId, string position) =>
+        position.Length == 0 ||
+        (PositionsById.Value.TryGetValue(championId, out var positions) && positions.Contains(position));
+
     public bool Matches(string key, string displayName, string query, string position = "")
     {
         Champions.Value.TryGetValue(key, out var champion);
@@ -39,6 +49,7 @@ public sealed class CslolChampionSearch
 
     private sealed class Champion
     {
+        public int ChampionId { get; set; }
         public string[] Keywords { get; set; } = [];
         public string[] Positions { get; set; } = [];
     }

@@ -8,7 +8,7 @@ using System.Runtime.InteropServices;
 
 namespace LOL_GameAssistant.Infrastructure.LeagueClient;
 
-public sealed class TclsAutomaticClientLauncher(LocalGameClientLauncher inner, Func<AssistantSettings> settings,
+public sealed class TclsAutomaticClientLauncher(IGameClientLauncher inner, Func<AssistantSettings> settings,
     ITclsAccountStore accounts) : IGameClientLauncher
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -30,13 +30,21 @@ public sealed class TclsAutomaticClientLauncher(LocalGameClientLauncher inner, F
             RuntimeDiagnostics.Report("TCLS 自动登录", "未启用", "本次仅启动客户端；自动登录开关未开启。如刚开启开关，请重新点击启动。");
             return await inner.StartAndVerifyAsync(path, cancellationToken);
         }
+        if (string.IsNullOrWhiteSpace(config.TclsSelectedAccountId))
+        {
+            RuntimeDiagnostics.Report("TCLS 自动登录", "已跳过", "未选择账号，本次仅启动客户端。");
+            return await inner.StartAndVerifyAsync(path, cancellationToken);
+        }
         if (!await _gate.WaitAsync(0, cancellationToken)) return new(false, "已有 TCLS 自动登录任务，请等待或取消后再操作。");
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         lock (_sync) _active = lifetime;
         try
         {
             RuntimeDiagnostics.Report("TCLS 自动登录", "准备中", "正在检查所选账号和登录器，账号密码不会写入日志。");
-            return await Task.Run(() => Run(path, config.TclsSelectedAccountId, lifetime.Token), lifetime.Token);
+            var result = await Task.Run(() => TryRunAutoLogin(path, config.TclsSelectedAccountId, lifetime.Token), lifetime.Token);
+            if (result != null) return result;
+            lifetime.Token.ThrowIfCancellationRequested();
+            RuntimeDiagnostics.Report("TCLS 自动登录", "已跳过", "所选账号已不存在，本次仅启动客户端。");
         }
         catch (OperationCanceledException)
         {
@@ -49,12 +57,14 @@ public sealed class TclsAutomaticClientLauncher(LocalGameClientLauncher inner, F
             return new(false, "TCLS 自动登录未完成，请检查账号是否保存完整、密码能否解密，或在登录器中手动完成。详情已记录日志。");
         }
         finally { lock (_sync) _active = null; _gate.Release(); }
+        return await inner.StartAndVerifyAsync(path, cancellationToken);
     }
 
-    private GameClientLaunchResult Run(string? path, string accountId, CancellationToken token)
+    // A missing selected account only disables auto-login, not normal client startup.
+    private GameClientLaunchResult? TryRunAutoLogin(string? path, string accountId, CancellationToken token)
     {
         var account = accounts.Load().SingleOrDefault(account => account.Id == accountId);
-        if (account == null) return new(false, "请先在设置中添加并选择 TCLS 登录账号。");
+        if (account == null) return null;
         string? resolved = LocalGameClientLauncher.ResolveExecutable(path);
         string? executable = resolved == null ? null : GameClientExecutablePaths.PreferTencentLauncher(resolved);
         if (executable == null || !GameClientExecutablePaths.IsTencentLauncher(executable))

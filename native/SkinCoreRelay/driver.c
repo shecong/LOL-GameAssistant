@@ -11,6 +11,7 @@
 #include <wdmsec.h>
 #endif
 #include "public.h"
+#include "kct.h"
 
 #define RELAY_TAG 'rKcS'
 typedef struct _RECORD {
@@ -69,6 +70,47 @@ void RelayIoctl(WDFQUEUE queue, WDFREQUEST request, size_t outputLength, size_t 
 	if (outputLength) {
 		status = WdfRequestRetrieveOutputBuffer(request, outputLength, &output, NULL);
 		if (!NT_SUCCESS(status)) { WdfRequestComplete(request, status); return; }
+	}
+	// KernelCallbackTable injection runs outside the relay lock: it is a one-shot
+	// loader that does not participate in the bounded message queue.
+	if (code == SKIN_RELAY_KCT_INJECT) {
+		SKIN_RELAY_INJECT_REQUEST header;
+		SKIN_RELAY_INJECT_RESULT result;
+		WCHAR* dllPath;
+		if (inputLength < sizeof(header) || outputLength < sizeof(result)) {
+			WdfRequestComplete(request, STATUS_INVALID_BUFFER_SIZE); return;
+		}
+		RtlCopyMemory(&header, input, sizeof(header));
+		if (header.Size != sizeof(header) || header.Version != SKIN_RELAY_VERSION ||
+			header.PathChars == 0 || header.PathChars > SKIN_KCT_MAX_PATH_CHARS ||
+			header.TableIndex >= SKIN_KCT_TABLE_ENTRIES ||
+			inputLength != sizeof(header) + (size_t)header.PathChars * sizeof(WCHAR)) {
+			WdfRequestComplete(request, STATUS_INVALID_PARAMETER); return;
+		}
+		dllPath = (WCHAR*)((PUCHAR)input + sizeof(header));
+		if (dllPath[header.PathChars - 1] != 0) {
+			WdfRequestComplete(request, STATUS_INVALID_PARAMETER); return;
+		}
+		RtlZeroMemory(&result, sizeof(result));
+		result.Size = sizeof(result);
+		result.Version = SKIN_RELAY_VERSION;
+		status = KctInjectDll(header.ProcessId, header.TableIndex, dllPath, header.LoadLibraryA, &result);
+		if (NT_SUCCESS(status)) RtlCopyMemory(output, &result, sizeof(result));
+		WdfRequestCompleteWithInformation(request, status, NT_SUCCESS(status) ? sizeof(result) : 0);
+		return;
+	}
+	if (code == SKIN_RELAY_KCT_RESTORE) {
+		SKIN_RELAY_RESTORE_REQUEST restore;
+		if (inputLength != sizeof(restore) || outputLength) {
+			WdfRequestComplete(request, STATUS_INVALID_BUFFER_SIZE); return;
+		}
+		RtlCopyMemory(&restore, input, sizeof(restore));
+		if (restore.Size != sizeof(restore) || restore.Version != SKIN_RELAY_VERSION) {
+			WdfRequestComplete(request, STATUS_INVALID_PARAMETER); return;
+		}
+		status = KctRestoreCallbackTable(restore.ProcessId, restore.OriginalTable);
+		WdfRequestCompleteWithInformation(request, status, 0);
+		return;
 	}
 	WdfWaitLockAcquire(context->Lock, NULL);
 	status = STATUS_INVALID_DEVICE_REQUEST;
@@ -157,6 +199,76 @@ done:
 }
 
 #ifndef SKIN_RELAY_TEST
+// Kernel-safe string helpers: ntstrsafe's printf variant pulls in CRT symbols that a
+// /NODEFAULTLIB driver cannot resolve.
+static void RelayCopyText(WCHAR* buffer, ULONG chars, const WCHAR* text)
+{
+	SIZE_T length = wcslen(text);
+	if (length >= chars) length = chars - 1;
+	RtlCopyMemory(buffer, text, length * sizeof(WCHAR));
+	buffer[length] = 0;
+}
+
+static void RelayBuildPath(WCHAR* buffer, ULONG chars, const WCHAR* prefix, const WCHAR* name)
+{
+	SIZE_T prefixChars = wcslen(prefix), nameChars = wcslen(name);
+	if (prefixChars + nameChars + 1 > chars) { buffer[0] = 0; return; }
+	RtlCopyMemory(buffer, prefix, prefixChars * sizeof(WCHAR));
+	RtlCopyMemory(buffer + prefixChars, name, (nameChars + 1) * sizeof(WCHAR));
+}
+
+// Device name is install-time configuration (Service\Parameters\DeviceName) instead of a
+// compiled-in constant. Copying another product's device name would inherit its
+// fingerprint; a fresh, per-install name is the point.
+static BOOLEAN RelayValidDeviceName(const WCHAR* name, ULONG chars)
+{
+	ULONG index;
+	if (chars == 0 || chars > 64) return FALSE;
+	for (index = 0; index < chars; index++) {
+		WCHAR c = name[index];
+		if ((c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') || (c >= L'0' && c <= L'9') ||
+			c == L'_' || c == L'-' || c == L'.') continue;
+		return FALSE;
+	}
+	return TRUE;
+}
+
+static NTSTATUS RelayReadDeviceName(PUNICODE_STRING serviceKey, WCHAR* buffer, ULONG chars)
+{
+	WCHAR keyPathBuffer[400];
+	UNICODE_STRING keyPath, valueName;
+	OBJECT_ATTRIBUTES attributes;
+	HANDLE key = NULL;
+	NTSTATUS status;
+	UCHAR data[512];
+	ULONG resultLength = 0;
+	KEY_VALUE_PARTIAL_INFORMATION* information = (KEY_VALUE_PARTIAL_INFORMATION*)data;
+	static const WCHAR suffix[] = L"\\Parameters";
+	ULONG nameChars = serviceKey->Length / sizeof(WCHAR);
+
+	if (nameChars + RTL_NUMBER_OF(suffix) >= RTL_NUMBER_OF(keyPathBuffer)) return STATUS_NAME_TOO_LONG;
+	RtlCopyMemory(keyPathBuffer, serviceKey->Buffer, serviceKey->Length);
+	RtlCopyMemory(keyPathBuffer + nameChars, suffix, sizeof(suffix));
+	RtlInitUnicodeString(&keyPath, keyPathBuffer);
+	InitializeObjectAttributes(&attributes, &keyPath, OBJ_CASE_INSENSITIVE | OBJ_KERNEL_HANDLE, NULL, NULL);
+	status = ZwOpenKey(&key, KEY_READ, &attributes);
+	if (!NT_SUCCESS(status)) return status;
+	RtlInitUnicodeString(&valueName, L"DeviceName");
+	status = ZwQueryValueKey(key, &valueName, KeyValuePartialInformation, data, sizeof(data), &resultLength);
+	ZwClose(key);
+	if (!NT_SUCCESS(status)) return status;
+	if (information->Type != REG_SZ || information->DataLength < sizeof(WCHAR) ||
+		information->DataLength > chars * sizeof(WCHAR)) return STATUS_INVALID_PARAMETER;
+	ULONG valueChars = information->DataLength / sizeof(WCHAR);
+	while (valueChars > 0 && ((WCHAR*)information->Data)[valueChars - 1] == 0) valueChars--;
+	if (!RelayValidDeviceName((WCHAR*)information->Data, valueChars)) return STATUS_INVALID_PARAMETER;
+	RtlCopyMemory(buffer, information->Data, valueChars * sizeof(WCHAR));
+	buffer[valueChars] = 0;
+	return STATUS_SUCCESS;
+}
+#endif
+
+#ifndef SKIN_RELAY_TEST
 NTSTATUS DriverEntry(PDRIVER_OBJECT object, PUNICODE_STRING registry) {
 	WDF_DRIVER_CONFIG config;
 	WDFDRIVER driver;
@@ -166,11 +278,20 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT object, PUNICODE_STRING registry) {
 	WDF_FILEOBJECT_CONFIG files;
 	WDF_IO_QUEUE_CONFIG queue;
 	NTSTATUS status;
+	WCHAR deviceName[80];
+	WCHAR devicePathBuffer[120];
+	WCHAR linkPathBuffer[120];
+	UNICODE_STRING name, link;
 	// Interactive users can only open READ handles for the target-bound executor.
 	// Submission/fetch/cancel require WRITE access, limited to administrators/SYSTEM.
 	DECLARE_CONST_UNICODE_STRING(sddl, L"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GR;;;IU)");
-	DECLARE_CONST_UNICODE_STRING(name, L"\\Device\\SkinCoreRelay");
-	DECLARE_CONST_UNICODE_STRING(link, L"\\DosDevices\\SkinCoreRelay");
+	if (!NT_SUCCESS(RelayReadDeviceName(registry, deviceName, 64))) {
+		RelayCopyText(deviceName, RTL_NUMBER_OF(deviceName), L"SkinCoreRelay");
+	}
+	RelayBuildPath(devicePathBuffer, RTL_NUMBER_OF(devicePathBuffer), L"\\Device\\", deviceName);
+	RelayBuildPath(linkPathBuffer, RTL_NUMBER_OF(linkPathBuffer), L"\\DosDevices\\", deviceName);
+	RtlInitUnicodeString(&name, devicePathBuffer);
+	RtlInitUnicodeString(&link, linkPathBuffer);
 	WDF_DRIVER_CONFIG_INIT(&config, WDF_NO_EVENT_CALLBACK);
 	config.DriverInitFlags = WdfDriverInitNonPnpDriver;
 	config.EvtDriverUnload = RelayUnload;

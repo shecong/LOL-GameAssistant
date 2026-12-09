@@ -3,6 +3,7 @@ using LOL_GameAssistant.Application.ClientFeatures;
 using LOL_GameAssistant.Application.LeagueClient;
 using LOL_GameAssistant.Application.Settings;
 using LOL_GameAssistant.BaseViewForm;
+using LOL_GameAssistant.Domain.LeagueClient;
 using LOL_GameAssistant.Domain.Settings;
 using LOL_GameAssistant.Entity;
 using LOL_GameAssistant.Infrastructure.LeagueClient;
@@ -182,14 +183,43 @@ public sealed class TclsLoginTests
                 finally { if (File.Exists(path)) File.Delete(path); }
             });
 
-    [Fact]
-    public async Task MissingProfileDoesNotStartClient()
+    [Theory]
+    [InlineData(false, "stale", 0, true)]
+    [InlineData(true, "", 0, true)]
+    [InlineData(true, "stale", 1, true)]
+    [InlineData(true, "stale", 1, false)]
+    public async Task LaunchWithoutSelectedTclsAccountUsesNormalLauncher(
+        bool enabled, string selectedId, int expectedReads, bool starts)
     {
-        string path = Path.Combine(Path.GetTempPath(), "tcls-missing-" + Guid.NewGuid() + ".json");
-        var launcher = new TclsAutomaticClientLauncher(new LocalGameClientLauncher(),
-            () => new AssistantSettings { TclsAutoLoginEnabled = true, TclsSelectedAccountId = "missing" }, new LocalTclsAccountStore(path));
-        var result = await launcher.StartAndVerifyAsync("not-a-real-installation");
-        Assert.False(result.Started); Assert.Contains("添加并选择", result.Message);
+        const string path = "test-install-directory";
+        var normalResult = new GameClientLaunchResult(starts, starts ? "等待手动登录" : "未找到启动程序");
+        int reads = 0, launchCalls = 0, unexpectedCalls = 0;
+        var accounts = SecondPhaseRegressionTests.Service<ITclsAccountStore>((method, _) =>
+        {
+            if (method.Name == nameof(ITclsAccountStore.Load))
+            {
+                reads++;
+                return new[] { new TclsAccount { Id = "not-selected" } };
+            }
+            unexpectedCalls++;
+            throw new InvalidOperationException(method.Name);
+        });
+        var normal = SecondPhaseRegressionTests.Service<IGameClientLauncher>((method, args) =>
+        {
+            Assert.Equal(nameof(IGameClientLauncher.StartAndVerifyAsync), method.Name);
+            Assert.Equal(path, args[0]);
+            launchCalls++;
+            return Task.FromResult(normalResult);
+        });
+        var launcher = new TclsAutomaticClientLauncher(normal,
+            () => new AssistantSettings { TclsAutoLoginEnabled = enabled, TclsSelectedAccountId = selectedId }, accounts);
+
+        var result = await launcher.StartAndVerifyAsync(path);
+
+        Assert.Same(normalResult, result);
+        Assert.Equal(1, launchCalls);
+        Assert.Equal(expectedReads, reads);
+        Assert.Equal(0, unexpectedCalls);
     }
 
     [Fact]
