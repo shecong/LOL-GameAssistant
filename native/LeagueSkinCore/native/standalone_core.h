@@ -16,6 +16,8 @@ static uint32_t skinRotateRight(uint32_t value, unsigned bits) {
 	return (value >> bits) | (value << (32 - bits));
 }
 static uint32_t skinEncoded(int value) {
+	// 16.24 encoder: (value + sub-constant) ^ xor-constant, then ror 20.
+	if (runtimeGame.skinCodec == 4)return skinRotateRight((((uint32_t)value + 0x7f6dda26u) ^ 0xf1963611u), 20);
 	// 16.23 encoder: xor/sub/xor chain then ror 4 (inverse of the decoder).
 	if (runtimeGame.skinCodec == 3)return skinRotateRight(((((uint32_t)value ^ 0x0d37fa35u) + 0x57e1606eu) ^ 0x5050669bu), 4);
 	// 16.22 encoder and inverse decoder are independently fingerprinted.
@@ -24,8 +26,10 @@ static uint32_t skinEncoded(int value) {
 	return skinRotateRight(skinRotateRight((uint32_t)value, 13) ^ 0x3dc9cb21u, 11);
 }
 static bool skinValue(BYTE* field, int* value) {
-	// 16.23 keeps one encoded DWORD at 0xbec: ror 28, xor, sub, xor.
-	uint32_t decoded = runtimeGame.skinCodec == 3
+	// 16.24 keeps one encoded DWORD: ror 12, xor 0xf1963611, minus 0x7f6dda26.
+	uint32_t decoded = runtimeGame.skinCodec == 4
+		? ((skinRotateRight(*(uint32_t*)field, 12) ^ 0xf1963611u) - 0x7f6dda26u)
+		: runtimeGame.skinCodec == 3
 		? (((skinRotateRight(*(uint32_t*)field, 28) ^ 0x5050669bu) - 0x57e1606eu) ^ 0x0d37fa35u)
 		: runtimeGame.skinCodec == 2
 		? skinRotateRight((skinRotateRight(*(uint32_t*)field, 25) ^ 0x5f0510b1u) - 0x54cd83aeu, 14)

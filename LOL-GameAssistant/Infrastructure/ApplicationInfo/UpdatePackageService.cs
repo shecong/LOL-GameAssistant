@@ -13,6 +13,13 @@ internal sealed class UpdatePackageService
 {
     internal const string ManifestFile = "update-files.txt";
     internal const long MaximumPackageSize = 4L * 1024 * 1024 * 1024;
+    private static readonly string[] RequiredRuntimeFiles =
+    [
+        "update-source.json",
+        "Tools/SkinCore/league-skin-core-host.exe",
+        "Tools/SkinCore/league-skin-core.dll",
+        "Tools/SkinCore/SHA256SUMS.json"
+    ];
     private static readonly HttpClient SharedClient = CreateClient();
     private readonly HttpClient _client;
     private readonly string _installDirectory;
@@ -301,6 +308,12 @@ internal sealed class UpdatePackageService
                 throw new InvalidDataException("更新包包含清单以外的文件。");
         if (!listed.Contains("sc助手.exe") || !listed.Contains("Updater.exe"))
             throw new InvalidDataException("更新包缺少主程序或更新器。");
+        // An incomplete manifest is still hash-valid, but would make the updater
+        // remove these files as obsolete from the previous installation.
+        foreach (string relative in RequiredRuntimeFiles)
+            if (!listed.Contains(relative) ||
+                new FileInfo(Path.Combine(destination, relative.Replace('/', Path.DirectorySeparatorChar))).Length == 0)
+                throw new InvalidDataException($"更新包缺少或包含空的运行依赖：{relative}。");
     }
 
     internal static void ValidateRelativePath(string path)

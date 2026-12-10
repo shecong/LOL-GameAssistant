@@ -53,24 +53,25 @@ try {
         'Tools/SkinCore/league-skin-core-host.exe', 'Tools/SkinCore/league-skin-core.dll', 'Tools/SkinCore/SHA256SUMS.json',
         'Tools/GameOverlay/sc-game-overlay-host.exe', 'Tools/GameOverlay/sc-game-overlay.dll',
         'Tools/SkinCoreHybrid/league-skin-hybrid-host.exe', 'Tools/SkinCoreHybrid/league-skin-core.dll',
-        'Tools/SkinCoreHybrid/SHA256SUMS.json', 'Tools/SkinCoreHybrid/Driver/SkinCoreRelay.sys', 'Tools/SkinCoreHybrid/Driver/manage.ps1'
+        'Tools/SkinCoreHybrid/SHA256SUMS.json', 'Tools/SkinCoreHybrid/Driver/SkinCoreRelay.sys', 'Tools/SkinCoreHybrid/Driver/manage.ps1',
+        'update-source.json'
     )
     foreach ($relative in $dependencyFiles) {
         $dependency = Join-Path $dependencyRoot $relative
         New-Item -ItemType Directory -Path (Split-Path $dependency -Parent) -Force | Out-Null
         [IO.File]::WriteAllText($dependency, 'fixture')
     }
-    Assert-UpdateSkinDependencies -Repository $dependencyRoot -PublishDirectory $dependencyRoot
+    Assert-UpdatePayloadDependencies -Repository $dependencyRoot -PublishDirectory $dependencyRoot
     foreach ($relative in $dependencyFiles) {
         $dependency = Join-Path $dependencyRoot $relative
         Remove-Item -LiteralPath $dependency
-        Assert-Rejected { Assert-UpdateSkinDependencies -Repository $dependencyRoot -PublishDirectory $dependencyRoot } $relative
+        Assert-Rejected { Assert-UpdatePayloadDependencies -Repository $dependencyRoot -PublishDirectory $dependencyRoot } $relative
         [IO.File]::WriteAllText($dependency, '')
-        Assert-Rejected { Assert-UpdateSkinDependencies -Repository $dependencyRoot -PublishDirectory $dependencyRoot } $relative
+        Assert-Rejected { Assert-UpdatePayloadDependencies -Repository $dependencyRoot -PublishDirectory $dependencyRoot } $relative
         [IO.File]::WriteAllText($dependency, 'fixture')
     }
-    Assert-UpdateSkinDependencies -Repository $repository -PublishDirectory (Join-Path $repository 'LOL-GameAssistant')
-    Write-Host 'PASS: complete skin dependencies accepted; every missing or empty dependency rejected.'
+    Assert-UpdatePayloadDependencies -Repository $repository -PublishDirectory (Join-Path $repository 'LOL-GameAssistant')
+    Write-Host 'PASS: complete payload accepted; every missing or empty runtime dependency rejected.'
 
     # The public preflight must reject incomplete VS publish folders before
     # writing output, not defer the failure until actual ZIP creation.
@@ -87,11 +88,30 @@ try {
     if (Test-Path -LiteralPath $preflightOutput) { throw 'The publish menu created output for ARM64.' }
     $preflightResult = & $shellPath -NoProfile -File (Join-Path $repository 'tools/publish-update-menu.ps1') `
         x64 -CheckOnly -SkipInstaller -PublishDirectory $incompleteSource -OutputRoot $preflightOutput 2>&1
-    if ($LASTEXITCODE -eq 0 -or ($preflightResult | Out-String) -notlike '*换肤依赖*') {
+    if ($LASTEXITCODE -eq 0 -or ($preflightResult | Out-String) -notlike '*运行依赖*') {
         throw 'CheckOnly did not reject the incomplete publish folder.'
     }
     if (Test-Path -LiteralPath $preflightOutput) { throw 'CheckOnly created output for an invalid package.' }
     Write-Host 'PASS: public CheckOnly rejects incomplete publish folders without creating output.'
+
+    $project = Join-Path $repository 'LOL-GameAssistant/LOL-GameGUI.csproj'
+    $guardArgs = @('msbuild', $project, '-nologo', '-t:RejectInPlacePublish', "-p:PublishDir=$incompleteSource")
+    $result = & dotnet @guardArgs 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "Clean staging directory was rejected: $result" }
+    foreach ($marker in @('.update', 'update-files.txt', 'unins000.dat')) {
+        $markerPath = Join-Path $incompleteSource $marker
+        try {
+            if ($marker -eq '.update') { New-Item -ItemType Directory -Path $markerPath | Out-Null }
+            else { [IO.File]::WriteAllText($markerPath, 'fixture') }
+            $result = & dotnet @guardArgs 2>&1
+            if ($LASTEXITCODE -eq 0 -or ($result | Out-String) -notlike '*PublishDir points to a live or unpacked installation*') {
+                throw "In-place publish guard did not reject $marker : $result"
+            }
+        } finally {
+            if (Test-Path -LiteralPath $markerPath) { Remove-Item -LiteralPath $markerPath }
+        }
+    }
+    Write-Host 'PASS: MSBuild accepts staging and rejects publish to an installation directory.'
 } finally {
     if ($incompleteSource -and (Test-Path -LiteralPath $incompleteSource)) {
         Remove-Item -LiteralPath (Join-Path $incompleteSource $entry)

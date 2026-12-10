@@ -55,7 +55,6 @@ if ($RebuildUpdater) {
 }
 $updateUpdater = Resolve-UpdateUpdater -Repository $updateRepository -Runtime $Runtime -PublishDirectory $PublishDirectory -UpdaterPath $UpdaterPath
 Write-Host "复用原生更新器：$updateUpdater"
-New-Item -ItemType Directory -Path $updateOutput -Force | Out-Null
 $updateWork = if ($FlatOutput) {
     Join-Path $updateRepository (".artifacts\updates\pack-work\$Version\$Runtime\" + [Guid]::NewGuid().ToString('N'))
 } else { Join-Path $updateOutput 'work' }
@@ -74,7 +73,7 @@ $updateFileVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo($updateEntry)
 if ($updateFileVersion.FileMajorPart -ne $updateVersion.Major -or $updateFileVersion.FileMinorPart -ne $updateVersion.Minor -or $updateFileVersion.FileBuildPart -ne $updateVersion.Build -or $updateFileVersion.FilePrivatePart -ne 0) {
     throw 'Published executable version does not match build/Version.props. Publish the application again after changing the configuration.'
 }
-Assert-UpdateSkinDependencies -Repository $updateRepository -PublishDirectory $updateSource
+Assert-UpdatePayloadDependencies -Repository $updateRepository -PublishDirectory $updateSource
 $updateStage = Join-Path $updateWork 'package'
 New-Item -ItemType Directory -Path $updateStage | Out-Null
 foreach ($updateItem in Get-ChildItem -LiteralPath $updateSource -Recurse -Force) {
@@ -99,14 +98,13 @@ foreach ($updateFile in Get-ChildItem -LiteralPath $updateSource -Recurse -File)
 Copy-Item -LiteralPath $updateUpdater -Destination (Join-Path $updateStage 'Updater.exe') -Force
 if ($ServerBaseUrl) {
     $updateSourceConfigPath = Join-Path $updateStage 'update-source.json'
-    $updateSourcesConfig = if (Test-Path -LiteralPath $updateSourceConfigPath) {
-        Get-Content -LiteralPath $updateSourceConfigPath -Raw | ConvertFrom-Json
-    } else { [pscustomobject]@{} }
+    $updateSourcesConfig = Get-Content -LiteralPath $updateSourceConfigPath -Raw | ConvertFrom-Json
     $updateSourcesConfig | Add-Member -NotePropertyName serverBaseUrl -NotePropertyValue ($ServerBaseUrl.TrimEnd('/') + '/') -Force
     $updateSourcesConfig | Add-Member -NotePropertyName allowHttp -NotePropertyValue ([bool]$AllowHttpServer) -Force
     $updateSources = $updateSourcesConfig | ConvertTo-Json -Depth 8
     [IO.File]::WriteAllText((Join-Path $updateStage 'update-source.json'), $updateSources, [Text.UTF8Encoding]::new($false))
 }
+Assert-UpdatePayloadDependencies -Repository $updateRepository -PublishDirectory $updateStage
 $updateLines = @(Get-ChildItem -LiteralPath $updateStage -Recurse -File | Sort-Object FullName | ForEach-Object {
     $updateRelative = [IO.Path]::GetRelativePath($updateStage, $_.FullName).Replace('\', '/')
     if ($updateRelative.Length -gt 220 -or $updateRelative.Contains("`t") -or $updateRelative.Contains("`n")) { throw 'Invalid package path.' }

@@ -115,7 +115,7 @@ function Get-UpdateExecutableRuntime {
     } finally { $reader.Dispose(); $binary.Dispose() }
 }
 
-function Assert-UpdateSkinDependencies {
+function Assert-UpdatePayloadDependencies {
     param([Parameter(Mandatory)][string]$Repository, [Parameter(Mandatory)][string]$PublishDirectory)
     # 更新器会删除旧清单中缺失的文件；不能把漏拷贝的换肤依赖当作有意移除。
     $required = @(
@@ -123,7 +123,8 @@ function Assert-UpdateSkinDependencies {
         'Tools/SkinCore/league-skin-core.dll',
         'Tools/SkinCore/SHA256SUMS.json',
         'Tools/GameOverlay/sc-game-overlay-host.exe',
-        'Tools/GameOverlay/sc-game-overlay.dll'
+        'Tools/GameOverlay/sc-game-overlay.dll',
+        'update-source.json'
     )
     if (Test-Path -LiteralPath (Join-Path $Repository 'LOL-GameAssistant/Tools/SkinCoreHybrid/league-skin-hybrid-host.exe') -PathType Leaf) {
         $required += @(
@@ -137,7 +138,7 @@ function Assert-UpdateSkinDependencies {
     foreach ($relative in $required) {
         $dependency = Join-Path $PublishDirectory $relative
         if (-not (Test-Path -LiteralPath $dependency -PathType Leaf) -or (Get-Item -LiteralPath $dependency).Length -eq 0) {
-            throw "更新包缺少或包含空的换肤依赖：$relative。请重新发布完整目录，不能只打包主程序；否则更新可能移除旧核心并导致换肤失效。"
+            throw "更新包缺少或包含空的运行依赖：$relative。请重新发布完整目录，不能只打包主程序；否则更新可能移除旧依赖。"
         }
     }
 }

@@ -100,6 +100,10 @@
   <Target Name="RequireNativeGameOverlayForPublish" BeforeTargets="PrepareForPublish">
     <Error Condition="!Exists('$(MSBuildProjectDirectory)\Tools\GameOverlay\sc-game-overlay.dll') Or !Exists('$(MSBuildProjectDirectory)\Tools\GameOverlay\sc-game-overlay-host.exe')" Text="Game overlay binaries are missing. Run native/GameOverlay/build.ps1 or publish with -p:BuildGameOverlay=true." />
   </Target>
+  <Target Name="RejectInPlacePublish" BeforeTargets="PrepareForPublish" Condition="'$(PublishDir)' != ''">
+    <Error Condition="Exists('$(PublishDir)/.update') Or Exists('$(PublishDir)/update-files.txt') Or Exists('$(PublishDir)/unins000.dat')"
+           Text="PublishDir points to a live or unpacked installation. Publish to a separate staging directory; update the installed copy with the complete package." />
+  </Target>
   <Target Name="ValidatePublishRuntime" BeforeTargets="PrepareForPublish">
     <Error Condition="'$(RuntimeIdentifier)' != '' And '$(RuntimeIdentifier)' != 'win-x64' And '$(RuntimeIdentifier)' != 'win-x86'" Text="Publishing supports only win-x64 and win-x86." />
   </Target>

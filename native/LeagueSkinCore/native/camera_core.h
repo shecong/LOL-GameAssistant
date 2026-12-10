@@ -23,6 +23,21 @@ static bool cameraWritable(void* field, size_t bytes = 4) {
 constexpr uintptr_t CameraManagerSlot = 0x1c7b020;
 constexpr unsigned char CameraViewLookup[] = { 0x48,0x8b,0x0d,0x73,0x03,0x62,0x01,0x48,0x8d,0x54,0x24,0x20,0xf3,0x0f,0x10,0x48,0x28,0xf3,0x0f,0x11,0x4c,0x24,0x20,0x48,0x8b,0x41,0x18,0xf3,0x0f,0x10,0x88,0xc0,0x03,0x00,0x00 };
 constexpr unsigned char CameraViewInit[] = { 0x48,0x8b,0x8b,0x78,0x04,0x00,0x00,0x48,0x89,0x8b,0xb0,0x03,0x00,0x00,0x8b,0x41,0x28,0x89,0x83,0xc0,0x03,0x00,0x00,0x8b,0x41,0x28,0x89,0x83,0xc4,0x03,0x00,0x00 };
+// 16.24 (timestamp 1796682469) keeps the same instruction shapes one field later:
+// the controller tail moved by 0x10. Both windows are anchored by the compiled
+// schema-4 rules; the offsets below are the ones the 16.24 constructor writes.
+constexpr uintptr_t CameraViewLookup2412Rva = 0x67a8b6;
+constexpr unsigned char CameraViewLookup2412[] = { 0x48,0x8b,0x0d,0xe3,0xb8,0x63,0x01,0x48,0x8d,0x54,0x24,0x20,0xf3,0x0f,0x10,0x48,0x28,0xf3,0x0f,0x11,0x4c,0x24,0x20,0x48,0x8b,0x41,0x18,0xf3,0x0f,0x10,0x88,0xd0,0x03,0x00,0x00 };
+constexpr uintptr_t CameraViewInit2412Rva = 0x9bf478;
+constexpr unsigned char CameraViewInit2412[] = { 0x48,0x8b,0x8b,0x88,0x04,0x00,0x00,0x48,0x89,0x8b,0xc0,0x03,0x00,0x00,0x8b,0x41,0x28,0x89,0x83,0xd0,0x03,0x00,0x00,0x8b,0x41,0x28,0x89,0x83,0xd4,0x03,0x00,0x00 };
+struct CameraLayout { uintptr_t config, copied, view, bytes;unsigned flag; };
+static CameraLayout cameraLayout() {
+	// config pointer 0x478 -> 0x488, copied pointer 0x3b0 -> 0x3c0, zoom pair
+	// 0x3c0 -> 0x3d0. The 0x3e5 flag survives (still compared at 0x12cc536 and
+	// 0x12e788e), and the controller needs one more byte of readable tail.
+	if (runtimeGame.timestamp == 1796682469) return { 0x488, 0x3c0, 0x3d0, 0x490, 0x3e5 };
+	return { 0x478, 0x3b0, 0x3c0, 0x480, 0x3e5 };
+}
 struct CameraViewPair { float current, target; };
 static_assert(sizeof(CameraViewPair) == 8);
 static bool validCameraView(float value) { return std::isfinite(value) && value >= 100.f && value <= 10000.f; }
@@ -39,6 +54,7 @@ static void independentCamera(Request* r, Writer* w, IndependentContext* c, bool
 	if (!runtimeResolveCamera(c->base, false)) { fail(r, runtimeGame.error, runtimeGame.stage);return; }
 	runtimeCacheSave(runtimeGame);
 	BYTE* config = *(BYTE**)(c->base + runtimeGame.camera_slot);
+	CameraLayout layout = cameraLayout();
 	if (!objectReadable(config, 0xa0) || !cameraWritable(config + 0x20)) { fail(r, "camera_unavailable");return; }
 	float* field = (float*)(config + 0x20);float value = *field;
 	if (!cameraDistance(value)) { fail(r, "camera_state_not_supported");return; }
@@ -57,9 +73,9 @@ static void independentCamera(Request* r, Writer* w, IndependentContext* c, bool
 			if (objectReadable(manager, 0x20)) camera = *(BYTE**)(manager + 0x18);
 		}
 		else if (move) { fail(r, runtimeGame.error, runtimeGame.stage);return; }
-		if (objectReadable(camera, 0x480) && *(BYTE**)(camera + 0x478) == config &&
-			*(BYTE**)(camera + 0x3b0) == config && !camera[0x3e5]) {
-			auto fields = (CameraViewPair*)(camera + 0x3c0);
+		if (objectReadable(camera, layout.bytes) && *(BYTE**)(camera + layout.config) == config &&
+			*(BYTE**)(camera + layout.copied) == config && !camera[layout.flag]) {
+			auto fields = (CameraViewPair*)(camera + layout.view);
 			memcpy(&view, fields, 8);
 			if (move) {
 				if (!cameraMove(fields, view, selected)) { fail(r, "camera_view_state_changed");return; }

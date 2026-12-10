@@ -78,7 +78,7 @@ try {
                 throw "找不到 $releaseRuntime 主程序。先用 VS 发布到 $PublishRoot\$releaseVersion\$releaseRuntime\publish，或通过 -PublishDirectory 指定实际目录；自动构建请使用 -Mode Build。"
             }
             $releaseSource = [IO.Path]::GetFullPath($releaseSource)
-            Assert-UpdateSkinDependencies -Repository $releaseRepository -PublishDirectory $releaseSource
+            Assert-UpdatePayloadDependencies -Repository $releaseRepository -PublishDirectory $releaseSource
             foreach ($releaseUserPath in @('.update','logs','cache','userdata','settings.json')) {
                 if (Test-Path -LiteralPath (Join-Path $releaseSource $releaseUserPath)) {
                     throw "发布目录包含运行数据 $releaseUserPath，不能直接打包。请用 VS 发布到干净目录，或改用 -Mode Build 自动构建；不要删除正在使用的更新事务或个人配置。"
@@ -95,7 +95,7 @@ try {
         }
         else {
             # Build 模式的原生依赖由仓库复制；预检也必须发现缺失文件。
-            Assert-UpdateSkinDependencies -Repository $releaseRepository -PublishDirectory (Join-Path $releaseRepository 'LOL-GameAssistant')
+            Assert-UpdatePayloadDependencies -Repository $releaseRepository -PublishDirectory (Join-Path $releaseRepository 'LOL-GameAssistant')
         }
         $releaseExistingUpdater = if (-not $RebuildUpdater) {
             Resolve-UpdateUpdater -Repository $releaseRepository -Runtime $releaseRuntime -PublishDirectory $releaseSource -UpdaterPath $UpdaterPath

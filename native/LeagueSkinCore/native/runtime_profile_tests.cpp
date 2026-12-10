@@ -142,5 +142,5 @@ int main(int argc,char** argv) {
         }
         assert(checked);VirtualFree(image,0,MEM_RELEASE);UnmapViewOfFile(cache);CloseHandle(owner);
     }
-    puts("Runtime resolver: five saved builds (16.21, 16.22, 16.23.839, 16.23.840), three codecs, isolated DWORD writes/restoration, mixed-codec rejection, synthetic relocation, ambiguity, missing code, invalid targets, unreadable pages and feature isolation passed.");
+    puts("Runtime resolver: six saved builds (16.21, 16.22, 16.23.839, 16.23.840, 16.24), four codecs, isolated DWORD writes/restoration, mixed-codec rejection, synthetic relocation, ambiguity, missing code, invalid targets, unreadable pages and feature isolation passed.");
 }

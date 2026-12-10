@@ -243,6 +243,28 @@ public sealed class UpdatePackageServiceTests
         Assert.Throws<InvalidDataException>(() => UpdatePackageService.ExtractAndVerify(zip, Path.Combine(fixture.Root, "stage"), default));
     }
 
+    [Theory]
+    [InlineData("update-source.json", false)]
+    [InlineData("update-source.json", true)]
+    [InlineData("Tools/SkinCore/league-skin-core-host.exe", false)]
+    [InlineData("Tools/SkinCore/league-skin-core.dll", false)]
+    [InlineData("Tools/SkinCore/SHA256SUMS.json", false)]
+    public async Task HashValidIncompletePackageIsRejectedWithoutChangingInstallation(string relative, bool empty)
+    {
+        using var fixture = new PackageFixture(relative, empty);
+        string installed = Path.Combine(fixture.Install, relative.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(installed)!);
+        File.WriteAllText(installed, "existing dependency");
+
+        var error = await Assert.ThrowsAsync<InvalidDataException>(
+            () => fixture.Service.PrepareAsync(fixture.Release, null, default));
+
+        Assert.Contains(relative, error.Message);
+        Assert.Equal("existing dependency", File.ReadAllText(installed));
+        Assert.Equal("existing app", File.ReadAllText(Path.Combine(fixture.Install, "sc助手.exe")));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(fixture.Install, ".update")));
+    }
+
     private sealed class InlineProgress(Action<UpdateDownloadProgress> report) : IProgress<UpdateDownloadProgress>
     {
         public void Report(UpdateDownloadProgress value) => report(value);
@@ -264,7 +286,7 @@ public sealed class UpdatePackageServiceTests
 
         public UpdatePackageService CreateService() => new(_client, Install);
 
-        public PackageFixture()
+        public PackageFixture(string? incompleteDependency = null, bool empty = false)
         {
             Directory.CreateDirectory(Install);
             File.WriteAllText(Path.Combine(Install, "sc助手.exe"), "existing app");
@@ -295,6 +317,19 @@ public sealed class UpdatePackageServiceTests
                 Add(zip, "Updater.exe", updater);
                 string list = Convert.ToHexString(SHA256.HashData(executable)) + "\tsc助手.exe\n"
                     + Convert.ToHexString(SHA256.HashData(updater)) + "\tUpdater.exe\n";
+                foreach (string relative in new[]
+                {
+                    "update-source.json",
+                    "Tools/SkinCore/league-skin-core-host.exe",
+                    "Tools/SkinCore/league-skin-core.dll",
+                    "Tools/SkinCore/SHA256SUMS.json"
+                })
+                {
+                    if (relative == incompleteDependency && !empty) continue;
+                    byte[] contents = relative == incompleteDependency ? [] : Encoding.UTF8.GetBytes("fixture");
+                    Add(zip, relative, contents);
+                    list += Convert.ToHexString(SHA256.HashData(contents)) + "\t" + relative + "\n";
+                }
                 Add(zip, "update-files.txt", Encoding.UTF8.GetBytes(list));
             }
             Package = memory.ToArray();

@@ -8,6 +8,7 @@ struct RuntimeProfile {
 	BYTE* base = nullptr;DWORD timestamp = 0, image_size = (DWORD)Game_image_size;
 	uintptr_t player_slot = Game_player_slot, champion_slot = Game_champion_slot, translate = Game_translate, update = Game_update, push = Game_push;
 	uintptr_t stack_offset = Game_stack_offset, skin_offset = Game_skin_offset, object_list_slot = Game_object_list_slot, owner_offset = Game_owner_offset;
+	uintptr_t owner_alt_offset = 0; // Second observed self-owner slot (0 = absent).
 	uintptr_t team_offset = 0; // Recovered from the object list; 0 = not yet derived.
 	uintptr_t camera_slot = 0, camera_manager = 0;
 	RuntimeMatch matches[RuntimeRuleCount]{};
@@ -159,7 +160,7 @@ static bool runtimeResolve(BYTE* base, RuntimeProfile* result) {
 	uint32_t stack = 0, decode = 0, encode = 0;
 	memcpy(&stack, base + at(1) + 3, 4);memcpy(&decode, base + at(7) + 2, 4);
 	memcpy(&encode, base + at(8) + (pattern(8).operandOffset ? pattern(8).operandOffset : 33), 4);
-	valid = valid && pattern(7).schema == pattern(8).schema && (pattern(7).schema == 1 || pattern(7).schema == 2 || pattern(7).schema == 3);
+	valid = valid && pattern(7).schema == pattern(8).schema && (pattern(7).schema == 1 || pattern(7).schema == 2 || pattern(7).schema == 3 || pattern(7).schema == 4);
 	// Supported schema: layer +0x18/+0x38 and 0xa0 stride remain constrained
 	// in the update/push patterns; only the containing object offsets can move.
 	valid = valid && stack >= 0x100 && stack <= 0x10000 && stack % 8 == 0 && decode == encode && decode >= 0x100 && decode <= 0x10000 && decode % 4 == 0;
@@ -168,14 +169,60 @@ static bool runtimeResolve(BYTE* base, RuntimeProfile* result) {
 	if (!runtimeHash(result)) { result->error = "profile_hash_failed";strcpy_s(result->stage, "identity");return false; }
 	result->ready = true;result->error = "";result->stage[0] = 0;result->elapsed = GetTickCount64() - start;return true;
 }
+// The owner component has no thunk in this build, so the slot is measured from
+// the objects that carry the property objectLocalWard tests: for a ward model,
+// read the candidate slot, and require the wrapper's first field to be the local
+// player. 16.24 measures 0x558 (16.23's 0x568 minus the 0x10 the object lost).
+// Derived on every object request, so a ward placed after the first resolve is
+// still found; with no ward in the match the offset stays 0 and nothing is
+// accepted (fail closed).
+static void runtimeObjectOwners(BYTE* base) {
+	runtimeGame.owner_offset = 0;runtimeGame.owner_alt_offset = 0;
+	BYTE* player = *(BYTE**)(base + runtimeGame.player_slot);
+	BYTE* manager = *(BYTE**)(base + runtimeGame.object_list_slot);
+	if (!player || !runtimeReadable(manager, 24))return;
+	BYTE** objects = *(BYTE***)(manager + 8);int count = *(int*)(manager + 16);
+	if (!objects || count < 1 || count > 10000 || !runtimeReadable(objects, (size_t)count * sizeof(BYTE*)))return;
+	enum { First = 0x40, Last = 0x800, Slots = (Last - First) / 8 + 1 };
+	static unsigned votes[Slots];
+	for (unsigned slot = 0;slot < Slots;slot++)votes[slot] = 0;
+	int wards = 0;
+	for (int n = 0;n < count;n++) {
+		BYTE* object = objects[n];
+		if (!object || !runtimeReadable(object + runtimeGame.stack_offset + 0x18, sizeof(const char*)))continue;
+		const char* model = *(const char**)(object + runtimeGame.stack_offset + 0x18);char name[64];
+		if (!model || !cstring(model, name, sizeof(name)))continue;
+		if (strcmp(name, "YellowTrinket") && strcmp(name, "BlueTrinket") && strcmp(name, "SightWard") &&
+			strcmp(name, "VisionWard") && strcmp(name, "JammerDevice"))continue;
+		if (!runtimeReadable(object, Last + 8))continue;
+		wards++;
+		for (unsigned slot = 0;slot < Slots;slot++) {
+			uintptr_t value;memcpy(&value, object + First + slot * 8, 8);
+			if (!value || !runtimeReadable((void*)value, sizeof(uintptr_t)))continue;
+			uintptr_t head;memcpy(&head, (void*)value, sizeof(uintptr_t));
+			if (head == (uintptr_t)player)votes[slot]++;
+		}
+	}
+	if (!wards)return;
+	unsigned best = 0, bestVotes = 0;
+	for (unsigned slot = 0;slot < Slots;slot++)if (votes[slot] > bestVotes) { bestVotes = votes[slot];best = slot; }
+	if (!bestVotes)return;
+	runtimeGame.owner_offset = First + best * 8;
+	for (unsigned slot = 0;slot < Slots;slot++)
+		if (slot != best && votes[slot] == bestVotes) { runtimeGame.owner_alt_offset = First + slot * 8;break; }
+}
 static bool runtimeResolveObjects(BYTE* base) {
 	RuntimeImage image{};if (!runtimeImage(base, &image) || !runtimeGame.ready || runtimeGame.base != base)return false;
 	runtimeGame.objects = false;
-	if (!runtimeGroup(image, &runtimeGame, 9, 12))return false;
+	// 16.24 dropped the `add rcx,imm32; jmp` owner component thunk that key 10 used
+	// to anchor, so that key is no longer a gate. The owner slots are observed from
+	// the live object list instead (runtimeObjectOwners).
+	if (!runtimeGroup(image, &runtimeGame, 9, 9))return false;
+	if (!runtimeGroup(image, &runtimeGame, 11, 12))return false;
 	if (!runtimeRelative(image, runtimeGame.matches[12].rva, 3, 7, false, &runtimeGame.object_list_slot)) {
 		runtimeGame.error = "profile_schema_not_verified";strcpy_s(runtimeGame.stage, "object_list_slot");return false;
 	}
-	uint32_t owner;memcpy(&owner, base + runtimeGame.matches[10].rva + 3, 4);runtimeGame.owner_offset = owner;
+	runtimeObjectOwners(base);
 	runtimeGame.objects = true;return true;
 }
 static bool runtimeResolveCamera(BYTE* base, bool view) {

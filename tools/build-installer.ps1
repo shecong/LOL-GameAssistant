@@ -49,7 +49,7 @@ if ([IO.Path]::GetFileName($runtimeUri.AbsolutePath) -ne $runtimeInstaller) {
     throw "Desktop Runtime URL does not match the configured $Runtime version."
 }
 if ($CheckOnly) {
-    Assert-UpdateSkinDependencies -Repository $repo -PublishDirectory (Join-Path $repo 'LOL-GameAssistant')
+    Assert-UpdatePayloadDependencies -Repository $repo -PublishDirectory (Join-Path $repo 'LOL-GameAssistant')
     return
 }
 
@@ -76,7 +76,7 @@ $updater = Resolve-UpdateUpdater -Repository $repo -Runtime $Runtime -UpdaterPat
 if ($LASTEXITCODE -ne 0) { throw 'Application publish failed.' }
 $entry = Join-Path $payload $entryName
 if ((Get-UpdateExecutableRuntime -Path $entry) -ne $Runtime) { throw "Expected a $Runtime application executable." }
-Assert-UpdateSkinDependencies -Repository $repo -PublishDirectory $payload
+Assert-UpdatePayloadDependencies -Repository $repo -PublishDirectory $payload
 Copy-Item -LiteralPath $updater -Destination (Join-Path $payload 'Updater.exe') -Force
 
 foreach ($relative in @('Data/Skins/skins.plskin', 'Data/Skins/skinlib', 'Tools/Cslol/hashes.game.txt', 'settings.json', '.update', 'cache', 'logs', 'userdata')) {

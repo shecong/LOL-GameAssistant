@@ -18,6 +18,10 @@ newest = json.loads((native.parent/'profiles/2026-11-19.json').read_text(encodin
 # 16.23.840 only moved a data-table address inside the player locator, which the
 # absolute-displacement wildcard above now tolerates; no new rule family.
 latest = json.loads((native.parent/'profiles/2026-11-24.json').read_text(encoding='utf-8-sig'))['profile']
+# 16.24 (timestamp 1796682469) moved the player access to +0x1b0, re-rolled the id
+# codec (schema 4: ror12/xor/sub), recompiled the push caller and shifted the
+# locators that the report classified as layout-shifted or missing.
+newest12 = json.loads((native.parent/'profiles/2026-12-10.json').read_text(encoding='utf-8-sig'))['profile']
 names = ['player','stack','update','push_call','champions','translate','push_body','skin_decode','skin_encode',
          'object_descriptor','object_owner','object_accessor','objects','camera_config','camera_defaults','camera_view','camera_init']
 md = Cs(CS_ARCH_X86,CS_MODE_64); md.detail=True
@@ -52,9 +56,17 @@ for key,c in enumerate(profile['checks']):rule(key,bytes.fromhex(c['hex']),c['rv
 rule(0,bytes.fromhex(old['checks'][0]['hex']),old['checks'][0]['rva'])
 camera=(native/'camera_core.h').read_text(encoding='utf8')
 for key,name in enumerate(['CameraLookup','CameraDefault','CameraViewLookup','CameraViewInit'],13):
-    raw=bytes(int(v.strip(),16) for v in re.search(r'unsigned char '+name+r'\[\]=\{([^}]+)',camera)[1].split(','))
-    rva=int(re.search(r'uintptr_t '+name+r'Rva=0x([0-9a-f]+)',camera)[1],16)
-    rule(key,raw,rva)
+    body=re.search(r'unsigned char '+name+r'\s*\[\]\s*=\s*\{([^}]+)',camera)
+    rva=re.search(r'uintptr_t\s+'+name+r'Rva\s*=\s*0x([0-9a-fA-F]+)',camera)
+    assert body and rva, f'camera anchor {name} not found in camera_core.h'
+    raw=bytes(int(v.strip(),16) for v in body[1].split(',') if v.strip())
+    rule(key,raw,int(rva[1],16))
+# 16.24 camera windows: same shape, one field further (see camera_core.h).
+for key,name in [(15,'CameraViewLookup2412'),(16,'CameraViewInit2412')]:
+    body=re.search(r'unsigned char '+name+r'\s*\[\]\s*=\s*\{([^}]+)',camera)
+    rva=re.search(r'uintptr_t\s+'+name+r'Rva\s*=\s*0x([0-9a-fA-F]+)',camera)
+    assert body and rva, f'camera anchor {name} not found in camera_core.h'
+    rule(key,bytes(int(v.strip(),16) for v in body[1].split(',') if v.strip()),int(rva[1],16),0,4)
 for key in (0,3,5,7,8,9,11):
     c=current['checks'][key]
     rule(key,bytes.fromhex(c['hex']),c['rva'],{5:0x34,8:45}.get(key,0),2)
@@ -65,6 +77,11 @@ for key in (0,3,5,7,8,9,11):
 for key in (0,1,3,7,8,10,11):
     c=newest['checks'][key]
     rule(key,bytes.fromhex(c['hex']),c['rva'],{8:45}.get(key,0),3)
+# 16.24 adds one family (schema 4). Key 8's window starts at the encoder's first
+# codec step, so the field displacement sits at +0x24 instead of +0x2d.
+for key in (0,3,4,7,8,11):
+    c=newest12['checks'][key]
+    rule(key,bytes.fromhex(c['hex']),c['rva'],{8:0x24}.get(key,0),4)
 schema=hashlib.sha256(b''.join(bytes([key,offset,family])+raw+mask for key,raw,mask,offset,family in rules)).hexdigest()
 lines=['// Generated from local game-code references. No external assistant is required.','#pragma once',
        f'constexpr char RuntimeRulesSha[]="{schema}";','constexpr unsigned RuntimeRuleCount=17;']
@@ -98,8 +115,8 @@ for key,c in enumerate(future['checks']):
     if key==7:raw[2:6]=future['skin_offset'].to_bytes(4,'little')
     if key==8:raw[33:37]=future['skin_offset'].to_bytes(4,'little')
     c['rva']+=code_delta;c['hex']=raw.hex()
-fixtures=[old,profile,future,current,newest,latest]
-codecs=[1,1,1,2,3,3]
+fixtures=[old,profile,future,current,newest,latest,newest12]
+codecs=[1,1,1,2,3,3,4]
 test=['// Local reference fixtures and one synthetic relocated/layout-shifted update; no game execution.','#pragma once',
       'struct RuntimeFixtureBlock {uintptr_t rva;const BYTE* bytes;size_t size;};',
       'struct RuntimeFixture {DWORD timestamp,size;uintptr_t player,champions,translate,update,push,stack,skin;unsigned codec;const RuntimeFixtureBlock* blocks;size_t count;};']

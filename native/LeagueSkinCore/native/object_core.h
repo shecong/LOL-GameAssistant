@@ -27,8 +27,13 @@ static bool objectList(IndependentContext* c, BYTE*** objects, int* count) {
 static bool objectLocalWard(IndependentContext* c, BYTE* object) {
 	// The current GoldRedirect candidate returns a wrapper, not the root object.
 	// Only accept the observed wrapper layout when its first field is our player.
-	BYTE* wrapper = *(BYTE**)(object + runtimeGame.owner_offset);
-	return objectReadable(wrapper, 64) && *(BYTE**)wrapper == c->player;
+	uintptr_t offsets[2] = { runtimeGame.owner_offset, runtimeGame.owner_alt_offset };
+	for (auto offset : offsets) {
+		if (!offset)continue;
+		BYTE* wrapper = *(BYTE**)(object + offset);
+		if (objectReadable(wrapper, 64) && *(BYTE**)wrapper == c->player)return true;
+	}
+	return false;
 }
 // 16.23 moved the team byte out of 0x158 (it now reads 59). The lane-minion
 // model name is ground truth for the team, so recover the offset from the

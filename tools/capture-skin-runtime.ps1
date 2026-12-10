@@ -1,4 +1,4 @@
-﻿#Requires -Version 5.1
+#Requires -Version 5.1
 <#
 Read-only capture of the running game's executable section for skin-core adaptation.
 
@@ -73,7 +73,13 @@ while ((Get-Date) -lt $deadline) {
     Write-Host ("[{0:HH:mm:ss}] 命中对局 pid={1}，第 {2} 次尝试采集" -f (Get-Date), $game.Id, $attempt)
     $log = Join-Path $root 'tmp\skin-core-capture.log'
     $pythonCode = Join-Path $root 'tools\capture-skin-update-via-bridge.py'
-    $result = & (Resolve-Python) $pythonCode --host $hostExe --output $Output 2>&1
+    # A failed attempt writes a Python traceback to stderr. Keep that as data:
+    # with ErrorActionPreference=Stop the redirected stderr would abort the whole
+    # retry loop and hide the real reason behind a one-line "Traceback".
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { $result = & (Resolve-Python) $pythonCode --host $hostExe --output $Output 2>&1 }
+    finally { $ErrorActionPreference = $previousPreference }
     $result | Tee-Object -FilePath $log -Append | Out-Host
     if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath (Join-Path $Output 'game-code.bin'))) {
         $manifest = Get-Content (Join-Path $Output 'capture.json') -Raw | ConvertFrom-Json
