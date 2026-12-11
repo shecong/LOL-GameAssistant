@@ -11,6 +11,10 @@ namespace LOL_GameAssistant.Infrastructure.Skins;
 /// "WadFile chunk verification failed"。
 ///
 /// 这里只认已知原版哈希：版本不匹配直接拒绝，绝不写坏别人的客户端。
+///
+/// 当前适配：Releases/16.24（Tencent patchline，2026-12-09 构建，插件包 2026-12-10 推送）。
+/// 客户端插件包再更新时，用新 assets.wad 里的原版 JS 重跑同一组替换，
+/// 再按 BuildPatchedWad 重算 OriginalSha256 / PatchedSha256 即可，替换点见 Assets/ClientUnlock。
 /// </summary>
 public static class ClientPluginUnlock
 {
@@ -22,12 +26,12 @@ public static class ClientPluginUnlock
     public static readonly Target[] Targets =
     [
         new("rcp-fe-lol-champ-select", "选人页插件包", 0x3e2f7f1cfed3f682,
-            "D55DCFAE48CC075527A8914EC421A90638EE5E0A8B3CAD1EB0918F5463D47645",
-            "7C80B7C967F7E8598870C31A352A5F340CD8D1425676468EBE0C911DC2F5A1E3",
+            "C706025F4AE6303018A4AF080558B1D27A514B65169FB215162E00328C00C6A8",
+            "238F3E84C18BE0170F9E3581AAE8831F4FA46CF2F5C80C5B6150A18757B96204",
             "champ-select.js"),
         new("rcp-fe-lol-jade", "Jade 界面包", 0x63b1c7e55bed3614,
-            "7196DFABB113619DBE0B8B1A537989F58D77D2BB0CF101D3B22102AF06D45461",
-            "0BC6F1A9805E8CC5D5F47C5E00333DDF594D36CE490AC9E71912E98A252EA6A5",
+            "3441DA6E4B25FAE300D8E8B5A407809A358051C57E8026996908EE1348B7E18F",
+            "E7AAA31AFB5D722CB5D15BF3C3705DF54B2098AC27123146BB3C148D788D2871",
             "jade.js")
     ];
 
@@ -149,7 +153,10 @@ public static class ClientPluginUnlock
                 }
                 string backup = BackupPath(clientDirectory, target);
                 Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
-                if (!File.Exists(backup)) File.Copy(path, backup, overwrite: false);
+                // 客户端更新后原版包会变：旧备份留着会让“还原原版”校验不过，必须按当前版本刷新。
+                if (!File.Exists(backup) ||
+                    !string.Equals(HashFile(backup), target.OriginalSha256, StringComparison.OrdinalIgnoreCase))
+                    File.Copy(path, backup, overwrite: true);
                 File.Move(temp, path, overwrite: true);
                 outcomes.Add(new Outcome(target.Plugin, target.Title, true, "已写入补丁"));
             }
@@ -199,7 +206,8 @@ public static class ClientPluginUnlock
                         verified = true;
                         break;
                     }
-                    if (!verified) return Result(false, "原版备份缺失或 SHA-256 不符；请在 WeGame 中修复游戏");
+                    if (!verified) return Result(false,
+                        "原版备份对应旧客户端版本；请用 WeGame 修复游戏后重新解锁");
                     if (!Matches(HashFile(path), target.PatchedSha256))
                         return Result(false, "还原期间插件包发生变化，未覆盖；请重新检查");
                     File.Move(temp, path, overwrite: true);

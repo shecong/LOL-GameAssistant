@@ -4,6 +4,12 @@
 * text=auto
 
 ###############################################################################
+# 客户端解锁补丁载荷按字节内嵌，并参与 assets.wad 的 SHA-256 校验。
+# 一旦被当成文本做换行转换，内嵌字节就会变，补丁哈希随之失配，必须保持原样。
+###############################################################################
+LOL-GameAssistant/Assets/ClientUnlock/*.js -text
+
+###############################################################################
 # Set default behavior for command prompt diff.
 #
 # This is need for earlier builds of msysgit that does not have it on by
