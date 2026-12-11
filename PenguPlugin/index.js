@@ -15,7 +15,7 @@ const BADGE_ATTR = 'data-lol-game-assistant-tier-badge';
 const POSITION_ATTR = 'data-lol-game-assistant-original-position';
 const NOTICE_ID = 'lol-game-assistant-loaded-notice';
 const NOTICE_SEEN_KEY = 'lol-game-assistant.notice.shown.v1';
-const VERSION = '0.6.36';
+const VERSION = '0.6.37';
 const SKIN_INTENT_FILE = 'skin-intent.json';
 let managedConfig = null;
 let managedText = '';
@@ -100,6 +100,7 @@ function unlockCarouselPayload(data) {
 }
 
 function patchCarouselJson(text) {
+  if (!readConfig().unlockLockedSkins) return text;
   try {
     const data = JSON.parse(text);
     return JSON.stringify(unlockCarouselPayload(data));
@@ -179,7 +180,8 @@ function installIntoWindow(win) {
         if (isSkinSelectionRequest(method, url)) captureIntentBody(init && init.body);
       } catch { /* ignore */ }
       const result = originalFetch.apply(win, arguments);
-      if (!isCarouselRequest(url) || !result || typeof result.then !== 'function') return result;
+      if (!isCarouselRequest(url) || !readConfig().unlockLockedSkins ||
+          !result || typeof result.then !== 'function') return result;
       return result.then(async (response) => {
         try {
           const text = await response.clone().text();

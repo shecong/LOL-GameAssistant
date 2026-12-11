@@ -15,7 +15,11 @@ function fixture({ name = '狼神英灵 潘森', splash = '', skins = SKINS } = 
     window: { setTimeout, clearTimeout, setInterval: () => 0, clearInterval: () => {} },
     document: {
       querySelector: (selector) => (selector === '.champion-skin-name' && name ? { textContent: name } : null),
-      querySelectorAll: (selector) => (selector.includes('champion-preview') && splash ? [{ src: splash }] : []),
+      querySelectorAll: (selector) => {
+        if (selector === '.champion-skin-name' && name) return [{ textContent: name }];
+        if (selector.includes('champion-preview') && splash) return [{ src: splash }];
+        return [];
+      },
       getElementById: () => null,
       body: { classList: { add() {}, remove() {}, toggle() {} } },
     },
@@ -53,9 +57,27 @@ test('falls back to the splash URL when the name is unavailable', async () => {
 
 test('selects the skin through the my-selection endpoint', async () => {
   const f = fixture();
-  await f.run('selectChampionSkin(80012)');
+  await f.run('selectChampionSkin(window, 80012)');
   const patch = f.calls.find((call) => call.init && call.init.method === 'PATCH');
   assert.ok(patch, 'expected a PATCH call');
   assert.match(patch.url, /\/lol-champ-select\/v1\/session\/my-selection$/);
   assert.deepEqual(JSON.parse(patch.init.body), { selectedSkinId: 80012 });
+});
+
+test('chroma selection carries selectedChromaId', async () => {
+  const f = fixture();
+  await f.run('selectChampionSkin(window, 80012, 8001201)');
+  const patch = f.calls.find((call) => call.init && call.init.method === 'PATCH');
+  assert.ok(patch, 'expected a PATCH call');
+  assert.deepEqual(JSON.parse(patch.init.body), { selectedSkinId: 80012, selectedChromaId: 8001201 });
+});
+
+test('carousel rewrite follows the managed unlock switch', () => {
+  const f = fixture();
+  const sample = JSON.stringify([{ id: 80012, unlocked: false }]);
+  const call = `patchCarouselJson(${JSON.stringify(sample)})`;
+  assert.equal(JSON.parse(f.run(call))[0].unlocked, true);
+  f.run('managedConfig = { unlockLockedSkins: false }');
+  assert.equal(JSON.parse(f.run(call))[0].unlocked, false);
+  f.run('managedConfig = null');
 });

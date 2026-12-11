@@ -59,6 +59,7 @@ internal sealed class PenguSettingsPage : UserControl, IThemeAware
         var badges = new AntdUI.Checkbox { Text = "英雄评级", AutoSize = true, Checked = true };
         var players = new AntdUI.Checkbox { Text = "开黑 / KDA / 胜率", AutoSize = true, Checked = true };
         var counters = new AntdUI.Checkbox { Text = "英雄克制", AutoSize = true, Checked = true };
+        var unlock = new AntdUI.Checkbox { Text = "解锁未拥有皮肤", AutoSize = true, Checked = true };
         var navigation = new AntdUI.Checkbox { Text = "隐藏客户端导航", AutoSize = true };
         var wallpaperEnabled = new AntdUI.Checkbox { Text = "启用壁纸", AutoSize = true, Checked = true };
         var optimized = new AntdUI.Checkbox { Text = "客户端优化", AutoSize = true };
@@ -69,6 +70,7 @@ internal sealed class PenguSettingsPage : UserControl, IThemeAware
         _tip.SetToolTip(optimized, "调整客户端浏览器的后台调度，关闭部分统计、组件更新等后台功能。实际效果因设备而异。\n自动保存，重启 LOL 客户端后生效。");
         _tip.SetToolTip(lowSpec, "减少客户端界面过渡动画，关闭平滑滚动，并开启客户端低配设置，适合希望减少界面特效的设备。\n自动保存，重启 LOL 客户端后生效。");
         _tip.SetToolTip(silent, "抑制客户端自动激活和置顶，减少窗口抢占焦点；对局结束后可能需要手动切回客户端。此选项用于窗口行为，不控制音量。\n自动保存，重启 LOL 客户端后生效。");
+        _tip.SetToolTip(unlock, "插件层解锁：改写皮肤列表响应、拦截锁按钮点击并上报选肤意图。\n下载中心「客户端解锁」是另一条 WAD 补丁通道，两者可分别开关；只关这里的解锁，换肤意图仍来自会话与日志通道。\n自动保存：点击拦截立即生效，皮肤列表改写从下次进入选人页起生效。");
         bool loadingSettings = true;
         bool updatingImage = false;
         var saveDelay = new System.Windows.Forms.Timer { Interval = 600 };
@@ -85,7 +87,7 @@ internal sealed class PenguSettingsPage : UserControl, IThemeAware
             Name = "penguUninstall", Text = "卸载视觉插件", AutoSize = true, Height = 32,
             Margin = new Padding(4), Padding = new Padding(9, 2, 9, 2), Type = AntdUI.TTypeMini.Error, Enabled = false
         };
-        var visualControls = new List<Control> { enabled, badges, players, counters, navigation, wallpaperEnabled, mode, wallpaper };
+        var visualControls = new List<Control> { enabled, badges, players, counters, unlock, navigation, wallpaperEnabled, mode, wallpaper };
         var nativeControls = new[] { optimized, lowSpec, silent, riotApi, insecure };
         string? displayedDirectory = null;
         bool installed = false;
@@ -117,6 +119,7 @@ internal sealed class PenguSettingsPage : UserControl, IThemeAware
             ShowBadges = badges.Checked,
             ShowPlayerStats = players.Checked,
             ShowCounters = counters.Checked,
+            UnlockLockedSkins = unlock.Checked,
             HideNavigation = navigation.Checked,
             WallpaperEnabled = wallpaperEnabled.Checked,
             TierMode = new[] { "auto", "ranked", "aram", "arena", "urf" }[Math.Clamp(mode.SelectedIndex, 0, 4)],
@@ -141,6 +144,7 @@ internal sealed class PenguSettingsPage : UserControl, IThemeAware
                 refreshNonce = settings.RefreshNonce;
                 enabled.Checked = settings.Enabled; badges.Checked = settings.ShowBadges;
                 players.Checked = settings.ShowPlayerStats; counters.Checked = settings.ShowCounters; navigation.Checked = settings.HideNavigation;
+                unlock.Checked = settings.UnlockLockedSkins;
                 wallpaperEnabled.Checked = settings.WallpaperEnabled;
                 mode.SelectedIndex = Array.IndexOf(new[] { "auto", "ranked", "aram", "arena", "urf" }, settings.TierMode);
                 wallpaper.Text = settings.WallpaperUrl; selectedName = settings.WallpaperName;
@@ -184,6 +188,7 @@ internal sealed class PenguSettingsPage : UserControl, IThemeAware
         body.Controls.Add(uninstall);
         body.SetFlowBreak(body.Controls[^1], true);
         body.Controls.Add(enabled); body.Controls.Add(badges); body.Controls.Add(players); body.Controls.Add(counters);
+        body.Controls.Add(unlock);
         body.SetFlowBreak(body.Controls[^1], true);
         body.Controls.Add(navigation); body.Controls.Add(FieldLabel("评级模式")); body.Controls.Add(mode);
         body.SetFlowBreak(body.Controls[^1], true);
@@ -256,7 +261,7 @@ internal sealed class PenguSettingsPage : UserControl, IThemeAware
         {
             if (card.Visible) RefreshSafely(reload: true);
         };
-        foreach (var option in new[] { enabled, badges, players, counters, navigation, wallpaperEnabled }) option.CheckedChanged += (_, _) => SaveNow();
+        foreach (var option in new[] { enabled, badges, players, counters, unlock, navigation, wallpaperEnabled }) option.CheckedChanged += (_, _) => SaveNow();
         foreach (var option in nativeControls) option.CheckedChanged += (_, _) =>
         {
             if (loadingSettings || !installed) return;

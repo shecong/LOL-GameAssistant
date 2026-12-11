@@ -13,10 +13,20 @@ public sealed class PenguVisualSettingsTests : IDisposable
     public void PersistsAllControlsAcrossInstancesAndChangesRevision()
     {
         Assert.True(Service().Read().Enabled);
-        var saved = Service().Save(new() { ShowBadges = false, ShowPlayerStats = false, ShowCounters = false, HideNavigation = true, TierMode = "aram", WallpaperUrl = "https://images.example/test.png" });
+        Assert.True(Service().Read().UnlockLockedSkins);
+        var saved = Service().Save(new() { ShowBadges = false, ShowPlayerStats = false, ShowCounters = false, UnlockLockedSkins = false, HideNavigation = true, TierMode = "aram", WallpaperUrl = "https://images.example/test.png" });
         Assert.Equal(saved, Service().Read());
         Assert.NotEqual(saved.Revision, Service().Save(saved with { Enabled = false }).Revision);
         Assert.False(Service().Read().Enabled);
+    }
+
+    [Fact]
+    public void WritesUnlockSwitchUnderTheKeyThePluginReads()
+    {
+        Service().Save(new() { UnlockLockedSkins = false });
+        string json = File.ReadAllText(Path.Combine(_root, PenguPluginService.PluginId, "settings.json"));
+        Assert.Contains("\"unlockLockedSkins\": false", json);
+        Assert.False(Service().Read().UnlockLockedSkins);
     }
 
     [Theory]
