@@ -206,7 +206,7 @@ int main(int argc, char** argv) {
     frame->captureRequest = 1;
     present();
     Check(frame->status == 2 && frame->renderedFrames == 1, "actual game-frame rendering");
-    Check(frame->panelWidth == 320 && frame->panelHeight == 566, "expanded mayhem panel uses the narrower width");
+    Check(frame->panelWidth == 280 && frame->panelHeight == 495, "expanded mayhem panel uses the narrower width");
     if (exclusive) {
         BOOL fullscreen = FALSE; chain->GetFullscreenState(&fullscreen, nullptr);
         if(!fullscreen || GetForegroundWindow()!=window) printf("fullscreen diagnostic: state=%d focus=%d\n",fullscreen,GetForegroundWindow()==window);
@@ -238,21 +238,31 @@ int main(int argc, char** argv) {
     Check(frame->panelWidth == 48 && frame->panelHeight == 48 && frame->hitRegionCount == 1, "collapsed hit area is only 48x48");
     if (layoutOnly) {
         auto region = reinterpret_cast<BOOL(*)(unsigned,RECT*)>(GetProcAddress(module,"OverlayTestRegion"));
-        auto checkResolution = [&](UINT width, UINT height, UINT expectedHeight, LONG request) {
+        auto checkResolution = [&](UINT width, UINT height, UINT expectedWidth, UINT expectedHeight, LONG request) {
             Check(SUCCEEDED(chain->ResizeBuffers(2,width,height,DXGI_FORMAT_UNKNOWN,0)), "resize Mayhem backbuffer");
             frame->collapsed = 1; present();
             RECT bubble{}, client{};
             Check(GetClientRect(window,&client) && region && region(0,&bubble) && abs(bubble.right-client.right)<=1,
                 "collapsed Mayhem entry stays docked after backbuffer resize");
             frame->collapsed = 0; frame->captureRequest = request; present(); waitCapture(request);
-            Check(frame->panelWidth == 320 && frame->panelHeight == expectedHeight, "expanded Mayhem panel fits the backbuffer");
+            Check(frame->panelWidth == expectedWidth && frame->panelHeight == expectedHeight, "expanded Mayhem panel fits the backbuffer");
             Check(frame->gameWidth == width && frame->gameHeight == height &&
                 frame->captureWidth == width*84/100 && frame->captureHeight == height*32/100,
                 "Mayhem capture matches the resized backbuffer");
         };
-        checkResolution(960,540,540,2);
-        checkResolution(2560,1440,566,3);
-        puts("PASS: Mayhem sizing, collapsed docking, and pre-overlay capture at 1280x720, 960x540 and 2560x1440");
+        checkResolution(960,540,280,495,2);
+        checkResolution(2560,1440,427,755,3);
+        checkResolution(1366,768,280,495,4);
+        checkResolution(1920,1080,320,566,5);
+        checkResolution(3440,1440,427,755,6);
+        checkResolution(3840,2160,560,991,7);
+        frame->mayhemEnabled=0;
+        auto idleAux=reinterpret_cast<Auxiliary*>(reinterpret_cast<unsigned char*>(frame)+AuxOffset);
+        idleAux->flags=16;
+        auto idle=frame->renderedFrames;
+        for(int i=0;i<10;++i) present();
+        Check(frame->renderedFrames==idle && !frame->hitRegionCount,"input-only idle skips all drawing");
+        puts("PASS: Mayhem sizing, docking, capture 540p/720p/768p/1080p/1440p/ultrawide/4K and idle rendering");
         DestroyWindow(window);
         UnmapViewOfFile(frame); CloseHandle(mapping); CloseHandle(mutex);
         return 0;
@@ -310,7 +320,7 @@ int main(int argc, char** argv) {
     setPointer(0,0,TRUE); present(); present();
     Check(!*augmentTooltip(),"augment description hides when pointer leaves");
     RECT headerPanel{}; Check(region(0,&headerPanel),"get expanded panel hit region");
-    const POINT headerClicks[]={{5,5},{45,23},{220,23},{350,23},{45,50}};
+    const POINT headerClicks[]={{5,5},{45,23},{220,23},{headerPanel.right-headerPanel.left-6,23},{45,45}};
     for(const auto& point:headerClicks) {
         setPointer(headerPanel.left+point.x,headerPanel.top+point.y,TRUE);
         present(); SendMessageW(window,WM_LBUTTONDOWN,MK_LBUTTON,0); present();
@@ -353,6 +363,8 @@ int main(int argc, char** argv) {
     present(); present(); checkCenterPixel(37, 173, 99);
     Check(GetForegroundWindow() == originalForeground && frame->hitRegionCount == 0, "jungle map keeps focus and passes input through");
     aux->flags = 1; present(); present(); checkCenterPixel(255, 0, 0);
+    std::fill_n(battlePixels, 4, 0xff00ff00u); ++aux->battleVersion;
+    present(); present(); checkCenterPixel(0,255,0);
     aux->flags = 0; present(); present(); checkCenterPixel(25, 51, 76);
     puts("PASS: jungle route and battle bitmaps use independent textures, hide cleanly, and preserve focus");
     frame->mayhemEnabled=0; aux->flags=2|4|8;
@@ -511,7 +523,8 @@ int main(int argc, char** argv) {
     int scaledTotal=0;
     for(int i=0;i<10;i++){raw=originalRaw;raw.data.mouse.usButtonData=1;maskRaw(&raw,sizeof(raw));scaledTotal+=static_cast<SHORT>(raw.data.mouse.usButtonData);}
     Check(scaledTotal==3,"high resolution wheel retains fractional movement at 30 percent sensitivity");
-    aux->flags=16; present(); present(); setPointer(picker.left+35,picker.top+100,TRUE);
+    aux->flags=16; present(); auto idleFrames=frame->renderedFrames; present();
+    Check(frame->renderedFrames==idleFrames && !frame->hitRegionCount,"camera only skips rendering"); setPointer(picker.left+35,picker.top+100,TRUE);
     PostMessageW(window,WM_MOUSEWHEEL,MAKEWPARAM(0,WORD(-WHEEL_DELTA)),0); present(); present();
     Check(gameWheelMessages==2 && aux->cameraWheel==0,"camera wheel remains active with Home panel hidden");
     PostMessageW(window,WM_MBUTTONDOWN,MK_MBUTTON,0); PostMessageW(window,WM_MBUTTONUP,0,0); present(); present();

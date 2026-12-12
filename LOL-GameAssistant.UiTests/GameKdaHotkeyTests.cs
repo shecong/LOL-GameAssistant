@@ -108,11 +108,13 @@ public sealed class GameKdaHotkeyTests
         Assert.Equal("F9", old.GameKdaHotkey);
         Assert.True(old.GameKdaOnePlayerPerLine);
         Assert.False(old.GameKdaAnnouncementEnabled);
+        Assert.False(old.MayhemAutoScanEnabled);
         var mapper = typeof(WindowHoldController).Assembly.GetType("LOL_GameAssistant.Infrastructure.Settings.LegacySettingsMapper")!;
-        var domain = new AssistantSettings { GameKdaHotkeyEnabled = false, GameKdaHotkey = "F10", GameKdaCustomRemarks = new() { ["Lower"] = "句子一\n句子二 {kda}" } };
+        var domain = new AssistantSettings { MayhemAutoScanEnabled = true, GameKdaHotkeyEnabled = false, GameKdaHotkey = "F10", GameKdaCustomRemarks = new() { ["Lower"] = "句子一\n句子二 {kda}" } };
         var saved = (SettingConfig)mapper.GetMethod("ToLegacy")!.Invoke(null, [domain])!;
         var restored = JsonConvert.DeserializeObject<SettingConfig>(JsonConvert.SerializeObject(saved))!;
         var result = (AssistantSettings)mapper.GetMethod("ToDomain")!.Invoke(null, [restored])!;
+        Assert.True(result.MayhemAutoScanEnabled);
         Assert.False(result.GameKdaHotkeyEnabled);
         Assert.Equal("F10", result.GameKdaHotkey);
         Assert.Equal(domain.GameKdaCustomRemarks["Lower"], result.GameKdaCustomRemarks["Lower"]);

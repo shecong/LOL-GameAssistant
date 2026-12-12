@@ -136,7 +136,8 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
     private void PageVisibleChanged(object? sender, EventArgs e)
     {
         _syncingEnabled = true; try { _enabled.Checked = _core.Enabled; } finally { _syncingEnabled = false; }
-        UpdateButtons(); if (Visible) _ = UpdatePreviewAsync();
+        UpdateButtons();
+        if (Visible) { _ = UpdatePreviewAsync(); _ = LoadSkinPopularityAsync(); }
     }
 
     private void SkinEngineChanged()
@@ -354,8 +355,8 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
             SelectSkinInControls(CurrentSkinEntry(), clearSearch: changed);
             if (changed) _status.Text = UiLanguage.T("已连接。请选择条目；状态核验不替代画面和技能验收。");
             await ApplyRememberedSkinAsync(result, revision, token);
-            _ = LoadSkinPopularityAsync();
-            _ = UpdatePreviewAsync();
+            if (Visible || _skinPicker?.OverlayVisible == true) _ = LoadSkinPopularityAsync();
+            if (Visible) _ = UpdatePreviewAsync();
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
@@ -486,6 +487,8 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
                 "object_skin_layer_not_verified" => "对象皮肤层未通过校验，本次未写入。请重新读取后再试。",
                 "ward_skin_not_in_catalog" => "该眼位皮肤不在当前版本的目录中，请重新读取眼位列表。",
                 "request_outcome_unknown" => "请求结果未确认，动作可能已执行。请读取状态，勿自动重试。",
+                "standard_windows_hook_rejected" when core.Details?.TargetProtected == true =>
+                    "游戏进程拒绝核心注入：客户端反作弊（Vanguard/ACE）拦截了用户态窗口钩子，请改用内核中继（需已签名驱动）或文件换肤。",
                 "standard_windows_hook_rejected" => "Windows 拒绝核心连接，未继续加载。",
                 "message_post_failed" when core.Details?.Win32 == 5 => "核心消息被拒绝访问。请检查助手与游戏的权限级别，以及网吧管控策略。",
                 "message_post_failed" => "向游戏线程发送消息失败，请查看诊断日志中的 Win32 错误码。",

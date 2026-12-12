@@ -75,6 +75,9 @@ internal sealed class RewardSelectionForm : BorderlessAntdWindow, IThemeAware
                 string[] lines = source.Message.Split('\n', 2);
                 _content.Controls.Add(new AntdUI.Label { Text = $"{source.Source}：{lines[0]}", Width = 650, TextMultiLine = true, Height = source.Source == "好运魄罗" || source.OfficialUrl != null ? 110 : 52 });
                 if (source.OfficialUrl is "https://jcc.qq.com/act/activityCenter2308/"
+                    or "https://lol.qq.com/act/a20261115champion/index.html#icon"
+                    or "https://lol.qq.com/act/a20261115champion/index.html"
+                    or "https://lol.qq.com/act/a20261111support/index.html"
                     or "https://lol.qq.com/act/a20261015matchs16/index.html"
                     or "https://lol.qq.com/act/a20261022musicseason/index.html"
                     or "https://lol.qq.com/act/a20261014lplevent/index.html")

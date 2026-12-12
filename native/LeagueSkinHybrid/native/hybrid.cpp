@@ -129,6 +129,7 @@ int main(int argc, char** argv) {
 		for (const char* p = session;*p;p++) if (!((*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'f'))) return error("invalid_session", ERROR_INVALID_PARAMETER);
 	}
 	if (!discoverGameWindow())return error("game_window_not_found", ERROR_NOT_FOUND, "window_discovery");
+	if (!gameWindowReady() && !waitReadyGameWindow(12, 250))return error("game_window_not_ready", ERROR_INVALID_WINDOW_HANDLE, "window_discovery");
 	DWORD pid = windowDiscovery.selected.pid, thread = windowDiscovery.selected.thread;uint64_t nonce = 0;
 	if (BCryptGenRandom(nullptr, (PUCHAR)&nonce, sizeof(nonce), BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0) return error("nonce_failed", ERROR_INVALID_DATA);
 	diagnosticPid = pid;diagnosticThread = thread;diagnosticNonce = nonce;

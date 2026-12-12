@@ -15,9 +15,9 @@ public sealed partial class LcuClientFeatureService
         MallSession Session, TencentClientIdentity Identity);
     private sealed record PoroActivity(string Id, string Department, Uri Endpoint, JObject Flows, string? Sdid);
 
-    private async Task<PoroScan> ScanPoroRewardsAsync(CancellationToken token)
+    private async Task<PoroScan> ScanPoroRewardsAsync(CancellationToken token, MallSession? currentSession = null)
     {
-        var session = await GetMallSession(token).ConfigureAwait(false);
+        var session = currentSession ?? await GetMallSession(token).ConfigureAwait(false);
         var identity = await _poroRpc.GetIdentityAsync(token).ConfigureAwait(false);
         ValidatePoroIdentity(session, identity);
         string month = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(8)).ToString("yyyyMM", CultureInfo.InvariantCulture);
@@ -60,18 +60,26 @@ public sealed partial class LcuClientFeatureService
         if (rawStatus is JObject status)
         {
             if (status.Value<bool?>("expire") == null) state = "状态待确认";
-            else if (status.Value<bool?>("expire") == true) state = "已过期";
+            else if (status.Value<bool?>("expire") == true)
+            {
+                // 官网 checkReceived 只认本周期的使用记录；上月已用完不代表本月礼包过期。
+                if (eligible && stage != "0" && status["freeze"]?.ToString() is null or "0"
+                    && status["total"]?.ToString() == "1" && status["used"]?.ToString() == "1"
+                    && status["remain"]?.ToString() == "0")
+                { state = "可领取"; canClaim = true; }
+                else state = eligible ? "状态待确认" : "尚未达成";
+            }
             else if (int.TryParse(status["used"]?.ToString(), out int used)
                 && int.TryParse(status["total"]?.ToString(), out int total)
                 && int.TryParse(status["remain"]?.ToString(), out int remain) && total > 0 && used >= 0 && remain >= 0)
             {
                 if (used == total && remain == 0) state = "已领取";
-                else if (eligible && remain > 0) { state = "可领取"; canClaim = true; }
+                else if (eligible && remain > 0 && used + (long)remain == total && status["freeze"]?.ToString() is null or "0") { state = "可领取"; canClaim = true; }
                 else state = eligible ? "状态待确认" : "尚未达成";
             }
             else state = "状态待确认";
         }
-        else if (rawStatus == null && eligible) { state = "可领取"; canClaim = true; }
+        else if ((rawStatus == null || rawStatus.Type == JTokenType.Null) && eligible) { state = "可领取"; canClaim = true; }
         return new(stage, gift.Value<string>("name") ?? $"好运魄罗 {stage} 天礼包", description, state, canClaim);
     }
 
@@ -133,7 +141,10 @@ public sealed partial class LcuClientFeatureService
             ["iArea"] = session.Area.ToString(CultureInfo.InvariantCulture),
             ["action"] = "GetClaimStatus"
         }, token).ConfigureAwait(false);
-        return result.SelectToken("GetClaimStatus.msg") as JObject ?? throw new InvalidOperationException("魄罗领取状态暂不可用");
+        if (result.SelectToken("GetClaimStatus.msg") is not JObject status
+            || status["initial_finished"]?.Type != JTokenType.Boolean)
+            throw new InvalidOperationException("魄罗领取状态暂不可用");
+        return status;
     }
 
     private async Task<PoroActivity> GetPoroActivityAsync(string id, CancellationToken token)
@@ -183,11 +194,9 @@ public sealed partial class LcuClientFeatureService
         if (config.Flows.Property("f_" + flow) == null) throw new InvalidOperationException("当前活动未开放该领取流程");
         fields["iActivityId"] = config.Id; fields["iFlowId"] = flow;
         fields["sServiceType"] = "lol"; fields["sServiceDepartment"] = config.Department; fields["xhr"] = "1";
-        // 官方 AMS CSRF 算法，来自当前客户端 Cookie relay；不使用过期或人工填写的登录凭据。
-        string key = session.Cookie[(session.Cookie.IndexOf("skey=", StringComparison.Ordinal) + 5)..];
-        uint hash = 5381;
-        foreach (char ch in key) hash = unchecked(hash * 33 + ch);
-        fields["g_tk"] = (hash & 0x7fffffff).ToString(CultureInfo.InvariantCulture);
+        // 与官网 Milo 的 ameCSRFToken 一致：开放登录仍携带当前账号的 OAuth Cookie，
+        // AMS 表单使用 SDK 的无 skey 默认值，不能套用商城的 access_token 散列。
+        fields["g_tk"] = session.HasSkey ? MallCsrf(session) : TencentDjb("a1b2c3");
         string query = "?ameVersion=0.3&sServiceType=lol&iActivityId=" + config.Id
             + "&sServiceDepartment=" + Uri.EscapeDataString(config.Department) + "&isXhrPost=true";
         if (!string.IsNullOrEmpty(config.Sdid)) query += "&sSDID=" + Uri.EscapeDataString(config.Sdid);

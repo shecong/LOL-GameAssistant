@@ -110,6 +110,26 @@ public sealed class BattleOverlayTests
             });
 
     [Fact]
+    public void HiddenBattleOverlayDoesNotPollUntilFirstHoldAndStopsOnRelease() => MatchListScrollingTests.OnUiThread(() =>
+    {
+        int calls = 0;
+        var lobby = Proxy<ILobbyService>((_, _) => { calls++; return Task.FromResult<ActiveGameSnapshot?>(null); });
+        var live = Proxy<ILiveClientGameStateService>((_, _) => Task.FromResult<IReadOnlyList<LiveScoreboardPlayer>?>(null));
+        using var overlay = new BattleOverlayController(lobby, null!, live, null!, null!);
+        var timer = (System.Windows.Forms.Timer)typeof(BattleOverlayController)
+            .GetField("_timer", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(overlay)!;
+        overlay.StartTracking();
+        Assert.False(timer.Enabled);
+        Assert.Equal(0, calls);
+        overlay.ShowForGame(new Rectangle(0, 0, 1280, 720), "F10");
+        Assert.True(timer.Enabled);
+        Assert.Equal(1, calls);
+        overlay.Hide();
+        Assert.False(timer.Enabled);
+        Assert.False(overlay.OverlayVisible);
+    });
+
+    [Fact]
     public void PendingLcuRosterDoesNotBlockCurrentSpellsAndLocalRoster() => MatchListScrollingTests.OnUiThread(() =>
             {
                 var pending = new TaskCompletionSource<ActiveGameSnapshot?>();

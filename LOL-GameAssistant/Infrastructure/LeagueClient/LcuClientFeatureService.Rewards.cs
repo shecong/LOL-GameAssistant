@@ -90,12 +90,17 @@ public sealed partial class LcuClientFeatureService
         });
         await Scan("好运魄罗", async () =>
         {
-            var scan = await ScanPoroRewardsAsync(cancellationToken).ConfigureAwait(false);
+            var session = await GetMallSession(cancellationToken).ConfigureAwait(false);
+            PoroScan scan;
+            try { scan = await ScanPoroRewardsAsync(cancellationToken, session).ConfigureAwait(false); }
+            catch (Exception ex) when (!session.HasSkey && !cancellationToken.IsCancellationRequested && ex is HttpRequestException
+                or InvalidOperationException or JsonException or OperationCanceledException or System.Net.WebSockets.WebSocketException)
+            { return await PreviewPoroMonthAsync(cancellationToken).ConfigureAwait(false); }
             foreach (var gift in scan.Gifts.Where(g => g.CanClaim))
                 rewards.Add(new($"poro:{scan.Month}:{gift.Stage}", gift.Name, 0, [])
                 { Source = "好运魄罗", RequiresSelection = false, MinimumSelections = 0, Description = gift.Description });
             return $"本月已签到 {scan.Days} 天，可领取 {scan.Gifts.Count(g => g.CanClaim)} 组礼包\n" +
-                string.Join("\n", scan.Gifts.Select(g => $"{(g.Stage == "0" ? "掌盟礼包" : g.Stage + " 天礼包")}：{g.Name}（{g.State}）"));
+                string.Join("\n", scan.Gifts.Select(g => $"{(g.Stage == "0" ? "掌盟礼包" : g.Stage + " 天礼包")}：{g.Name}（{g.State}） {g.Description}"));
         });
         PalmDirectory? palmDirectory = null;
         await Scan("掌盟活动目录", async () =>
@@ -103,6 +108,8 @@ public sealed partial class LcuClientFeatureService
             palmDirectory = await ScanPalmDirectoryAsync(cancellationToken).ConfigureAwait(false);
             return palmDirectory.Status.Message;
         });
+        if (palmDirectory != null)
+            await AddPalmMatchHintsAsync(palmDirectory.Activities, sources, cancellationToken).ConfigureAwait(false);
         foreach (var activity in PalmEvents.Where(e => palmDirectory?.Activities.Any(uri => MatchesPalmEvent(uri, e)) == true))
             await Scan(activity.Name, async () =>
             {
@@ -124,6 +131,120 @@ public sealed partial class LcuClientFeatureService
                 or System.Net.WebSockets.WebSocketException or FormatException or ArgumentException or OverflowException)
             { sources.Add(new(source, "扫描未完成，接口或登录态暂不可用")); }
         }
+    }
+
+    // 仅用公开月表展示门槛；不发起签到，也不把目录当成账号可领列表。
+    private async Task<string> PreviewPoroMonthAsync(CancellationToken token)
+    {
+        const string note = "赏金任务完成后自动到账。签到请看「喜庆魄罗的礼物」；账号查询未完成，签到天数和领取记录未确认。";
+        string month = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(8)).ToString("yyyyMM", System.Globalization.CultureInfo.InvariantCulture);
+        try
+        {
+            var data = await ReadPoroObjectAsync(new Uri($"https://lol.qq.com/act/a20170405signin/publish/LOL_SignInReward_{month}.js"),
+                "LOLSignInReward", token).ConfigureAwait(false);
+            if (data["date"]?.ToString() != month || data["stage-reward"] is not JArray stages || stages.Count == 0)
+                return note + " 月表未确认。";
+            var lines = new List<string> { note, $"{month} 官方月表（非领取状态）" };
+            foreach (var gift in stages.OfType<JObject>())
+                if (int.TryParse(gift["stage"]?.ToString(), out int days) && days is >= 1 and <= 31)
+                    lines.Add($"累计 {days} 天：{ToPoroGift(gift, days.ToString(), false, null).Description}");
+            if (data["initial-reward"] is JObject initial)
+                lines.Add("掌盟独立礼包：" + ToPoroGift(initial, "0", false, null).Description);
+            return string.Join("\n", lines);
+        }
+        catch (Exception e) when (!token.IsCancellationRequested && e is HttpRequestException or JsonException or InvalidOperationException or OperationCanceledException or ArgumentException)
+        { return note + " 月表读取失败。"; }
+    }
+
+    // 两个活动按北京时间区分统计起点。仅计算能辨认的匹配对局，不能代替官方记录。
+    internal static (int Games, int Wins) CountPalmGames(JArray games, int startDay)
+    {
+        long from = new DateTimeOffset(2026, 11, startDay, 0, 0, 0, TimeSpan.FromHours(8)).ToUnixTimeMilliseconds();
+        long until = new DateTimeOffset(2026, 12, 21, 0, 0, 0, TimeSpan.FromHours(8)).ToUnixTimeMilliseconds();
+        return CountMatchedGames(games, from, until);
+    }
+
+    internal static (int Games, int Wins) CountMatchedGames(JArray games, long from, long until)
+    {
+        var ids = new HashSet<long>();
+        int wins = 0;
+        foreach (var g in games.OfType<JObject>())
+        {
+            if (!long.TryParse(g["gameCreation"]?.ToString(), out var time) || time < from || time >= until
+                || !long.TryParse(g["gameId"]?.ToString(), out var id) || id <= 0
+                || g["gameType"]?.ToString() != "MATCHED_GAME"
+                || g["queueId"]?.ToString() is not ("2400" or "450" or "420" or "430" or "440")
+                || !int.TryParse(g["gameDuration"]?.ToString(), out int duration) || duration < 300
+                || g["participants"] is not JArray { Count: 1 } players || players[0] is not JObject player
+                || player["stats"] is not JObject stats || stats["gameEndedInEarlySurrender"]?.ToString() != "False"
+                || stats["leaver"]?.ToString() == "True" || stats["win"]?.Type != JTokenType.Boolean || !ids.Add(id)) continue;
+            if (stats.Value<bool>("win")) wins++;
+        }
+        return (ids.Count, wins);
+    }
+
+    private async Task AddPalmMatchHintsAsync(IReadOnlyList<Uri> urls, List<ClientRewardSourceStatus> sources, CancellationToken token)
+    {
+        const string cup = "https://lol.qq.com/act/a20261115champion/index.html";
+        const string cheer = "https://lol.qq.com/act/a20261111support/index.html";
+        bool showCup = urls.Any(u => u.GetLeftPart(UriPartial.Path) == cup);
+        bool showCheer = urls.Any(u => u.GetLeftPart(UriPartial.Path) == cheer);
+        if (!showCup && !showCheer) return;
+        JArray? games = null;
+        try
+        {
+            if (await ReadRewardJson("/lol-summoner/v1/current-summoner", token) is JObject me
+                && me.Value<string>("puuid") is { Length: > 0 } id)
+            {
+                string path = $"/lol-match-history/v1/products/lol/{Uri.EscapeDataString(id)}/matches?begIndex=0&endIndex=20";
+                games = (await ReadRewardJson(path, token))?.SelectToken("games.games") as JArray;
+            }
+        }
+        catch (Exception e) when (!token.IsCancellationRequested && e is HttpRequestException or JsonException or InvalidOperationException or OperationCanceledException or ArgumentException or FormatException)
+        { /* 战绩不可用时仍提供官方入口。 */ }
+        token.ThrowIfCancellationRequested();
+        const string check = "仅供估算，请在官方页核对绑定大区和领取记录。";
+        if (showCup)
+        {
+            string progress = games == null ? "战绩不可用" : $"近期识别到 {CountPalmGames(games, 19).Games} 场";
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            var recent = games == null ? 0 : CountMatchedGames(games, now - 604800000L, now).Wins;
+            string inventory = "库存未确认";
+            try
+            {
+                var icons = await ReadRewardJson("/lol-inventory/v2/inventory/SUMMONER_ICON", token);
+                var emotes = await ReadRewardJson("/lol-inventory/v2/inventory/EMOTE", token);
+                inventory = ChampionInventory(icons, emotes);
+            }
+            catch (Exception e) when (!token.IsCancellationRequested && e is HttpRequestException or JsonException or InvalidOperationException or OperationCanceledException or ArgumentException or FormatException)
+            { /* 不能把库存查询失败解释为未拥有。 */ }
+            token.ThrowIfCancellationRequested();
+            string wins = games == null ? "战绩未确认" : $"近 7 天识别到 {recent} 胜";
+            sources.Add(new("冠军纪念图标与表情", $"{wins}（本区需 1 胜）。{inventory}。是否可领以官方页为准。") { OfficialUrl = cup + "#icon" });
+            sources.Add(new("BLG 夺冠庆典", $"{progress}；皮肤和图标各需 1 场，臻彩需 2 场。{check}") { OfficialUrl = cup });
+        }
+        if (showCheer)
+        {
+            string progress = games == null ? "战绩不可用" : $"近期识别到 {CountPalmGames(games, 9).Wins} 胜";
+            sources.Add(new("BLG 决赛助威", $"{progress}；随机皮肤需 3 胜。{check}") { OfficialUrl = cheer });
+        }
+    }
+
+    internal static string ChampionInventory(JToken? icons, JToken? emotes)
+    {
+        if (icons is not JArray { Count: > 0 } a || emotes is not JArray { Count: > 0 } b)
+            return "库存未确认";
+        var missing = new List<string>();
+        // 16.24 本地 summoner-icons / summoner-emotes 目录中的纪念道具。
+        foreach (var (items, id, name) in new[] { (a, 7356, "总决赛图标"), (b, 5237, "总决赛表情"),
+            (a, 7124, "先锋赛图标"), (b, 5071, "先锋赛表情") })
+        {
+            if (!items.OfType<JObject>().Any(i => i["itemId"]?.Type == JTokenType.Integer && i["ownershipType"] != null))
+                return "库存未确认";
+            if (!items.OfType<JObject>().Any(i => i["itemId"]?.ToString() == id.ToString() && i["ownershipType"]?.ToString() == "OWNED"))
+                missing.Add(name);
+        }
+        return missing.Count == 0 ? "四件均已拥有" : "库存未见：" + string.Join("、", missing);
     }
 
     private static string RewardState(string? state) => state switch
@@ -157,7 +278,7 @@ public sealed partial class LcuClientFeatureService
             : "战令领取请求已提交，最终状态未确认，请重新扫描");
     }
 
-    private sealed record MallSession(string Cookie, string Uin, int Area, string Platform);
+    private sealed record MallSession(string Cookie, string Uin, int Area, string Platform, string Csrf, bool HasSkey);
 
     private async Task<MallSession> GetMallSession(CancellationToken token)
     {
@@ -197,13 +318,38 @@ public sealed partial class LcuClientFeatureService
             "BGP2" => 31,
             _ => 0
         };
+        if (area == 0) throw new InvalidOperationException("当前区服或腾讯登录态未确认");
         var relay = await ReadRewardJson("/lol-tencent-cookie-relay/v1/tft-cookies", token) as JObject;
-        var cookies = relay?["https://apps.game.qq.com"] as JObject;
-        string? uin = cookies?.Value<string>("uin"), key = cookies?.Value<string>("skey");
-        if (area == 0 || string.IsNullOrWhiteSpace(uin) || string.IsNullOrWhiteSpace(key)
-            || uin.Any(c => !char.IsAsciiDigit(c) && c != 'o') || key.Any(c => c is '\r' or '\n' or ';'))
+        // 旧版 relay 直接给商城 Cookie；16.24 起只给 lol.qq.com 的开放令牌，商城接口同样接受。
+        var mall = relay?["https://apps.game.qq.com"] as JObject;
+        string? uin = mall?.Value<string>("uin"), key = mall?.Value<string>("skey");
+        if (SafeCookieValue(uin) && SafeCookieValue(key))
+            return new($"uin={uin}; skey={key}", uin!.TrimStart('o', '0'), area, platform!, key!, HasSkey: true);
+        var oauth = relay?["https://lol.qq.com"] as JObject;
+        string? access = oauth?.Value<string>("access_token"), openId = oauth?.Value<string>("openid");
+        string? appId = oauth?.Value<string>("appid"), accountType = oauth?.Value<string>("acctype") ?? "qc";
+        if (!SafeCookieValue(access) || !SafeCookieValue(openId) || !SafeCookieValue(appId) || !SafeCookieValue(accountType))
             throw new InvalidOperationException("当前区服或腾讯登录态未确认");
-        return new($"uin={uin}; skey={key}", uin.TrimStart('o', '0'), area, platform!);
+        // 商城 roleid 必须是 QQ 号：LCU 授权接口只给 accountId，真实 QQ 号从本机 RPCS 身份读取。
+        var identity = await _poroRpc.GetIdentityAsync(token).ConfigureAwait(false);
+        if (identity.AccountType != "1" || identity.Uin.Length == 0)
+            throw new InvalidOperationException("未确认当前登录的 QQ 账号");
+        string cookie = $"access_token={access}; openid={openId}; appid={appId}; acctype={accountType}";
+        return new(cookie, identity.Uin, area, platform!, access!, HasSkey: false);
+    }
+
+    /// <summary>Cookie 值只允许可见的单值字符，拼接时不会引入额外字段。</summary>
+    private static bool SafeCookieValue(string? value) => value is { Length: > 0 and <= 512 }
+        && value.All(c => !char.IsControl(c) && c is not (';' or ' ' or ','));
+
+    /// <summary>官方 g_tk/p_tk 算法：对 skey（令牌登录时为 access_token）做 DJB 散列。</summary>
+    private static string MallCsrf(MallSession session) => TencentDjb(session.Csrf);
+
+    private static string TencentDjb(string value)
+    {
+        uint hash = 5381;
+        foreach (char ch in value) hash = unchecked(hash * 33 + ch);
+        return (hash & 0x7fffffff).ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private async Task<JObject> MallRequest(MallSession session, Dictionary<string, string> fields, CancellationToken token)

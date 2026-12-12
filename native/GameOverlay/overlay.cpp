@@ -362,8 +362,8 @@ bool Initialize(IDXGISwapChain* chain, HWND window) {
     return true;
 }
 
-#include "panels.h"
 #include "pipeline.h"
+#include "panels.h"
 
 HRESULT RenderPresentation(const Presentation& call) {
     auto chain=call.chain; UINT flags=call.flags;
@@ -412,6 +412,18 @@ HRESULT RenderPresentation(const Presentation& call) {
             ReleaseMutex(current->mutex);
         }
     }
+    // Camera input alone needs the window binding, not a render pass.
+    const bool idle = !snapshot.mayhemEnabled && !(auxiliary.flags & ~16u) &&
+        !current->pendingCommand && !current->pendingAux &&
+        current->frame->captureRequest == current->frame->captureResponse;
+    if (idle) {
+        if (drawReady || regionCount) {
+            drawReady=false; acceptsMouse=false; regionCount=0;
+            current->frame->hitRegionCount=0;
+            current->frame->panelWidth=current->frame->panelHeight=0;
+        }
+        if (!cameraListening || (gameWindow && IsWindow(gameWindow))) return ForwardPresent(call,renderLock);
+    }
     DXGI_SWAP_CHAIN_DESC desc{}; DWORD pid = 0;
     if (FAILED(chain->GetDesc(&desc)) || !IsWindowVisible(desc.OutputWindow) || IsIconic(desc.OutputWindow))
         return ForwardPresent(call,renderLock);
@@ -424,6 +436,10 @@ HRESULT RenderPresentation(const Presentation& call) {
         ImGui::SetCurrentContext(previousContext); return ForwardPresent(call,renderLock);
     }
     ImGui::SetCurrentContext(gui);
+    if (idle) {
+        ImGui::SetCurrentContext(previousContext);
+        return ForwardPresent(call,renderLock);
+    }
     // Capture before drawing the panel, so OCR never reads its own recommendations.
     LONG request = current->frame->captureRequest;
     if (request > 0 && request != current->frame->captureResponse) {
@@ -466,7 +482,7 @@ HRESULT RenderPresentation(const Presentation& call) {
         lastTick=now;
         ImGui_ImplDX11_NewFrame(); ImGui::NewFrame();
         DrawPanels(*current,snapshot,auxiliary,scaleX,scaleY); ImGui::Render();
-        drawReady=true; nextUi=GetTickCount64()+33; builtRevision=snapshot.revision;
+        drawReady=true; nextUi=GetTickCount64()+(hovered || input ? 33 : 125); builtRevision=snapshot.revision;
         builtPointer=point; builtHovered=hovered; builtInteractive=interactive;
         ++current->frame->uiBuilds;
     }

@@ -320,7 +320,7 @@ namespace LOL_GameAssistant.BaseViewForm
         private async void AutoRefreshTick()
         {
             // 仅在对局标签页可见时刷新，避免后台频繁请求
-            if (Program.GameMain.IsLiveGameTabActive)
+            if (Program.GameMain.IsLiveGamePageVisible)
             {
                 await AddView();
             }
@@ -395,6 +395,9 @@ namespace LOL_GameAssistant.BaseViewForm
         public void RefreshKdaAnnouncements()
         {
             if (IsDisposed || Program.GameMain.gameFlowPhase is not (GameFlowPhase.ChampSelect or GameFlowPhase.InProgress)) return;
+            if (Program.GameMain.gameFlowPhase == GameFlowPhase.InProgress &&
+                !Program.GameMain.IsLiveGamePageVisible &&
+                !AppCompositionRoot.ApplicationSettingsStore.Load().GameKdaAnnouncementEnabled) return;
             _ = AddView(force: true);
         }
 
@@ -991,9 +994,13 @@ namespace LOL_GameAssistant.BaseViewForm
             }
             if (_gameAssessmentRoster.Count == 0)
             {
-                _ = AddView();
-                Program.GameMain.infoMsg.AddMsg("正在获取对局阵容，请加载完成后再次按 KDA 快捷键。");
-                return;
+                await AddView();
+                if (IsDisposed || Program.GameMain.gameFlowPhase != GameFlowPhase.InProgress || _gameAssessmentSending) return;
+                if (_gameAssessmentRoster.Count == 0)
+                {
+                    Program.GameMain.infoMsg.AddMsg("阵容尚未就绪，请稍后再按 KDA 快捷键。");
+                    return;
+                }
             }
             _gameAssessmentSending = true;
             int generation = _gameAssessmentGeneration;
@@ -1008,6 +1015,14 @@ namespace LOL_GameAssistant.BaseViewForm
                     return;
                 }
                 var settings = AppCompositionRoot.ApplicationSettingsStore.Load();
+                // A first hotkey press can now be the first roster load. Allow the cards to
+                // complete, but never send a delayed message after leaving this match.
+                for (int i = 0; i < 40 && !IsDisposed && generation == _gameAssessmentGeneration &&
+                    Program.GameMain.gameFlowPhase == GameFlowPhase.InProgress &&
+                    !_expectedGameAssessmentPuuids.All(p => _gameAssessments.ContainsKey(p)); i++)
+                    await Task.Delay(100);
+                if (IsDisposed || generation != _gameAssessmentGeneration ||
+                    Program.GameMain.gameFlowPhase != GameFlowPhase.InProgress) return;
                 await WaitForPremadeAnnouncementAsync();
                 if (IsDisposed || generation != _gameAssessmentGeneration ||
                     Program.GameMain.gameFlowPhase != GameFlowPhase.InProgress) return;

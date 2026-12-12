@@ -186,14 +186,16 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
 static DWORD diagnosticPid = 0, diagnosticThread = 0;
 static uint64_t diagnosticNonce = 0;
 static ULONGLONG diagnosticStart = GetTickCount64();
-static int error(const char* name, DWORD code, const char* stage = "transport", LONG phase = -1) {
+static int error(const char* name, DWORD code, const char* stage = "transport", LONG phase = -1, bool protectedTarget = false) {
 #ifdef _WIN64
 	const char* architecture = "x64";
 #else
 	const char* architecture = "x86";
 #endif
-	printf("{\"ok\":false,\"error\":\"%s\",\"stage\":\"%s\",\"win32\":%lu,\"pid\":%lu,\"thread_id\":%lu,\"request_id\":\"%016llx\",\"phase\":%ld,\"host_architecture\":\"%s\",\"elapsed_ms\":%llu",
-		name, stage, code, diagnosticPid, diagnosticThread, diagnosticNonce, phase, architecture, GetTickCount64() - diagnosticStart);
+	printf("{\"ok\":false,\"error\":\"%s\",\"stage\":\"%s\",\"win32\":%lu", name, stage, code);
+	if (protectedTarget)printf(",\"target_protected\":true");
+	printf(",\"pid\":%lu,\"thread_id\":%lu,\"request_id\":\"%016llx\",\"phase\":%ld,\"host_architecture\":\"%s\",\"elapsed_ms\":%llu",
+		diagnosticPid, diagnosticThread, diagnosticNonce, phase, architecture, GetTickCount64() - diagnosticStart);
 	if (activeHookTrace)printf(",\"hook_trace_available\":true,\"hook_callbacks\":%ld,\"hook_messages\":%ld,\"hook_stage\":\"%s\",\"hook_win32\":%ld",
 		activeHookTrace->callbacks, activeHookTrace->messages, hookStage(activeHookTrace->stage), activeHookTrace->win32);
 	printf(",\"message_route\":\"window\"");printWindowDiscovery();printf("}\n");return 1;
@@ -227,6 +229,20 @@ static int moduleState(DWORD pid) {
 	if (!loaded && code != ERROR_NO_MORE_FILES)return error("module_check_enumeration_failed", code);
 	loaded = loaded && running;
 	printf("{\"ok\":true,\"independent\":true,\"original_required\":false,\"pid\":%lu,\"game_running\":%s,\"module_loaded\":%s,\"module_unload_verified\":%s}\n", pid, running ? "true" : "false", loaded ? "true" : "false", loaded ? "false" : "true");return 0;
+}
+// A protected target (Vanguard/ACE) refuses SetWindowsHookEx with NULL and
+// GetLastError()==0, which is indistinguishable from a timing problem. Ask for the
+// rights the loader actually needs instead: a one-byte reservation that is released
+// immediately is the cheapest proof, and it reports the real denial (usually 5).
+static bool injectionDenied(DWORD pid, DWORD* code) {
+	HANDLE process = OpenProcess(PROCESS_VM_OPERATION | PROCESS_VM_WRITE, FALSE, pid);
+	if (!process) { *code = GetLastError(); return true; }
+	void* remote = VirtualAllocEx(process, nullptr, 1, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+	DWORD denied = remote ? ERROR_SUCCESS : GetLastError();
+	if (remote) VirtualFreeEx(process, remote, 0, MEM_RELEASE);
+	CloseHandle(process);
+	*code = denied;
+	return remote == nullptr;
 }
 // Mailbox delivery and the remote-thread fallback loader run only in the host.
 #ifdef SKIN_CORE_SELF_DRIVEN
@@ -280,6 +296,15 @@ int main(int argc, char** argv) {
 	if (argc == 3 && !strcmp(argv[1], "module-state")) {
 		int pid = 0;if (!integer(argv[2], 1, 2147483647, &pid))return error("invalid_process", ERROR_INVALID_PARAMETER);
 		return moduleState((DWORD)pid);
+	}
+	// Preflight: can a loader write into the live game at all? Answers before a hook is tried.
+	if (argc == 2 && !strcmp(argv[1], "target-access")) {
+		if (!discoverGameWindow())return error("game_window_not_found", ERROR_NOT_FOUND, "window_discovery");
+		DWORD denied = ERROR_SUCCESS;
+		bool blocked = injectionDenied(windowDiscovery.selected.pid, &denied);
+		printf("{\"ok\":true,\"independent\":true,\"original_required\":false,\"game_running\":true,\"pid\":%lu,\"injectable\":%s,\"win32\":%lu}\n",
+			windowDiscovery.selected.pid, blocked ? "false" : "true", denied);
+		return 0;
 	}
 	DWORD command = 99;int index = -1, gear = -1;const char* session = "";
 	if (argc == 2 && !strcmp(argv[1], "status")) command = 6;
@@ -348,10 +373,9 @@ int main(int argc, char** argv) {
 		for (const char* p = session;*p;p++) if (!((*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'f'))) return error("invalid_session", ERROR_INVALID_PARAMETER);
 	}
 	if (!discoverGameWindow())return error("game_window_not_found", ERROR_NOT_FOUND, "window_discovery");
-#ifdef SKIN_CORE_SELF_DRIVEN
 	// Loading screens expose a 1x1 recognized window; hooking that thread fails with Win32=0.
-	if (!gameWindowReady() && !waitReadyGameWindow(6, 250))return error("game_window_not_ready", ERROR_INVALID_WINDOW_HANDLE, "window_discovery");
-#endif
+	// Both backends wait for the real client area so a refused hook reports the target's denial.
+	if (!gameWindowReady() && !waitReadyGameWindow(12, 250))return error("game_window_not_ready", ERROR_INVALID_WINDOW_HANDLE, "window_discovery");
 	DWORD pid = windowDiscovery.selected.pid, thread = windowDiscovery.selected.thread;uint64_t nonce = 0;
 	if (BCryptGenRandom(nullptr, (PUCHAR)&nonce, sizeof(nonce), BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0) return error("nonce_failed", ERROR_INVALID_DATA);
 	diagnosticPid = pid;diagnosticThread = thread;diagnosticNonce = nonce;
@@ -392,7 +416,14 @@ int main(int argc, char** argv) {
 					// bridge with a remote thread instead and drive it through the mailbox.
 					delivered = remoteThreadLoad(pid, path) && waitMailbox(pid, 4000) && postMailbox(pid, nonce);
 #endif
-					if (!delivered) result = error("standard_windows_hook_rejected", firstError ? firstError : GetLastError(), "hook_install");
+					if (!delivered) {
+						// GetLastError()==0 after a refused hook says nothing; a one-byte remote
+						// reservation reports the target's real denial (5 for Vanguard/ACE clients).
+						DWORD denied = ERROR_SUCCESS;
+						bool blocked = injectionDenied(pid, &denied);
+						result = error("standard_windows_hook_rejected",
+							blocked && denied ? denied : (firstError ? firstError : GetLastError()), "hook_install", -1, blocked);
+					}
 				}
 			}
 			if (hook && !delivered) {

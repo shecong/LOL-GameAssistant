@@ -83,9 +83,9 @@ static bool discoverGameWindow() {
 	if (!EnumWindows(collectGameWindow, (LPARAM)&info)) { info.state = "window_enumeration_failed";info.win32 = GetLastError();return false; }
 	return selectGameWindow(info);
 }
-#ifdef SKIN_CORE_SELF_DRIVEN
 // A recognized window that is still 1x1 means the game window is being created (loading
 // screen). Hooking that thread returns NULL with GetLastError()==0, so wait for a real size.
+// Both backends use the gate: a refused hook must be reported after the client area exists.
 static bool gameWindowReady() {
 	auto& item = windowDiscovery.selected;
 	return item.window != nullptr && item.width >= 64 && item.height >= 64;
@@ -97,6 +97,7 @@ static bool waitReadyGameWindow(int attempts, DWORD delayMs) {
 	}
 	return false;
 }
+#ifdef SKIN_CORE_SELF_DRIVEN
 // The window can be recreated while the runtime signature scan runs (~2s). Re-read the
 // owning thread; callers must refuse the retry when the process itself changed.
 static bool refreshGameWindowThread(DWORD* pid, DWORD* thread) {

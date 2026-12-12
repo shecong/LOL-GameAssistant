@@ -231,6 +231,7 @@ namespace LOL_GameAssistant.Entity
         public bool AutoApplyRuneBuild { get; set; }
 
         [JsonProperty("mayhemOverlayEnabled")]
+        public bool MayhemAutoScanEnabled { get; set; }
         public bool MayhemOverlayEnabled { get; set; } = true;
 
         [JsonProperty("champSelectCompanionEnabled")]

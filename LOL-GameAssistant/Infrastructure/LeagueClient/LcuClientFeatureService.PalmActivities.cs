@@ -66,9 +66,9 @@ public sealed partial class LcuClientFeatureService
         var config = context.Config;
         fields["iActivityId"] = config.Id; fields["iFlowId"] = context.Event.Flows[alias];
         fields["sServiceType"] = "lol"; fields["sServiceDepartment"] = config.Department; fields["xhr"] = "1";
-        string key = context.Session.Cookie[(context.Session.Cookie.IndexOf("skey=", StringComparison.Ordinal) + 5)..];
-        uint hash = 5381; foreach (char ch in key) hash = unchecked(hash * 33 + ch);
-        fields["g_tk"] = (hash & 0x7fffffff).ToString(CultureInfo.InvariantCulture);
+        // 令牌登录不再下发 skey，活动网关的 g_tk 校验没有可用密钥。
+        if (!context.Session.HasSkey) throw new InvalidOperationException("当前客户端登录态已切换为令牌，活动网关未提供 skey");
+        fields["g_tk"] = MallCsrf(context.Session);
         string query = $"?ameVersion=0.3&sServiceType=lol&iActivityId={config.Id}&sServiceDepartment={config.Department}&isXhrPost=true&sSDID={config.Sdid}";
         using var request = new HttpRequestMessage(HttpMethod.Post, config.Endpoint.AbsoluteUri + query);
         request.Headers.TryAddWithoutValidation("Cookie", context.Session.Cookie);

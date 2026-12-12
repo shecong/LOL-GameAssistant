@@ -137,13 +137,34 @@ public sealed class PoroRewardTests
         { Assert.Equal(Identity, expected); Stage = stage; Signatures++; return Task.FromResult(new TencentRewardSignature("0123456789", 1792630000000, new string('a', 32))); }
     }
 
+    [Fact]
+    public async Task OpenLoginScansAndRechecksStageAfterClaim()
+    {
+        var handler = new PoroHttp { OpenLogin = true };
+        using var http = new HttpClient(handler);
+        var rpc = new Rpc();
+        var service = new LcuClientFeatureService(new Sender { OpenLogin = true }, http, rpc);
+        var scan = await service.ScanRewardsAsync();
+        Assert.Equal($"poro:{Month}:3", Assert.Single(scan.Rewards).GrantId);
+        Assert.Contains(scan.Sources, s => s.Source == "好运魄罗" && s.Message.Contains("7 天礼包") && !s.Message.Contains("已过期"));
+        Assert.Equal(0, handler.Claims);
+        var result = await service.ClaimRewardAsync($"poro:{Month}:3", []);
+        Assert.True(result.Succeeded);
+        Assert.Contains("已核对", result.Message);
+        Assert.False((await service.ClaimRewardAsync($"poro:{Month}:3", [])).Succeeded);
+        Assert.Equal(1, handler.Claims);
+        Assert.Equal(1, rpc.Signatures);
+    }
+
     private sealed class Sender : ILcuRequestSender
     {
-        public bool ChangeCookie; private int _sessions;
+        public bool ChangeCookie, OpenLogin; private int _sessions;
 
         public Task<string?> GetStringAsync(string endpoint, CancellationToken cancellationToken = default) => Task.FromResult<string?>(endpoint switch
         {
             "/lol-rso-auth/v1/authorization" => "{\"currentPlatformId\":\"HN1\"}",
+            "/lol-tencent-cookie-relay/v1/tft-cookies" when OpenLogin =>
+                """{"https://lol.qq.com":{"access_token":"dummy","openid":"dummy","appid":"123","acctype":"qc"}}""",
             "/lol-tencent-cookie-relay/v1/tft-cookies" => "{\"https://apps.game.qq.com\":{\"uin\":\"o0012345\",\"skey\":\"" + (ChangeCookie && ++_sessions > 1 ? "new-session" : "dummy") + "\"}}",
             "/lol-rewards/v1/grants" or "/lol-event-hub/v1/events" => "[]",
             _ => null
@@ -163,7 +184,7 @@ public sealed class PoroRewardTests
     private sealed class PoroHttp : HttpMessageHandler
     {
         public int Claims, Requests, Posts;
-        public bool InitialEligible, Reject, UnknownOutcome, Frozen;
+        public bool OpenLogin, InitialEligible, Reject, UnknownOutcome, Frozen;
         public string? ClaimFlow;
         public string Endpoint = "x7m3.ams.game.qq.com/ams/ame/amesvr";
         private bool _claimed, _initialClaimed;
@@ -205,14 +226,20 @@ public sealed class PoroRewardTests
                 Assert.Equal("x7m3.ams.game.qq.com", request.RequestUri.Host);
                 Assert.Contains("iActivityId=", request.RequestUri.Query);
                 Assert.Contains("sServiceDepartment=group_6", request.RequestUri.Query);
-                Assert.Contains("skey=dummy", request.Headers.GetValues("Cookie").Single());
+                Assert.Contains(OpenLogin ? "access_token=dummy" : "skey=dummy", request.Headers.GetValues("Cookie").Single());
                 var form = (await request.Content!.ReadAsStringAsync(cancellationToken)).Split('&').Select(s => s.Split('=', 2))
                     .ToDictionary(p => Uri.UnescapeDataString(p[0]), p => Uri.UnescapeDataString(p[1].Replace('+', ' ')));
+                if (OpenLogin) Assert.Equal("1842395457", form["g_tk"]);
                 Assert.Equal("lol", form["sServiceType"]); Assert.Equal("1", form["xhr"]);
                 if (form.GetValueOrDefault("action") == "SignIn") body = Envelope(new JObject { ["SignIn"] = new JObject { ["msg"] = "1,2,3" } });
                 else if (form.GetValueOrDefault("action") == "GetClaimStatus")
                 {
                     var status = new JObject { ["initial_finished"] = InitialEligible, ["1"] = Claimed() };
+                    if (OpenLogin)
+                    {
+                        status["3"] = Claimed(); status["3"]!["expire"] = true;
+                        status["7"] = Claimed(); status["7"]!["expire"] = true;
+                    }
                     if (_claimed) status["3"] = Claimed();
                     else if (Frozen) status["3"] = new JObject { ["used"] = 0, ["total"] = 1, ["remain"] = 0, ["freeze"] = 1, ["expire"] = false };
                     if (_initialClaimed) status["initial"] = Claimed();

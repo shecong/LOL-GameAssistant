@@ -52,8 +52,7 @@ public sealed partial class SkinToolsForm
             SelectSkinInControls(entries.FirstOrDefault(entry => entry.SkinNum == remembered?.SkinNum) ?? entries.FirstOrDefault(), true);
             _current.Text = $"{model} · 英雄已锁定 · {entries.Length} 个皮肤";
             _status.Text = "可提前选择皮肤，进入游戏后自动应用；未选择时沿用已记住的皮肤。";
-            _ = UpdatePreviewAsync();
-            _ = LoadSkinPopularityAsync();
+            if (Visible) { _ = UpdatePreviewAsync(); _ = LoadSkinPopularityAsync(); }
             UpdateButtons();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -71,14 +70,15 @@ public sealed partial class SkinToolsForm
     {
         try
         {
-            do
+            for (int attempt = 0; attempt < 12; attempt++)
             {
                 while (_refreshing || _busy) await Task.Delay(100, token);
                 token.ThrowIfCancellationRequested();
                 await RefreshAsync();
                 if (!_retryCatalogRead || token.IsCancellationRequested || !_inProgress || !_core.Enabled) return;
-                await Task.Delay(TimeSpan.FromSeconds(2), token);
-            } while (!token.IsCancellationRequested);
+                if (attempt < 11) await Task.Delay(TimeSpan.FromSeconds(Math.Min(20, 2 << (attempt / 3))), token);
+            }
+            if (!_disposing && !token.IsCancellationRequested) _status.Text = "暂未就绪，已暂停自动重试。进入游戏后可手动刷新。";
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }

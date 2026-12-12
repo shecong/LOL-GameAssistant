@@ -239,6 +239,34 @@ public sealed class ChampSelectCompanionTests
                 Assert.False(fixture.Form.Visible);
             });
 
+    [Theory]
+    [InlineData(-1920, 96)]
+    [InlineData(0, 144)]
+    public void CompanionCanUseVerticalSpaceWhenBothSidesAreBlocked(int origin, int dpi)
+    {
+        var work = new Rectangle(origin, 0, 1920, 1440);
+        var client = new Rectangle(origin + 100, 0, 1720, 700);
+        var result = ChampSelectCompanionForm.CompanionBounds(client, work, dpi);
+        Assert.True(work.Contains(result));
+        Assert.False(result.IntersectsWith(client));
+    }
+
+    [Fact]
+    public void FullClientShowsOnlyAnExpandableEdgeTab() => MatchListScrollingTests.OnUiThread(() =>
+    {
+        Rectangle work = Screen.PrimaryScreen!.WorkingArea;
+        using var fixture = new Fixture(() => work);
+        fixture.Form.StartTracking();
+        Assert.True(fixture.Form.SyncClientVisibility());
+        var tab = Children(fixture.Form).OfType<Button>().Single(b => b.Name == "companionEdgeTab");
+        Assert.True(tab.Visible);
+        Assert.True(fixture.Form.Width <= fixture.Form.LogicalToDeviceUnits(64));
+        tab.PerformClick();
+        Assert.False(tab.Visible);
+        Assert.True(fixture.Form.Width >= fixture.Form.LogicalToDeviceUnits(224));
+        Assert.True(work.Contains(fixture.Form.Bounds));
+    });
+
     [Fact]
     public void CompanionResizesWithClientWithinItsScreenWorkingArea() => MatchListScrollingTests.OnUiThread(() =>
             {
@@ -256,7 +284,16 @@ public sealed class ChampSelectCompanionTests
                 void AssertLayout(int width, int height)
                 {
                     Rectangle work = Screen.FromRectangle(client).WorkingArea;
-                    Assert.Equal(new Size(Math.Min(width, work.Width), Math.Min(height, work.Height)), fixture.Form.Size);
+                    var expected = ChampSelectCompanionForm.CompanionBounds(client, work, fixture.Form.DeviceDpi);
+                    if (expected.IntersectsWith(client))
+                    {
+                        Assert.True(fixture.Form.Width <= fixture.Form.LogicalToDeviceUnits(64));
+                        var tab = Children(fixture.Form).OfType<Button>().Single(b => b.Name == "companionEdgeTab");
+                        tab.PerformClick();
+                    }
+                    if (fixture.Form.DeviceDpi == 96 && expected.Width >= width)
+                        Assert.Equal(new Size(Math.Min(width, work.Width), Math.Min(height, work.Height)), fixture.Form.Size);
+                    Assert.Equal(expected, fixture.Form.Bounds);
                     Assert.True(work.Contains(fixture.Form.Bounds));
                 }
             });

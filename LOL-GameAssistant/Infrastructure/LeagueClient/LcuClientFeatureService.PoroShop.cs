@@ -19,6 +19,7 @@ public sealed partial class LcuClientFeatureService
     private async Task<PoroShopData> ReadPoroShopAsync(CancellationToken token)
     {
         var session = await GetMallSession(token).ConfigureAwait(false);
+        if (!session.HasSkey) throw new InvalidOperationException("魄罗商店目录只接受 skey 登录态，当前客户端已切换为令牌");
         ValidatePoroIdentity(session, await _poroRpc.GetIdentityAsync(token).ConfigureAwait(false));
         string area = session.Area.ToString(CultureInfo.InvariantCulture);
         var wallet = await PoroShopRequestAsync(session, new()
@@ -186,12 +187,7 @@ public sealed partial class LcuClientFeatureService
     private static DateTimeOffset? ShopDate(string? value) => DateTime.TryParseExact(value, "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture,
         DateTimeStyles.None, out var date) ? new DateTimeOffset(DateTime.SpecifyKind(date, DateTimeKind.Unspecified), TimeSpan.FromHours(8)) : null;
 
-    private static string ShopCsrf(MallSession session)
-    {
-        uint hash = 5381;
-        foreach (char ch in session.Cookie[(session.Cookie.IndexOf("skey=", StringComparison.Ordinal) + 5)..]) hash = unchecked(hash * 33 + ch);
-        return (hash & 0x7fffffff).ToString(CultureInfo.InvariantCulture);
-    }
+    private static string ShopCsrf(MallSession session) => MallCsrf(session);
 
     private async Task<JObject> PoroShopRequestAsync(MallSession session, Dictionary<string, string> fields, CancellationToken token)
     {

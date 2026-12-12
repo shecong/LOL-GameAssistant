@@ -54,6 +54,8 @@ public static class RuntimeDiagnostics
             "request_expired" => "核心请求已过期。",
             "host_start_failed" => "核心宿主启动失败。",
             "load_own_bridge_failed" => "核心 DLL 加载失败，请检查完整运行包。",
+            "standard_windows_hook_rejected" when error.Details?.TargetProtected == true =>
+                "游戏进程拒绝核心注入：客户端反作弊（Vanguard/ACE）在内核层拦下了用户态窗口钩子。请改用已签名的内核中继，或使用文件换肤。",
             "standard_windows_hook_rejected" => "Windows 拒绝核心连接。",
             "game_window_not_ready" => "游戏窗口仍在加载（尺寸未就绪），请进入对局画面后再读取。",
             "core_files_missing" or "hybrid_files_missing" => "核心运行文件缺失，请检查完整运行包。",

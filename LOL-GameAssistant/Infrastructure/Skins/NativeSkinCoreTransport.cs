@@ -45,6 +45,7 @@ public sealed class NativeSkinCoreTransport(string directory, bool kernelRelay =
             HookMessages = reply.HookMessages,
             HookStage = reply.HookStage,
             HookWin32 = reply.HookWin32,
+            TargetProtected = reply.TargetProtected,
             WindowDiscovery = reply.WindowDiscovery,
             MessageRoute = reply.MessageRoute,
             NativeElapsedMs = reply.ElapsedMs,

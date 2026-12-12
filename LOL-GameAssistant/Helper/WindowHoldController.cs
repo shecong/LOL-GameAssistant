@@ -62,9 +62,13 @@ public sealed class WindowHoldController : IDisposable
         _window.HandleDestroyed += WindowHandleDestroyed;
         _hotkeyWatch.Tick += (_, _) =>
         {
-            ObserveHotkeyState(ShouldUseOverlay(), IsLeagueForeground(), IsCaptureActive,
-                CurrentGameModifiers(), vk => (GetAsyncKeyState(vk) & 0x8000) != 0);
-            RefreshRegistration();
+            bool overlay = ShouldUseOverlay();
+            bool focused = overlay || !_onlyWhenLeagueFocused || IsLeagueForeground();
+            ObserveHotkeyState(overlay, focused, IsCaptureActive,
+                overlay ? CurrentGameModifiers() : Keys.None, vk => (GetAsyncKeyState(vk) & 0x8000) != 0);
+            RefreshRegistration(overlay, focused);
+            int interval = _holding || overlay ? 50 : 200;
+            if (_hotkeyWatch.Interval != interval) _hotkeyWatch.Interval = interval;
         };
         _hotkeyWatch.Start();
     }
@@ -265,13 +269,13 @@ public sealed class WindowHoldController : IDisposable
     private void WindowHandleDestroyed(object? sender, EventArgs e) => UnregisterHoldHotkey();
 
     /// <summary>根据最新设置更新已注册的窗口热键。</summary>
-    private void RefreshRegistration()
+    private void RefreshRegistration(bool? available = null, bool? focused = null)
     {
         if (_disposed || !_window.IsHandleCreated) return;
-        bool overlay = ShouldUseOverlay();
+        bool overlay = available ?? ShouldUseOverlay();
         Keys key = overlay ? _overlayKey : _hotkey;
         bool shouldRegister = !IsCaptureActive &&
-            (!_onlyWhenLeagueFocused || IsLeagueForeground());
+            (focused ?? (!_onlyWhenLeagueFocused || IsLeagueForeground()));
         if (!shouldRegister)
         {
             if (_registeredHandle != IntPtr.Zero)
@@ -332,6 +336,7 @@ public sealed class WindowHoldController : IDisposable
     private void BeginHold()
     {
         if (_window.IsDisposed) return;
+        _hotkeyWatch.Interval = 50;
         if (_holdingOverlay)
         {
             IntPtr foreground = GetForegroundWindow();

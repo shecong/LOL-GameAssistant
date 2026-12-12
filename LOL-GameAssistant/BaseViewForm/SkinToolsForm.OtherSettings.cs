@@ -120,7 +120,18 @@ public sealed partial class SkinToolsForm
         SetRangeToggles();
         UpdateRangeStatus();
         _cameraWatch.Tick += async (_, _) => await PollCameraAsync();
-        _cameraWatch.Start();
+        UpdateCameraWatch();
+    }
+
+    private bool RangePending => _visionFallback.Checked != _visionFallbackActive ||
+        _towerRange.Checked != _towerRangeActive || _attackRange.Checked != _attackRangeActive;
+
+    private void UpdateCameraWatch()
+    {
+        if (_disposing) return;
+        bool camera = _cameraEnabled.Checked && !_cameraFaulted;
+        _cameraWatch.Interval = camera ? 100 : 2000;
+        _cameraWatch.Enabled = _inProgress && _core.Enabled && _pageRequests != null && (camera || RangePending);
     }
 
     private void UpdateCameraButtons()
@@ -140,6 +151,7 @@ public sealed partial class SkinToolsForm
             _cameraWheelRemainder = 0;
         }
         UpdateRangeButtons();
+        UpdateCameraWatch();
     }
 
     private void SetCameraToggle(bool enabled)
@@ -189,7 +201,7 @@ public sealed partial class SkinToolsForm
 
     internal async Task PollCameraAsync()
     {
-        if (_inProgress && _core.Enabled && !_rangeBusy && _pageRequests != null) await EnsureRangeStateAsync();
+        if (RangePending && _inProgress && _core.Enabled && !_rangeBusy && _pageRequests != null) await EnsureRangeStateAsync();
         if (_disposing || !_inProgress || !_core.Enabled || !_cameraEnabled.Checked || _cameraFaulted ||
             _cameraBusy || _busy || _refreshing || _pageRequests == null) return;
         if (_cameraReply == null)

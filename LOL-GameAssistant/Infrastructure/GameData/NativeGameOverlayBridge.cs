@@ -31,6 +31,9 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
     private readonly System.Threading.Timer _heartbeat;
     private bool _panelsDirty, _frameDirty = true;
     private readonly HashSet<GameOverlayPanelKind> _dirtyPanels = [];
+    // Double-buffer only the frequently updated battle bitmap. The spare never belongs
+    // to a live payload, so copying it cannot race a heartbeat flushing the current one.
+    private byte[]? _battleSpare;
     private int _battleVersion;
     private int _jungleVersion;
 
@@ -40,8 +43,25 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
 
     internal Func<ProcessStartInfo, Process?> StartProcess { private get; init; } = Process.Start;
 
-    internal NativeGameOverlayBridge(bool connectToGame) => _heartbeat = new(_ => Heartbeat(), null,
-        connectToGame ? 250 : Timeout.Infinite, connectToGame ? 250 : Timeout.Infinite);
+    private readonly bool _connectToGame;
+    private bool _heartbeatRunning;
+
+    internal NativeGameOverlayBridge(bool connectToGame)
+    {
+        _connectToGame = connectToGame;
+        _heartbeat = new(_ => Heartbeat(), null, Timeout.Infinite, Timeout.Infinite);
+    }
+
+    // Under _gate. Keep ticking until a contended final hide has actually reached the renderer.
+    private void UpdateHeartbeat()
+    {
+        if (!_connectToGame || _disposed) return;
+        bool needed = _enabled || _panels.Count != 0 ||
+            (_session is { Failed: false } && (_frameDirty || _panelsDirty));
+        if (_heartbeatRunning == needed) return;
+        _heartbeatRunning = needed;
+        _heartbeat.Change(needed ? 0 : Timeout.Infinite, needed ? 250 : Timeout.Infinite);
+    }
 
     private void Heartbeat()
     {
@@ -53,6 +73,7 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
             if ((_enabled || _panels.Count > 0) && Environment.TickCount64 >= _nextLookup && Interlocked.CompareExchange(ref _connecting, 1, 0) == 0)
             { _nextLookup = Environment.TickCount64 + 2000; _ = Task.Run(ConnectAsync); }
             Flush();
+            UpdateHeartbeat();
         }
     }
 
@@ -63,15 +84,17 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
         if (panel.Image is { } image)
         {
             if (image.Width > 1600 || image.Height > 1000) throw new ArgumentOutOfRangeException(nameof(panel));
+            byte[]? spare = panel.Kind == GameOverlayPanelKind.Battle
+                ? Interlocked.Exchange(ref _battleSpare, null) : null;
             if (image is Bitmap { PixelFormat: PixelFormat.Format32bppArgb } bitmap)
             {
-                pixels = ReadPixels(bitmap);
+                pixels = ReadPixels(bitmap, spare);
             }
             else
             {
                 using var converted = new Bitmap(image.Width, image.Height, PixelFormat.Format32bppArgb);
                 using (var graphics = Graphics.FromImage(converted)) graphics.DrawImageUnscaled(image, 0, 0);
-                pixels = ReadPixels(converted);
+                pixels = ReadPixels(converted, spare);
             }
             panel = panel with { Image = null };
         }
@@ -82,17 +105,21 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
                 existing.Panel with { Items = null, ItemStyles = null } == panel with { Items = null, ItemStyles = null } &&
                 (existing.Panel.Items ?? []).SequenceEqual(panel.Items ?? []) &&
                 (existing.Panel.ItemStyles ?? []).SequenceEqual(panel.ItemStyles ?? [])) return;
+            if (panel.Kind == GameOverlayPanelKind.Battle && _panels.TryGetValue(panel.Kind, out var old))
+                Interlocked.Exchange(ref _battleSpare, old.Pixels);
             _panels[panel.Kind] = new(panel, pixels, width, height); _panelsDirty = true; _dirtyPanels.Add(panel.Kind);
             if (panel.Kind == GameOverlayPanelKind.Battle) ++_battleVersion;
             if (panel.Kind == GameOverlayPanelKind.JungleRoute) ++_jungleVersion;
             Flush();
+            UpdateHeartbeat();
         }
     }
 
-    private static byte[] ReadPixels(Bitmap bitmap)
+    private static byte[] ReadPixels(Bitmap bitmap, byte[]? spare)
     {
         int rowBytes = bitmap.Width * 4;
-        var pixels = new byte[rowBytes * bitmap.Height];
+        int length = rowBytes * bitmap.Height;
+        var pixels = spare?.Length == length ? spare : new byte[length];
         var data = bitmap.LockBits(new Rectangle(Point.Empty, bitmap.Size), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
         try
         {
@@ -109,7 +136,15 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
 
     public void HidePanel(GameOverlayPanelKind kind)
     {
-        lock (_gate) { if (_disposed) return; if (_panels.Remove(kind)) { _panelsDirty = true; _dirtyPanels.Remove(kind); } Flush(); }
+        lock (_gate)
+        {
+            if (_disposed || !_panels.Remove(kind)) return;
+            if (kind == GameOverlayPanelKind.Battle) Interlocked.Exchange(ref _battleSpare, null);
+            _panelsDirty = true;
+            _dirtyPanels.Remove(kind);
+            Flush();
+            UpdateHeartbeat();
+        }
     }
 
     public GameOverlayPanelCommand? ReadPanelCommand(GameOverlayPanelKind kind)
@@ -250,6 +285,7 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
             if (_disposed) return 0;
             if (!_enabled) _frameDirty = true;
             _enabled = true;
+            UpdateHeartbeat();
             if (_lastFrame != frame) _frameDirty = true;
             _lastFrame = frame;
             if (_session is not { } session) return 0;
@@ -415,9 +451,11 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
     {
         lock (_gate)
         {
-            if (_enabled) _frameDirty = true;
+            if (!_enabled || _disposed) return;
+            _frameDirty = true;
             _enabled = false;
-            if (!_disposed) Flush();
+            Flush();
+            UpdateHeartbeat();
         }
     }
 
@@ -490,6 +528,7 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
             if (_disposed) return;
             _disposed = true; _enabled = false;
             _heartbeat.Dispose();
+            _battleSpare = null;
             _lifetime.Cancel();
             try { if (_loader is { HasExited: false }) _loader.Kill(); }
             catch (InvalidOperationException) { }

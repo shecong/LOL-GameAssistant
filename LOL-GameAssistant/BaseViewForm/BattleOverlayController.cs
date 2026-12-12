@@ -22,7 +22,7 @@ internal sealed class BattleOverlayController : IDisposable
     private readonly IGameAssetService _assets;
     private readonly IChampionCatalog _champions;
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 2000 };
-    private readonly System.Windows.Forms.Timer _frameTimer = new() { Interval = 16 };
+    private readonly System.Windows.Forms.Timer _frameTimer = new() { Interval = 66 };
     private readonly Dictionary<string, BattleOverlayPlayer> _players = new();
     private readonly Dictionary<int, Image> _icons = new();
     private readonly HashSet<string> _loading = new();
@@ -36,6 +36,8 @@ internal sealed class BattleOverlayController : IDisposable
     private ActiveGameSnapshot? _session;
     private string _signature = "";
     private string _hotkeyText = "·";
+    private Bitmap? _surface;
+    private bool _dirty = true;
     private bool _refreshing;
     internal bool OverlayVisible { get; private set; }
     private int _generation;
@@ -69,8 +71,7 @@ internal sealed class BattleOverlayController : IDisposable
     {
         if (_tracking != null || IsDisposed) return;
         _tracking = new CancellationTokenSource();
-        _timer.Start();
-        _ = RefreshAsync();
+        if (OverlayVisible) { _timer.Start(); _ = RefreshAsync(); }
     }
 
     public void StopTracking()
@@ -81,6 +82,7 @@ internal sealed class BattleOverlayController : IDisposable
         _tracking?.Cancel();
         _tracking?.Dispose();
         _tracking = null;
+        _surface?.Dispose(); _surface = null;
         _session = null;
         _signature = "";
         _scores = null;
@@ -97,16 +99,19 @@ internal sealed class BattleOverlayController : IDisposable
         _hotkeyText = hotkey;
         var area = Rectangle.Intersect(gameBounds, Screen.FromRectangle(gameBounds).Bounds);
         if (area.Width <= 0 || area.Height <= 0) area = Screen.FromRectangle(gameBounds).Bounds;
-        float scale = Math.Min(1.15f, Math.Min(area.Width * .90f / DesignWidth, area.Height * .85f / DesignHeight));
-        ClientSize = new Size((int)(DesignWidth * scale), (int)(DesignHeight * scale));
+        float scale = Math.Min(Math.Clamp(area.Height / 960f, 1.15f, 1.42f), Math.Min(area.Width * .90f / DesignWidth, area.Height * .85f / DesignHeight));
+        ClientSize = new Size(Math.Max(1, (int)(DesignWidth * scale)), Math.Max(1, (int)(DesignHeight * scale)));
         bool firstFrame = !OverlayVisible;
         OverlayVisible = true;
-        if (firstFrame || changed || previousSize != ClientSize) PublishFrame();
+        if (changed || previousSize != ClientSize) _dirty = true;
+        if (firstFrame || _dirty) PublishFrame();
+        if (_tracking != null) _timer.Start();
         _ = RefreshAsync();
     }
 
     public void Hide()
     {
+        _timer.Stop();
         OverlayVisible = false;
         _frameTimer.Stop();
         _overlay?.HidePanel(GameOverlayPanelKind.Battle);
@@ -116,6 +121,7 @@ internal sealed class BattleOverlayController : IDisposable
 
     private void RefreshOverlay()
     {
+        _dirty = true;
         if (OverlayVisible && !IsDisposed && _overlay != null && !_frameTimer.Enabled)
             _frameTimer.Start();
     }
@@ -124,14 +130,20 @@ internal sealed class BattleOverlayController : IDisposable
     {
         _frameTimer.Stop();
         if (!OverlayVisible || IsDisposed || _overlay == null) return;
-        using var bitmap = new Bitmap(ClientSize.Width, ClientSize.Height, PixelFormat.Format32bppArgb);
-        DrawToBitmap(bitmap, new Rectangle(Point.Empty, ClientSize));
-        _overlay.PublishPanel(new(GameOverlayPanelKind.Battle, Image: bitmap));
+        if (_surface?.Size != ClientSize)
+        {
+            _surface?.Dispose();
+            _surface = new Bitmap(ClientSize.Width, ClientSize.Height, PixelFormat.Format32bppArgb);
+            _dirty = true;
+        }
+        if (_dirty) DrawToBitmap(_surface, new Rectangle(Point.Empty, ClientSize));
+        _dirty = false;
+        _overlay.PublishPanel(new(GameOverlayPanelKind.Battle, Image: _surface));
     }
 
     private async Task RefreshAsync()
     {
-        if (_refreshing || _tracking == null || IsDisposed) return;
+        if (!OverlayVisible || _refreshing || _tracking == null || IsDisposed) return;
         _refreshing = true;
         CancellationToken token = _tracking.Token;
         try
@@ -156,7 +168,7 @@ internal sealed class BattleOverlayController : IDisposable
         try
         {
             var liveScores = await _live.GetScoreboardAsync(timeout.Token).WaitAsync(timeout.Token);
-            if (token.IsCancellationRequested || IsDisposed) return;
+            if (token.IsCancellationRequested || !OverlayVisible || IsDisposed) return;
             if (previous == null && liveScores == null ||
                 previous != null && liveScores != null && previous.SequenceEqual(liveScores))
             {
@@ -182,8 +194,11 @@ internal sealed class BattleOverlayController : IDisposable
 
     private async Task RefreshRosterAsync(CancellationToken token)
     {
-        var session = await ReadSessionAsync(token);
-        if (token.IsCancellationRequested || IsDisposed) return;
+        // Only freeze a complete standard roster; partial and nonstandard games may still fill in.
+        var session = _signature.Length > 0 && _session is { TeamOne.Count: 5, TeamTwo.Count: 5 } stable &&
+            stable.TeamOne.Concat(stable.TeamTwo).All(m => m.ChampionId > 0 && (m.IsBot || !string.IsNullOrEmpty(m.Puuid)))
+            ? stable : await ReadSessionAsync(token);
+        if (token.IsCancellationRequested || !OverlayVisible || IsDisposed) return;
         if (session != null && session.TeamOne.Count + session.TeamTwo.Count > 0)
         {
             string signature = $"{session.GameId}:{session.QueueId}:{session.GameMode}:{session.TeamOne.Count}:" +
@@ -199,8 +214,8 @@ internal sealed class BattleOverlayController : IDisposable
             foreach (var member in session.TeamOne.Concat(session.TeamTwo))
             {
                 string key = MemberKey(member);
-                if (!_loading.Contains(key) && (!_players.ContainsKey(key) ||
-                    (_retryAt.TryGetValue(key, out var retry) && retry <= DateTimeOffset.UtcNow)))
+                if (!_loading.Contains(key) && (_retryAt.TryGetValue(key, out var retry)
+                    ? retry <= DateTimeOffset.UtcNow : !_players.ContainsKey(key)))
                 {
                     _loading.Add(key);
                     _ = LoadPlayerAsync(member, session, _generation, token);

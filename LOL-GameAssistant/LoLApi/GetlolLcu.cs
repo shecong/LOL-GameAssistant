@@ -91,10 +91,24 @@ namespace LOL_GameAssistant.LoLApi
                     {
                         foreach (var process in processes)
                         {
-                            string? directory = Path.GetDirectoryName(process.MainModule?.FileName);
-                            if (string.IsNullOrWhiteSpace(directory)) continue;
+                            string? directory;
+                            try { directory = Path.GetDirectoryName(process.MainModule?.FileName); }
+                            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or UnauthorizedAccessException)
+                            { directory = null; }
 
-                            string[] logs = Directory.GetFiles(directory, "*LeagueClientUx.log");
+                            DateTime? uxStart = null;
+                            string pattern = "*LeagueClientUx.log";
+                            if (string.IsNullOrWhiteSpace(directory))
+                            {
+                                // WeGame 提权运行时可能无法读取 MainModule。只匹配本次 UX 启动的日志，避免复用旧端口。
+                                if (name != "LeagueClientUx") continue;
+                                directory = Path.GetDirectoryName(Infrastructure.LeagueClient.LocalGameClientLauncher.ResolveExecutable(null));
+                                if (string.IsNullOrWhiteSpace(directory)) continue;
+                                uxStart = process.StartTime.ToUniversalTime();
+                                pattern = $"*_{process.Id}_LeagueClientUx.log";
+                            }
+
+                            string[] logs = Directory.GetFiles(directory, pattern);
                             if (logs.Length == 0) continue;
                             Array.Sort(logs, StringComparer.OrdinalIgnoreCase);
                             Array.Reverse(logs);
@@ -103,6 +117,7 @@ namespace LOL_GameAssistant.LoLApi
                             {
                                 try
                                 {
+                                    if (uxStart.HasValue && File.GetCreationTimeUtc(log) < uxStart.Value.AddSeconds(-2)) continue;
                                     using var stream = new FileStream(log, FileMode.Open, FileAccess.Read,
                                         FileShare.ReadWrite | FileShare.Delete);
                                     using var reader = new StreamReader(stream);

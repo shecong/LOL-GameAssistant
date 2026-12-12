@@ -196,7 +196,8 @@ internal sealed class PenguSettingsPage : UserControl, IThemeAware
         body.SetFlowBreak(body.Controls[^1], true);
         body.Controls.Add(riotApi); body.Controls.Add(insecure);
         body.SetFlowBreak(body.Controls[^1], true);
-        body.Controls.Add(Caption("以上五项自动保存，重启 LOL 客户端生效；不安全模式会关闭网页安全限制。", 650));
+        var notice = Caption("以上五项自动保存，重启 LOL 客户端生效；不安全模式会关闭网页安全限制。", 650);
+        body.Controls.Add(notice);
         body.SetFlowBreak(body.Controls[^1], true);
         body.Controls.Add(wallpaperEnabled);
         body.SetFlowBreak(body.Controls[^1], true);
@@ -250,6 +251,29 @@ internal sealed class PenguSettingsPage : UserControl, IThemeAware
         }));
         body.SetFlowBreak(body.Controls[^1], true);
         body.Controls.Add(status);
+        // Reflow the four wide rows and let the outer viewport scroll vertically.
+        int lastWidth = 0;
+        void FitRows()
+        {
+            int width = body.ClientSize.Width - body.Padding.Horizontal;
+            if (width < 80 || width == lastWidth) return;
+            lastWidth = width;
+            body.SuspendLayout();
+            foreach (Control row in new Control[] { notice, wallpaper, imageName, status })
+                row.Width = Math.Min(body.LogicalToDeviceUnits(row == notice || row == status ? 650 : 620),
+                    width - row.Margin.Horizontal);
+            notice.Height = body.LogicalToDeviceUnits(width < body.LogicalToDeviceUnits(500) ? 64 : 42);
+            body.ResumeLayout(true);
+            if (card.Parent is TableLayoutPanel table)
+            {
+                int required = body.GetPreferredSize(new Size(width, 0)).Height +
+                    card.Height - body.Height + body.LogicalToDeviceUnits(12);
+                int index = table.GetRow(card);
+                if ((uint)index < table.RowStyles.Count) table.RowStyles[index].Height = required + card.Margin.Vertical;
+            }
+        }
+        body.ClientSizeChanged += (_, _) => FitRows();
+        card.VisibleChanged += (_, _) => { if (card.Visible) { lastWidth = 0; FitRows(); } };
         void RefreshSafely(bool reload = false)
         {
             try { Refresh(reload); }

@@ -28,7 +28,7 @@ void AugmentTooltip(const std::string& title, const std::string& description) {
 #endif
 }
 
-void RecommendationRows(const char* text) {
+void RecommendationRows(const char* text, float scale) {
     struct Row { std::string name,rate,samples,description; };
     static std::string previous;
     static std::vector<Row> rows;
@@ -48,15 +48,16 @@ void RecommendationRows(const char* text) {
     if(rows.empty()) { ImGui::TextWrapped("%s",text); return; }
     if (ImGui::BeginTable("Rates", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn("增幅", ImGuiTableColumnFlags_WidthStretch, 1.8f);
-        ImGui::TableSetupColumn("胜率", ImGuiTableColumnFlags_WidthFixed, 58);
-        ImGui::TableSetupColumn("场次", ImGuiTableColumnFlags_WidthFixed, 84);
+        ImGui::TableSetupColumn("胜率", ImGuiTableColumnFlags_WidthFixed, 58*scale);
+        ImGui::TableSetupColumn("场次", ImGuiTableColumnFlags_WidthFixed, 84*scale);
         ImGui::TableHeadersRow();
-        ImGuiListClipper clipper; clipper.Begin(int(rows.size()),29);
+        const float rowHeight=ceilf(29*scale);
+        ImGuiListClipper clipper; clipper.Begin(int(rows.size()),rowHeight);
         while(clipper.Step()) for(int i=clipper.DisplayStart;i<clipper.DisplayEnd;++i) {
             const auto& row=rows[i];
-            ImGui::TableNextRow(0,29); ImGui::TableNextColumn();
+            ImGui::TableNextRow(0,rowHeight); ImGui::TableNextColumn();
             ImGui::PushID(i);
-            ImGui::Selectable(row.name.c_str(),false,ImGuiSelectableFlags_SpanAllColumns,ImVec2(0,20));
+            ImGui::Selectable(row.name.c_str(),false,ImGuiSelectableFlags_SpanAllColumns,ImVec2(0,20*scale));
 #ifdef SC_OVERLAY_TEST
             if(i<12) { auto a=ImGui::GetItemRectMin(),b=ImGui::GetItemRectMax(); testAugmentRows[0][i]={LONG(a.x),LONG(a.y),LONG(b.x),LONG(b.y)}; }
 #endif
@@ -97,10 +98,21 @@ void DrawBitmapPanel(Session& current, uint32_t width, uint32_t height, uint32_t
             if (*reinterpret_cast<uint32_t*>(bytes + AuxOffset + versionOffset) == version) {
                 D3D11_TEXTURE2D_DESC d{}; d.Width = width; d.Height = height;
                 d.MipLevels = d.ArraySize = 1; d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.SampleDesc.Count = 1;
-                d.Usage = D3D11_USAGE_IMMUTABLE; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
                 D3D11_SUBRESOURCE_DATA pixels{bytes + pixelOffset, width * 4, 0};
                 ComPtr<ID3D11Texture2D> texture;
-                if (SUCCEEDED(device->CreateTexture2D(&d, &pixels, &texture))) {
+                if (textureDevice.Get() == device.Get() && textureView) {
+                    ComPtr<ID3D11Resource> resource;
+                    textureView->GetResource(&resource);
+                    resource.As(&texture);
+                }
+                D3D11_TEXTURE2D_DESC old{};
+                if (texture) texture->GetDesc(&old);
+                if (old.Width == width && old.Height == height) {
+                    IsolatedPipelineState state(context1.Get(),overlayPipeline.Get());
+                    context->UpdateSubresource(texture.Get(),0,nullptr,pixels.pSysMem,pixels.SysMemPitch,0);
+                    textureVersion = version;
+                } else if (SUCCEEDED(device->CreateTexture2D(&d, &pixels, texture.ReleaseAndGetAddressOf()))) {
                     textureView.Reset();
                     if (SUCCEEDED(device->CreateShaderResourceView(texture.Get(), nullptr, &textureView))) textureVersion = version;
                 }
@@ -110,7 +122,7 @@ void DrawBitmapPanel(Session& current, uint32_t width, uint32_t height, uint32_t
     }
     if (textureView) {
         auto display = ImGui::GetIO().DisplaySize;
-        float factor = (std::min)(1.f, (std::min)(display.x * .92f / width, display.y * .85f / height));
+        float factor = (std::min)(std::clamp(display.y/1440.f,1.f,1.5f), (std::min)(display.x * .92f / width, display.y * .85f / height));
         ImVec2 size(width * factor, height * factor);
         ImGui::GetBackgroundDrawList()->AddImage((ImTextureID)textureView.Get(),
             ImVec2((display.x - size.x) / 2, (display.y - size.y) / 2), ImVec2((display.x + size.x) / 2, (display.y + size.y) / 2));
@@ -140,7 +152,11 @@ void DrawPanels(Session& current, Frame& frame, Auxiliary& aux, float sx, float 
         const bool compact = frame.collapsed != 0;
         static bool positioned = false, wasCompact = false;
         static float verticalPosition = 0;
-        ImVec2 size = compact ? ImVec2(48,48) : ImVec2((std::min)(320.f,display.x), (std::min)(566.f,display.y));
+        const float scale = std::clamp((std::min)(display.x/1920.f,display.y/1080.f),.875f,1.75f);
+        const float bubble = roundf(48*(std::max)(1.f,scale));
+        ImVec2 size = compact ? ImVec2(bubble,bubble) :
+            ImVec2((std::min)(roundf(320*scale),display.x), (std::min)(roundf(566*scale),display.y));
+        ImGui::PushFont(nullptr,17.f*(compact ? (std::max)(1.f,scale) : scale));
         ImGui::SetNextWindowPos(ImVec2((std::max)(0.f,display.x-size.x-18), (std::max)(0.f,(display.y-size.y)/2)),ImGuiCond_FirstUseEver);
         // Position before Begin so ImGui computes clipping and mouse hit boxes at
         // the docked location, rather than at the expanded panel's previous left edge.
@@ -160,7 +176,7 @@ void DrawPanels(Session& current, Frame& frame, Auxiliary& aux, float sx, float 
         if (compact) {
             static bool dragged = false;
             ImGui::PushStyleColor(ImGuiCol_Button,ImVec4(.24f,.20f,.38f,1));
-            bool pressed = ImGui::Button("增幅",ImVec2(48,48));
+            bool pressed = ImGui::Button("增幅",size);
             if (ImGui::IsItemActivated()) dragged = false;
             if (ImGui::IsItemActive() && ImGui::IsMouseDragging(0,6)) {
                 dragged = true;
@@ -194,12 +210,12 @@ void DrawPanels(Session& current, Frame& frame, Auxiliary& aux, float sx, float 
             auto p = ImGui::GetWindowPos();
             auto draw = ImGui::GetWindowDrawList();
             draw->AddText(ImVec2(p.x+14,p.y+14),ImGui::GetColorU32(ImVec4(.82f,.72f,1,1)),"海克斯大乱斗");
-            draw->AddText(ImVec2(p.x+size.x-72,p.y+14),ImGui::GetColorU32(ImGuiCol_Text),"收起");
+            draw->AddText(ImVec2(p.x+size.x-72*scale,p.y+14),ImGui::GetColorU32(ImGuiCol_Text),"收起");
             draw->AddText(ImVec2(p.x+14,p.y+14+lineHeight+style.ItemSpacing.y),ImGui::GetColorU32(ImGuiCol_TextDisabled),"增幅推荐");
             ImGui::Separator();
             ImGui::PushTextWrapPos(); ImGui::TextDisabled("%s",frame.statusText); ImGui::PopTextWrapPos();
             ImGui::BeginDisabled(frame.scanning != 0);
-            if (ImGui::Button(frame.scanning ? "正在识别…" : "扫描当前增幅",ImVec2(-1,35))) current.pendingCommand=1;
+            if (ImGui::Button(frame.scanning ? "正在识别…" : "扫描当前增幅",ImVec2(-1,35*scale))) current.pendingCommand=1;
             ImGui::EndDisabled();
             const char* tabs[]={"白银","黄金","棱彩"};
             const float tabWidth=(ImGui::GetContentRegionAvail().x-2*style.ItemSpacing.x)/3;
@@ -207,20 +223,20 @@ void DrawPanels(Session& current, Frame& frame, Auxiliary& aux, float sx, float 
                 if(i) ImGui::SameLine();
                 ImGui::PushID(i);
                 if(frame.rarity==unsigned(i)) ImGui::PushStyleColor(ImGuiCol_Button,ImVec4(.30f,.25f,.46f,1));
-                if(ImGui::Button(tabs[i],ImVec2(tabWidth,30))) current.pendingCommand=10+i;
+                if(ImGui::Button(tabs[i],ImVec2(tabWidth,30*scale))) current.pendingCommand=10+i;
                 if(frame.rarity==unsigned(i)) ImGui::PopStyleColor();
                 ImGui::PopID();
             }
             float available = ImGui::GetContentRegionAvail().y;
             ImGui::BeginChild("Recommendations",ImVec2(0,(std::max)(70.f,available*.61f)),ImGuiChildFlags_Borders);
-            RecommendationRows(frame.recommendations); ImGui::EndChild();
+            RecommendationRows(frame.recommendations,scale); ImGui::EndChild();
             ImGui::BeginChild("Offers",ImVec2(0,0),ImGuiChildFlags_Borders);
             ImGui::TextColored(ImVec4(.73f,.81f,.94f,1),"本次识别");
             const char* offered=frame.offered;
             if(strncmp(offered,"本次识别\n",13)==0) offered+=13;
             OfferedAugmentRows(offered); ImGui::EndChild();
         }
-        ImGui::End(); ImGui::PopStyleVar(2);
+        ImGui::End(); ImGui::PopStyleVar(2); ImGui::PopFont();
     } else { current.frame->panelWidth=0; current.frame->panelHeight=0; }
     if (aux.flags & 1) DrawBitmapPanel(current, aux.battleWidth, aux.battleHeight, aux.battleVersion,
         BattlePixelOffset, offsetof(Auxiliary, battleVersion), current.textureVersion, current.battleTexture);

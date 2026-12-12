@@ -353,15 +353,22 @@ public sealed class ForeignSkinForm : UserControl, IThemeAware
     }
 
     /// <summary>SetWindowsHookEx 失败的常见 Win32 码给出可操作提示。</summary>
-    private static string HookHint(SkinCoreException error) => error.Details?.Win32 switch
+    private static string HookHint(SkinCoreException error)
     {
-        5 => "：权限层级不一致。请以管理员运行助手，并确认游戏不是以更高权限启动；"
-             + "若客户端带反作弊（Vanguard/TP），用户态通道会被内核直接拒绝，需改用内核通道。",
-        87 => "：游戏窗口线程已失效（可能刚退出对局或切换了窗口），请重新进入对局后重试。",
-        126 or 127 => "：换肤核心 DLL 无法被游戏加载（路径或依赖缺失），请确认 Tools\\SkinCore 完整。",
-        1400 => "：窗口句柄无效，请重新进入对局。",
-        _ => "。"
-    };
+        // 宿主已用一次远端预留确认目标拒绝写入：这不是权限层级问题，是反作弊内核拦截。
+        if (error.Details?.TargetProtected == true)
+            return "：游戏客户端带有反作弊（Vanguard/ACE），用户态窗口钩子被内核直接拒绝。"
+                 + "请改用内核中继（需已签名的 SkinCoreRelay 驱动）或文件换肤；国服客户端可继续使用经典通道。";
+        return error.Details?.Win32 switch
+        {
+            5 => "：权限层级不一致。请以管理员运行助手，并确认游戏不是以更高权限启动；"
+                 + "若客户端带反作弊（Vanguard/TP），用户态通道会被内核直接拒绝，需改用内核通道。",
+            87 => "：游戏窗口线程已失效（可能刚退出对局或切换了窗口），请重新进入对局后重试。",
+            126 or 127 => "：换肤核心 DLL 无法被游戏加载（路径或依赖缺失），请确认 Tools\\SkinCore 完整。",
+            1400 => "：窗口句柄无效，请重新进入对局。",
+            _ => "。"
+        };
+    }
 
     private static bool IsElevated()
     {

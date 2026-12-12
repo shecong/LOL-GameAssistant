@@ -136,6 +136,7 @@ public sealed class AssistantSettings
     public Dictionary<string, int> OpggManualBuildSelections { get; set; } = new();
     public List<PersonalRunePreset> PersonalRunePresets { get; set; } = new();
     public bool AutoApplyRuneBuild { get; set; }
+    public bool MayhemAutoScanEnabled { get; set; }
     public bool MayhemOverlayEnabled { get; set; } = true;
     public bool ChampSelectCompanionEnabled { get; set; } = true;
     public bool EnemyJungleRouteEnabled { get; set; }

@@ -105,6 +105,8 @@ public sealed record SkinCoreReply
     public int? HookMessages { get; init; }
     public string HookStage { get; init; } = "";
     public int? HookWin32 { get; init; }
+    // 目标进程拒绝注入（Vanguard/ACE 内核拦截），宿主经一次远端预留探测确认。
+    public bool? TargetProtected { get; init; }
     public long? ElapsedMs { get; init; }
     public string Session { get; init; } = "";
     public string RequestId { get; init; } = "";
@@ -128,6 +130,7 @@ public sealed record SkinCoreFailureDetails
     public int? HookMessages { get; init; }
     public string HookStage { get; init; } = "";
     public int? HookWin32 { get; init; }
+    public bool? TargetProtected { get; init; }
     public string Stage { get; init; } = "";
     public int? Win32 { get; init; }
     public string RequestId { get; init; } = "";

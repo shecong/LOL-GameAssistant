@@ -34,6 +34,7 @@ public partial class SettingForm
         Check(_recommendationEnabled, (s, v) => s.Ai.RecommendationEnabled = v);
         Check(_opggBuildAssistantEnabled, (s, v) => s.OpggBuildAssistantEnabled = v);
         Check(_autoApplyRuneBuild, (s, v) => s.AutoApplyRuneBuild = v);
+        Check(_mayhemAutoScan, (s, v) => s.MayhemAutoScanEnabled = v);
         Check(_mayhemOverlayEnabled, (s, v) => s.MayhemOverlayEnabled = v);
         Check(_champSelectCompanionEnabled, (s, v) => s.ChampSelectCompanionEnabled = v);
         Check(_enemyJungleRouteEnabled, (s, v) => s.EnemyJungleRouteEnabled = v);

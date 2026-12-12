@@ -37,6 +37,13 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
     private readonly Func<CancellationToken, Task<string>> _openBuildPicker;
     private Task? _buildEntryTask;
     private IntPtr _clientWindow;
+    private bool _expandOverClient;
+    private readonly Button _fold;
+    private readonly Button _edgeTab = new()
+    {
+        Text = "队友", Name = "companionEdgeTab", BackColor = Color.FromArgb(53, 66, 90),
+        ForeColor = Color.White, Visible = false
+    };
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 150 };
     private readonly CancellationTokenSource _lifetime = new();
 
@@ -149,8 +156,16 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
             Font = new Font(Font, FontStyle.Bold)
         });
         header.Controls.Add(_chooseBuild);
+        var fold = new Button { Text = "‹", Width = 26, Dock = DockStyle.Left, Visible = false,
+            AccessibleName = "收起队友面板" };
+        fold.Click += (_, _) => { _expandOverClient = false; SyncClientVisibility(); };
+        _edgeTab.Click += (_, _) => { _expandOverClient = true; SyncClientVisibility(); };
+        header.Controls.Add(fold);
+        _fold = fold;
         Controls.Add(header);
         var windowHeader = AntdWindowChrome.AddHeader(this, fitWorkingArea: false);
+        Controls.Add(_edgeTab);
+        _edgeTab.BringToFront();
         windowHeader.Name = "companionWindowHeader";
         windowHeader.Height = 34;
         windowHeader.Font = new Font("Microsoft YaHei UI", 9F);
@@ -210,6 +225,7 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
     {
         if (IsDisposed) return;
         _tracking = false;
+        _expandOverClient = false;
         RuntimeDiagnostics.Report("选人伴随窗", "已停止", "未处于选人阶段或设置已关闭");
         _trackingGeneration++;
         _buildEntryTask = null;
@@ -571,18 +587,56 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
     }
 
     /// <summary>根据客户端窗口位置调整伴随窗的位置。</summary>
+    internal static Rectangle CompanionBounds(Rectangle client, Rectangle work, int dpi)
+    {
+        int Px(int value) => (int)Math.Round(value * dpi / 96d);
+        int w = Math.Min(Math.Clamp(client.Width / 4, Px(260), Px(300)), work.Width);
+        int h = Math.Min(Math.Clamp(client.Height * 3 / 4, Px(390), Px(490)), work.Height);
+        int left = client.Left - work.Left, right = work.Right - client.Right;
+        int above = client.Top - work.Top, below = work.Bottom - client.Bottom;
+        int gap = Math.Max(left, right);
+        int x, y;
+        if (gap < w && Math.Max(above, below) >= h)
+        {
+            x = client.Left;
+            y = above >= h ? client.Top - h : client.Bottom;
+        }
+        else
+        {
+            if (gap >= Px(224)) w = Math.Min(w, gap);
+            x = left >= w || left >= right ? client.Left - w : client.Right;
+            y = client.Top;
+        }
+        return new Rectangle(Math.Clamp(x, work.Left, work.Right - w),
+            Math.Clamp(y, work.Top, work.Bottom - h), w, h);
+    }
+
     private void FollowClient(Rectangle client)
     {
         Rectangle work = Screen.FromRectangle(client).WorkingArea;
-        int width = Math.Min(Math.Clamp(client.Width / 4, 260, 300), work.Width);
-        int height = Math.Min(Math.Clamp(client.Height * 3 / 4, 390, 490), work.Height);
-        int rightSpace = work.Right - client.Right;
-        int leftSpace = client.Left - work.Left;
-        int x = leftSpace >= width || leftSpace >= rightSpace ? client.Left - width : client.Right;
-        x = Math.Clamp(x, work.Left, work.Right - width);
-        int y = Math.Clamp(client.Top, work.Top, work.Bottom - height);
-        if (Bounds != new Rectangle(x, y, width, height)) Bounds = new Rectangle(x, y, width, height);
-        float fontSize = Math.Clamp(width / 34f, 8f, 10f);
+        var target = CompanionBounds(client, work, DeviceDpi);
+        // A maximised client leaves no docking space: keep an explicit edge entry instead
+        // of covering the draft. Preserve the user's expansion until the end of the draft.
+        bool overlap = target.IntersectsWith(client);
+        _fold.Visible = overlap;
+        bool folded = overlap && !_expandOverClient;
+        if (folded)
+        {
+            int w = Math.Min(work.Width, LogicalToDeviceUnits(64));
+            int h = Math.Min(work.Height, LogicalToDeviceUnits(48));
+            int x = target.Left == work.Left ? work.Left : work.Right - w;
+            target = new Rectangle(x, work.Top + (work.Height - h) / 2, w, h);
+        }
+        _edgeTab.Visible = folded;
+        if (Bounds != target) Bounds = target;
+        if (folded)
+        {
+            _edgeTab.Bounds = ClientRectangle;
+            _edgeTab.BringToFront();
+            return;
+        }
+        int width = target.Width;
+        float fontSize = Math.Clamp(width * 96f / DeviceDpi / 34f, 8f, 10f);
         if (Math.Abs(Font.Size - fontSize) > 0.25f) Font = new Font("Microsoft YaHei UI", fontSize);
         foreach (Control card in _cards.Controls) card.Width = Math.Max(200, _cards.ClientSize.Width - 20);
     }

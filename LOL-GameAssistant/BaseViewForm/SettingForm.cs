@@ -144,6 +144,7 @@ namespace LOL_GameAssistant.BaseViewForm
         private readonly AntdUI.Checkbox _recommendationEnabled = new() { Text = "启用 AI 时间线建议", AutoSize = true };
         private readonly AntdUI.Checkbox _opggBuildAssistantEnabled = new() { Text = "启用 OP.GG 选人出装与符文推荐", AutoSize = true };
         private readonly AntdUI.Checkbox _autoApplyRuneBuild = new() { Text = "预选或选择英雄时自动替换符文和装备", AutoSize = true };
+        private readonly AntdUI.Checkbox _mayhemAutoScan = new() { Text = "展开时自动识别增幅", AutoSize = true };
         private readonly AntdUI.Checkbox _mayhemOverlayEnabled = new() { Text = "海克斯大乱斗显示局内增幅侧边栏", AutoSize = true };
         private readonly AntdUI.Checkbox _champSelectCompanionEnabled = new() { Text = "选人时在客户端侧边显示队友伴随窗", AutoSize = true };
         private readonly AntdUI.Checkbox _enemyJungleRouteEnabled = new() { Name = "enemyJungleRouteEnabled", Text = "启用敌方打野路线快捷键分析", AutoSize = true };
@@ -731,7 +732,8 @@ namespace LOL_GameAssistant.BaseViewForm
 
             var mayhem = CreateAiSettingsCard(content, "aiMayhemCard", "海克斯增幅助手");
             AddSegmentRow(mayhem, 1, "海克斯侧边栏：", _mayhemOverlayEnabled,
-                "仅海克斯大乱斗的窗口或无边框模式显示；独占全屏自动隐藏并停止扫描。可识别增幅卡片并比较胜率。");
+                "仅海克斯大乱斗显示。点击扫描按钮识别当前增幅卡片。");
+            AddSegmentRow(mayhem, 2, "自动识别：", _mayhemAutoScan, "默认关闭。仅在游戏前台且侧边栏展开时定期扫描，收起即暂停。");
             mayhem.ResumeLayout(false);
 
             var performance = CreateAiSettingsCard(content, "aiPerformanceCard", "战绩评估与 KDA 发送");
@@ -935,6 +937,7 @@ namespace LOL_GameAssistant.BaseViewForm
             _opggBuildAssistantEnabled.Checked = _config.OpggBuildAssistantEnabled;
             _autoApplyRuneBuild.Checked = _config.AutoApplyRuneBuild;
             _mayhemOverlayEnabled.Checked = _config.MayhemOverlayEnabled;
+            _mayhemAutoScan.Checked = _config.MayhemAutoScanEnabled;
             _champSelectCompanionEnabled.Checked = _config.ChampSelectCompanionEnabled;
             _enemyJungleRouteEnabled.Checked = _config.EnemyJungleRouteEnabled;
             _enemyJungleRouteHotkey.Text = _config.EnemyJungleRouteHotkey;

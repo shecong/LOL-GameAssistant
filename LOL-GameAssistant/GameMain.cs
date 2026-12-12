@@ -89,10 +89,13 @@ namespace LOL_GameAssistant
         private readonly AntdUI.TabPage _skinTab;
         private readonly AntdUI.TabPage _loungeTab;
         private readonly Infrastructure.Lounge.LoungeClient _lounge = AppCompositionRoot.CreateLoungeClient();
+        private bool _loungeOpened;
         private readonly System.Windows.Forms.Timer _loungeOnlineTimer = new() { Interval = 10000 };
         private readonly SkinToolsForm _skinTools;
 
         /// <summary>判断用户当前是否停留在对局页面。</summary>
+        public bool IsLiveGamePageVisible => Visible && WindowState != FormWindowState.Minimized && IsLiveGameTabActive &&
+            (gameFlowPhase != GameFlowPhase.InProgress || !WindowHoldController.TryGetForegroundGameBounds(out _));
         public bool IsLiveGameTabActive => tabs1.SelectedIndex == LiveGameTabIndex;
 
         /// <summary>按当前输入方式将一条快捷喊话发送到游戏聊天。</summary>
@@ -374,6 +377,11 @@ namespace LOL_GameAssistant
             VisibleChanged += (_, _) => { UpdateTrayVisibility(); UpdateLoungeMessageActivity(); };
             FormClosing += GameMain_FormClosing;
             Resize += GameMain_Resize;
+            Activated += (_, _) =>
+            {
+                if (_startupCompleted && IsLiveGamePageVisible && liveGameForm.NeedsGameAssessmentRoster)
+                    _ = liveGameForm.AddView();
+            };
             tabs1.SelectedIndexChanged += Tabs1_SelectedIndexChanged;
 
             // 设置页并不一定会被用户打开；在主窗体启动时立即恢复已保存的快捷键，
@@ -486,13 +494,17 @@ namespace LOL_GameAssistant
         {
             bool selected = tabs1.SelectedIndex >= 0 && tabs1.SelectedIndex < tabs1.Pages.Count &&
                 tabs1.Pages[tabs1.SelectedIndex] == _loungeTab;
-            if (!IsDisposed && selected && !_loungeOnlineTimer.Enabled)
+            bool active = !IsDisposed && Visible && WindowState != FormWindowState.Minimized;
+            _loungeOpened |= selected;
+            bool pause = gameFlowPhase == GameFlowPhase.InProgress && (!active || !selected);
+            if (!IsDisposed && pause && _loungeOnlineTimer.Enabled) _loungeOnlineTimer.Stop();
+            if (!IsDisposed && !pause && _loungeOpened && !_loungeOnlineTimer.Enabled)
             {
                 // 首次打开后保持计时，导航继续使用原来的固定宽度。
                 _loungeOnlineTimer.Start();
                 _ = RefreshLoungeOnlineCountAsync();
             }
-            _lounge.SetMessagesActive(!IsDisposed && Visible && WindowState != FormWindowState.Minimized && selected);
+            _lounge.SetMessagesActive(active && selected);
         }
 
         private async Task RefreshLoungeOnlineCountAsync()
@@ -543,7 +555,9 @@ namespace LOL_GameAssistant
         {
             if (gameFlowPhase != phase && _lobbyService is Infrastructure.LeagueClient.LegacyLobbyService lobby)
                 lobby.InvalidateSession();
+            bool changed = gameFlowPhase != phase;
             gameFlowPhase = phase;
+            if (changed && _loungeOpened) UpdateLoungeMessageActivity();
             bool choosingChampion = phase == GameFlowPhase.ChampSelect;
             liveGameForm.OnChampionSelectPhaseChanged(choosingChampion);
             _skinTools.OnGamePhaseChanged(phase == GameFlowPhase.InProgress, choosingChampion);
@@ -714,25 +728,19 @@ namespace LOL_GameAssistant
         {
             try
             {
-                foreach (int delayMilliseconds in new[] { 0, 1500, 4500 })
+                bool playing = expectedPhase == GameFlowPhase.InProgress;
+                int[] delays = playing ? [1000, 2500, 6000, 12000, 24000, 45000, 60000] : [0, 1500, 4500];
+                foreach (int delay in delays)
                 {
-                    if (delayMilliseconds > 0)
-                        await Task.Delay(delayMilliseconds, cancellationToken);
-                    if (IsDisposed || cancellationToken.IsCancellationRequested ||
-                        gameFlowPhase != expectedPhase) return;
-
-                    await liveGameForm.AddView(force: true);
-                }
-                // 刚进入对局时 LCU 当前阵容可能比 gameflow 事件晚很多才就绪。
-                // 即使用户留在游戏窗口、未打开对局页，也继续寻找本局 KDA 名单。
-                while (!cancellationToken.IsCancellationRequested &&
-                       gameFlowPhase == expectedPhase && expectedPhase == GameFlowPhase.InProgress &&
-                       liveGameForm.NeedsGameAssessmentRoster)
-                {
-                    await Task.Delay(TimeSpan.FromSeconds(10), cancellationToken);
-                    if (IsDisposed || cancellationToken.IsCancellationRequested ||
-                        gameFlowPhase != expectedPhase) return;
-                    await liveGameForm.AddView(force: true);
+                    if (delay > 0) await Task.Delay(delay, cancellationToken);
+                    if (IsDisposed || cancellationToken.IsCancellationRequested || gameFlowPhase != expectedPhase) return;
+                    if (playing)
+                    {
+                        var settings = _settingsStore.Load();
+                        if (!settings.GameKdaAnnouncementEnabled && !IsLiveGamePageVisible) return;
+                        if (!liveGameForm.NeedsGameAssessmentRoster) return;
+                    }
+                    await liveGameForm.AddView(force: !playing);
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -1535,10 +1543,11 @@ namespace LOL_GameAssistant
         public void RefreshMayhemOverlaySetting()
         {
             if (gameFlowPhase != GameFlowPhase.InProgress) _jungleRoute?.HideForGame();
-            RefreshBattleOverlaySetting(_settingsStore.Load());
+            var config = _settingsStore.Load();
+            RefreshBattleOverlaySetting(config);
             if (IsDisposed || _mayhemOverlay.IsDisposed) return;
-            if (gameFlowPhase == GameFlowPhase.InProgress && _settingsStore.Load().MayhemOverlayEnabled)
-                _mayhemOverlay.StartTracking();
+            if (gameFlowPhase == GameFlowPhase.InProgress && config.MayhemOverlayEnabled)
+                _mayhemOverlay.StartTracking(config.MayhemAutoScanEnabled);
             else
                 _mayhemOverlay.StopTracking();
         }
@@ -1568,9 +1577,7 @@ namespace LOL_GameAssistant
                 _champSelectCompanion.StopTracking();
         }
 
-        /// <summary>
-        /// 最小化时隐藏到托盘
-        /// </summary>
+        /// <summary>最小化时隐藏到托盘。</summary>
         private void GameMain_Resize(object? sender, EventArgs e)
         {
             UpdateLoungeMessageActivity();

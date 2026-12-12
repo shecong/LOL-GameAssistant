@@ -155,6 +155,39 @@ public sealed class MayhemFullscreenTests
             Assert.Equal(expected, bridge.Frames[^1].Rarity);
         });
 
+    [Theory]
+    [InlineData(420, false)]
+    [InlineData(2400, true)]
+    public void ModeGatesTimersAndScanningIsOptIn(int queue, bool mayhem) => MatchListScrollingTests.OnUiThread(() =>
+    {
+        var context = SecondPhaseRegressionTests.Service<Application.Coaching.IAiCoachingService>((_, _) =>
+            Task.FromResult(new Domain.Coaching.AiGameContext { Phase = "InProgress", QueueId = queue }));
+        var scanner = new PendingScanner();
+        scanner.Completion.SetResult(new AugmentScanResult([], ""));
+        using var bridge = new RecordingBridge();
+        using var window = new MayhemOverlayController(scanner, bridge, context: context)
+            { GameBounds = () => new Rectangle(0, 0, 1280, 720) };
+        bool Running(string field) => ((System.Windows.Forms.Timer)typeof(MayhemOverlayController)
+            .GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!).Enabled;
+        window.StartTracking();
+        window.PollAsync().GetAwaiter().GetResult();
+        Assert.Equal(mayhem, Running("_timer"));
+        Assert.Equal(mayhem, Running("_visibilityTimer"));
+        Assert.Equal(0, scanner.Calls);
+        if (!mayhem) return;
+        window.StartTracking(automatic: true);
+        window.PollAsync().GetAwaiter().GetResult();
+        Assert.Equal(1, scanner.Calls);
+        bridge.Command = 2;
+        window.MaintainOverlayVisibility();
+        Assert.False(Running("_timer"));
+        RunAutomaticScan(window);
+        Assert.Equal(1, scanner.Calls);
+        bridge.Command = 2;
+        window.MaintainOverlayVisibility();
+        Assert.True(Running("_timer"));
+    });
+
     private static void RunAutomaticScan(MayhemOverlayController window)
     {
         var method = typeof(MayhemOverlayController).GetMethod("ScanOffersAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;

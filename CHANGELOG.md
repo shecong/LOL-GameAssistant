@@ -1,5 +1,37 @@
 # 更新说明
 
+## 2026-12-12 · 客户端奖励：按 16.24 令牌登录重新抓取
+
+- 现场：`/lol-rewards/v1/grants`、`/lol-event-hub/v1/events`、`/help` 都正常返回，但「商城每日精粹箱」扫描失败，紧接着「掌盟活动目录」「好运魄罗」一起报未完成。根因在 `lol-tencent-cookie-relay/v1/tft-cookies`：16.24 把 `https://apps.game.qq.com` 的 `uin/skey` 换成 `https://lol.qq.com` 的 `access_token/openid/appid/acctype`，`GetMallSession` 取不到 skey 就整体抛「登录态未确认」。
+- 抓取复核：`apps.game.qq.com/daoju/igw/main` 用令牌 Cookie 正常接受 `goods.hs.items`、`goods.hs.res`、`buy.plug.svr.sysc_ext`；`roleid` 必须是 QQ 号，改成 `/lol-login/v1/session` 的 accountId 会回 `-61378 未找到匹配角色`。QQ 号从本机 RPCS 身份命令（`wss://127.0.0.1:30135`，命令 4）读取。
+- 改法：`MallSession` 增加令牌模式，Cookie 用 `access_token/openid/appid/acctype`，`roleid` 取 RPCS 的 QQ 号；旧版 `uin/skey` relay 保留为优先分支，老客户端不受影响。`g_tk`/`p_tk` 统一由 `MallCsrf` 计算。
+- AMS 侧（掌盟活动领取、好运魄罗签到、魄罗商店目录）复测仍只认 skey：令牌 Cookie 打 `amesvr` 直接回 `{"ret":"-3","msg":"no g_tk"}`，`goods.lol.judou.limit` 回 `-5801`。这三处改为令牌登录时直接给明确状态，不再重复报「接口或登录态暂不可用」。
+- 三个已适配掌盟活动在抓取时点都不在有效期：1064772 截止 11-15、1065770 截止 11-22、1058041 的 `act.desc.js` 为 `iShutdown=1`（账号系统后台升级）。
+- 实测：令牌链路完成一次商城每日免费箱领取（20 蓝色精粹，`userLeft` 1→0）；扫描侧「待选奖励 0 组」、五个战令 `rewardsCount=0`，与客户端显示一致。抓取记录见 `docs/客户端奖励抓取-2026-12-12.md`。
+
+## 2026-12-11 · 客户端视觉插件：插件层解锁可单独关闭
+
+- 「设置 → 客户端视觉插件」新增「解锁未拥有皮肤」：写入插件 `settings.json` 的 `unlockLockedSkins`，控制皮肤列表响应改写（`/lol-champ-select/v1/skin-carousel-skins` 标 `unlocked`）与锁按钮点击拦截。关闭后不再改写列表，换肤意图改由会话 / 日志通道提供。
+- 插件 `patchCarouselJson` 与 fetch 分支先读开关，关闭时原样返回响应；已经渲染的列表在下次进入选人页时恢复官方状态，点击拦截立即停止。
+- 与下载中心「客户端解锁」（WAD 补丁）是两条独立通道：一条改客户端 bundle，一条在插件层，可分别开关；同时开启时响应改写幂等，不冲突。
+
+## 2026-12-11 · 客户端解锁：适配 16.24 新版插件包
+
+- 16.24（Tencent patchline，12-09 构建、12-10 推送）换掉了 `rcp-fe-lol-champ-select`（374→376 条目）和 `rcp-fe-lol-jade` 的插件包，面板上两个包一起报“版本不匹配”。把新版原版 JS 抽出来重跑同一组替换点，重新生成两个载荷并重算 `assets.wad`：
+  - 选人页：原版 `C706025F4AE63030…` → 补丁 `238F3E84C18BE017…`
+  - Jade：原版 `3441DA6E4B25FAE3…` → 补丁 `E7AAA31AFB5D722C…`
+- 补丁包逐条复核 TOC 的 xxh3_64：376 / 348 条全部通过，客户端不会再报 `WadFile chunk verification failed`；除目标条目外其余条目与官方包逐字节一致。
+- 修客户端更新后“还原原版”卡死：写入前若备份哈希与当前版本原版不一致，按当前包刷新备份（旧版备份会让还原校验永远失败）；还原提示改为“原版备份对应旧客户端版本”。
+- `Assets/ClientUnlock/*.js` 在 `.gitattributes` 里标成 `-text`：载荷按字节内嵌并参与 SHA-256 校验，不能被换行转换改写。
+
+## 2026-12-10 · 换肤核心：被保护目标的真实拒绝码
+
+- 现场：外服（Riot Vanguard）对局里核心始终 `standard_windows_hook_rejected` 且 `win32=0`，看起来像参数问题。实机测量游戏进程：`ReadProcessMemory`、`VirtualAllocEx`、模块枚举全部 `win32=5`，`SetWindowsHookEx` 返回 `NULL` 但不回填 last error；同一宿主对无保护目标 29 ms 跑完并回包，说明钩子链路本身正常，差别只在目标有没有反作弊保护。
+- 核心宿主在钩子失败后做一次远端 1 字节预留探测，把真实拒绝码写进 `win32`，并输出 `"target_protected":true`；新增 `target-access` 预检命令，不装钩子、不发消息，只回答“现在能不能往游戏里写”。
+- 读取就绪门（1×1 加载窗口）从 self-driven 专属改为 classic / hybrid 共用：加载界面不再被当作注入目标，窗口 3 秒内没就绪返回 `game_window_not_ready`。
+- 助手解析 `target_protected`：换肤面板提示“客户端反作弊（Vanguard/ACE）拦截用户态窗口钩子，请改用内核中继或文件换肤”，不再显示含糊的“Windows 拒绝核心连接”。
+- 未变：外服客户端的内存换肤仍需已签名的 `SkinCoreRelay.sys`；本轮只修正判定与提示，证据与用法见 `docs/换肤核心-进程保护诊断.md`。
+
 ## 2026-12-09 · 其他设置：视距兜底与攻击范围
 
 - 「其他设置」新增「视距代码兜底（实验性）」：相机数据写入不可用时，用 AOB 签名翻转视距条件分支（`75→74`），关闭时恢复原字节；数据面写入仍是主路径。

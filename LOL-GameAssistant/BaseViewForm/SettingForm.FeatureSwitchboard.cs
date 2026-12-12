@@ -154,6 +154,7 @@ public partial class SettingForm
                 Check("OpggBuildAssistantEnabled", "OP.GG 出装与符文推荐", "选择英雄后提供 OP.GG 出装与符文方案。", _opggBuildAssistantEnabled),
                 Check("AutoApplyRuneBuild", "自动替换符文和装备", "预选或选定英雄后自动应用方案，可独立于 OP.GG 手动推荐开启。", _autoApplyRuneBuild),
                 Check("MayhemOverlayEnabled", "海克斯大乱斗增幅侧边栏", "在海克斯大乱斗中显示局内增幅信息。", _mayhemOverlayEnabled),
+                Check("MayhemAutoScanEnabled", "自动识别增幅", "仅在游戏前台且海克斯侧边栏展开时扫描。", _mayhemAutoScan),
                 Check("ChampSelectCompanionEnabled", "选人队友伴随窗", "选人时在客户端旁边显示队友信息。", _champSelectCompanionEnabled),
                 Check("EnemyJungleRouteEnabled", "敌方打野路线分析", "启用已设快捷键，按需分析敌方打野路线。", _enemyJungleRouteEnabled),
                 Link("RunePresetAutoApply", "符文方案自动使用", "此开关按个人符文方案保存，请先选择要自动使用的方案。", () =>

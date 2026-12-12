@@ -82,7 +82,13 @@ static int kernelHost(const SKIN_RELAY_COMMAND& command, DWORD thread, HWND wind
 				window = windowDiscovery.selected.window;
 				hook = callback ? SetWindowsHookExW(WH_GETMESSAGE, callback, dll, thread) : nullptr;
 			}
-			if (!hook) result = error("standard_windows_hook_rejected", firstError ? firstError : GetLastError(), "hook_install");
+			if (!hook) {
+				// The kernel relay still needs the trigger hook, so a guarded target fails here too.
+				DWORD denied = ERROR_SUCCESS;
+				bool blocked = injectionDenied(command.ProcessId, &denied);
+				result = error("standard_windows_hook_rejected",
+					blocked && denied ? denied : (firstError ? firstError : GetLastError()), "hook_install", -1, blocked);
+			}
 		}
 		if (hook && !postGameRequest(window, command.ProcessId, thread, KernelMessage, Magic, (LPARAM)command.Nonce)) result = error("message_post_failed", GetLastError(), "message_post");
 		else if (hook) {

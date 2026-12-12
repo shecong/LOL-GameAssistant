@@ -185,7 +185,9 @@ public sealed class FeatureSwitchboardTests
                 var page = Find<FeatureSwitchboard>(settings, "generalSettingsDashboard");
                 UiTheme.Apply(settings);
                 var switches = Children(page).OfType<AntdUI.Switch>().ToArray();
-                Assert.Equal(63, switches.Length);
+                Assert.Equal(68, switches.Length);
+                Assert.Equal(switches.Length, switches.Select(toggle => toggle.Name).Distinct().Count());
+                Assert.False(Find<AntdUI.Switch>(page, "feature_MayhemAutoScanEnabled").Checked);
                 Assert.All(switches, toggle => Assert.False(string.IsNullOrWhiteSpace(toggle.AccessibleDescription)));
                 Assert.False(Find<AntdUI.Switch>(page, "feature_TclsAutoLoginEnabled").Enabled);
                 Assert.True(Find<AntdUI.Button>(page, "featureEnableAll").Visible);
