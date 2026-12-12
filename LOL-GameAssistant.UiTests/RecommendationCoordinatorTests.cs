@@ -28,6 +28,31 @@ public sealed class RecommendationCoordinatorTests
         public Task<AiGameContext> CollectContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(Value);
     }
 
+    [Fact]
+    public void RuntimePollingTracksPhaseAndExplicitPreference()
+    {
+        var settings = Settings();
+        settings.Ai.RecommendationEnabled = false;
+        using var coordinator = new RecommendationCoordinator(new Contexts(), new Provider(), new Clock());
+        coordinator.Start(settings);
+        coordinator.NotifyGamePhaseChanged("InProgress");
+        Assert.False(coordinator.IsPolling);
+        Assert.Equal(RecommendationStatus.Disabled, coordinator.Current.Status);
+        settings.Ai.RecommendationEnabled = true;
+        coordinator.UpdateSettings(settings);
+        Assert.True(coordinator.IsPolling);
+        coordinator.NotifyGamePhaseChanged("EndOfGame");
+        Assert.False(coordinator.IsPolling);
+        coordinator.NotifyGamePhaseChanged("ChampSelect");
+        Assert.True(coordinator.IsPolling);
+        settings.Ai.DynamicRefreshEnabled = false;
+        coordinator.UpdateSettings(settings);
+        Assert.False(coordinator.IsPolling);
+        settings.Ai.RecommendationEnabled = false;
+        coordinator.UpdateSettings(settings);
+        Assert.Equal(RecommendationStatus.Disabled, coordinator.Current.Status);
+    }
+
     private sealed class Provider : IAiRecommendationProvider
     {
         public int Calls;

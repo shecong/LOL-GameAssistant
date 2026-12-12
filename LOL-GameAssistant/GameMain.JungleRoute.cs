@@ -9,14 +9,14 @@ public partial class GameMain
 
     private void ApplyJungleRouteSetting(bool enabled)
     {
-        if (enabled && _jungleRoute == null) _jungleRoute = new(AppCompositionRoot.CreateEnemyJungleRouteService(), AppCompositionRoot.GameOverlay);
+        if (enabled && _jungleRoute == null) _jungleRoute = new(_shell.CreateEnemyJungleRouteService(), _shell.GameOverlay);
         _jungleRoute?.Apply(enabled);
     }
 
     public void ShowEnemyJungleRoute()
     {
         if (IsDisposed) return;
-        _jungleRoute ??= new(AppCompositionRoot.CreateEnemyJungleRouteService(), AppCompositionRoot.GameOverlay);
+        _jungleRoute ??= new(_shell.CreateEnemyJungleRouteService(), _shell.GameOverlay);
         _jungleRoute.Apply(_settingsStore.Load().EnemyJungleRouteEnabled);
         _jungleRoute.Show(this);
     }

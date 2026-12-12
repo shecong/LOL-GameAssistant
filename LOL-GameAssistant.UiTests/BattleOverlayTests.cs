@@ -396,7 +396,10 @@ public sealed class BattleOverlayTests
                     i < 5 ? "ORDER" : "CHAOS", 5 + i, 3, 8, 120, 12.5)
                 { Loadout = new(new(8005, "强攻"), new(8000, "精密"), new(8300, "启迪"), new(4, "闪现"), new(7, "治疗术")) }).ToArray();
                 overlay.SetPreviewData(session, players, scores);
-                foreach (var size in new[] { new Size(1120, 680), new Size(840, 510), new Size(1288, 782) })
+                foreach (var size in new[] { new Size(1120, 680), new Size(840, 510), new Size(1288, 782),
+                    BattleOverlayController.CalculateSize(new(0, 0, 1920, 1080), new(0, 0, 1920, 1080)),
+                    BattleOverlayController.CalculateSize(new(0, 0, 2560, 1440), new(0, 0, 2560, 1440)),
+                    BattleOverlayController.CalculateSize(new(0, 0, 3840, 2160), new(0, 0, 3840, 2160)) })
                 {
                     overlay.ClientSize = size;
                     using var bitmap = new Bitmap(size.Width, size.Height);

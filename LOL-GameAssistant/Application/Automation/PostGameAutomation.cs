@@ -26,8 +26,8 @@ public sealed class PostGameAutomation(IClientFeatureService features, IPartySer
 
     public void NotifyPhase(string phase)
     {
-        if (phase == "ChampSelect" && _phase != phase && _sawEnd) Reset();
-        if (phase is "EndOfGame" or "WaitingForStats") _sawEnd = true;
+        if (phase is "ChampSelect" or "GameStart" or "InProgress" && _phase != phase && _sawEnd) Reset();
+        if (phase is "EndOfGame" or "WaitingForStats" or "TerminatedInError") _sawEnd = true;
         _phase = phase;
     }
 

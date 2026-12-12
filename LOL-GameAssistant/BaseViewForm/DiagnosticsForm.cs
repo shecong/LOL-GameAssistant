@@ -124,10 +124,12 @@ public sealed class DiagnosticsForm : UserControl, IThemeAware
     private void RefreshSnapshot()
     {
         if (IsDisposed) return;
-        _list.DataSource = RuntimeDiagnostics.Snapshot()
+        var rows = RuntimeDiagnostics.Snapshot()
             .Select(entry => new DiagnosticRow(entry.Component, entry.Status, entry.Detail,
-                entry.UpdatedAt.LocalDateTime.ToString("yyyy-MM-dd HH:mm:ss")))
-            .ToArray();
+                entry.UpdatedAt.LocalDateTime.ToString("yyyy-MM-dd HH:mm:ss")));
+        if (RuntimeDiagnostics.Enabled && FindForm() is GameMain main)
+            rows = rows.Prepend(new DiagnosticRow("局内任务", "当前", main.RuntimeSummary, DateTime.Now.ToString("HH:mm:ss")));
+        _list.DataSource = rows.ToArray();
     }
 
     /// <summary>诊断列表中的一行展示数据。</summary>

@@ -1,3 +1,4 @@
+using LOL_GameAssistant.Domain.LeagueClient;
 using System.Text;
 using System.Text.Json;
 using LOL_GameAssistant.Application.LeagueClient;
@@ -41,6 +42,37 @@ public sealed class SkinIntentAutoApply : IDisposable
     private readonly string _levelDbDirectory;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly SemaphoreSlim _wake = new(0, 1);
+    private volatile GameFlowPhase _phase;
+    private Task? _worker;
+    private int _disposed;
+    private (string Path, long Length, DateTime Modified)? _pluginStamp;
+    private long _lastLogDiscovery;
+    private int _resetIntent;
+
+    internal void SetPhase(GameFlowPhase phase)
+    {
+        if (_phase == phase || Volatile.Read(ref _disposed) != 0) return;
+        _phase = phase;
+        if (phase is GameFlowPhase.Lobby or GameFlowPhase.None or GameFlowPhase.EndOfGame
+            or GameFlowPhase.WaitingForStats or GameFlowPhase.TerminatedInError)
+            Interlocked.Exchange(ref _resetIntent, 1);
+        Signal();
+    }
+
+    private void Signal()
+    {
+        try { _wake.Release(); }
+        catch (SemaphoreFullException) { /* a refresh is already queued */ }
+        catch (ObjectDisposedException) { /* shutdown */ }
+    }
+
+    internal static int DelayFor(GameFlowPhase phase, bool pending) => phase switch
+    {
+        GameFlowPhase.ChampSelect => 400,
+        GameFlowPhase.GameStart or GameFlowPhase.InProgress when pending => 2000,
+        _ => Timeout.Infinite
+    };
     private readonly ChampSelectSkinWatcher _sessionWatcher = new();
     private readonly object _intentSync = new();
     private SkinIntent? _latestIntent;
@@ -91,28 +123,46 @@ public sealed class SkinIntentAutoApply : IDisposable
         catch (UnauthorizedAccessException) { }
         _seenKey = LatestIntent?.Key ?? "";
         ClearPending();
-        _ = Task.Run(LoopAsync);
+        _worker = Task.Run(LoopAsync);
     }
 
-    private void OnChampionSelectChanged() => RefreshSessionIntent();
+    private void OnChampionSelectChanged()
+    {
+        if (_phase != GameFlowPhase.ChampSelect) return;
+        RefreshSessionIntent();
+        Signal();
+    }
 
     private async Task LoopAsync()
     {
-        while (!_lifetime.IsCancellationRequested)
+        var token = _lifetime.Token;
+        while (!token.IsCancellationRequested)
         {
-            try { await TickAsync(_lifetime.Token).ConfigureAwait(false); }
-            catch (OperationCanceledException) { return; }
+            try
+            {
+                await _wake.WaitAsync(DelayFor(_phase, _pendingKey.Length != 0), token).ConfigureAwait(false);
+                if (Interlocked.Exchange(ref _resetIntent, 0) != 0)
+                {
+                    ClearPending();
+                    _seenKey = LatestIntent?.Key ?? "";
+                }
+                if (_phase is GameFlowPhase.ChampSelect or GameFlowPhase.GameStart or GameFlowPhase.InProgress)
+                    await TickAsync(token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
             catch (Exception error) { RuntimeDiagnostics.WriteException(error); }
-            try { await Task.Delay(100, _lifetime.Token).ConfigureAwait(false); }
-            catch { return; }
         }
     }
 
     private async Task TickAsync(CancellationToken token)
     {
-        RefreshPluginIntent();
-        RefreshSessionIntent();
-        await RefreshLogIntentAsync(token).ConfigureAwait(false);
+        if (_phase is GameFlowPhase.ChampSelect or GameFlowPhase.GameStart)
+        {
+            RefreshPluginIntent();
+            RefreshSessionIntent();
+            await RefreshLogIntentAsync(token).ConfigureAwait(false);
+        }
+        if (_phase is not (GameFlowPhase.ChampSelect or GameFlowPhase.GameStart or GameFlowPhase.InProgress)) return;
 
         SkinIntent? intent = LatestIntent;
         if (intent is null) return;
@@ -134,7 +184,7 @@ public sealed class SkinIntentAutoApply : IDisposable
         if (_pendingKey.Length == 0)
             return;
 
-        var settings = _settings.Load();
+        var settings = _settings.ReadRuntime();
         switch (settings.SkinEngineMode)
         {
             case SkinEngineMode.Memory when _core.Enabled:
@@ -193,7 +243,12 @@ public sealed class SkinIntentAutoApply : IDisposable
     {
         if (DateTime.UtcNow < _nextLogProbe) return;
         _nextLogProbe = DateTime.UtcNow.AddMilliseconds(400);
-        string path = ResolveUxLogPath();
+        string path = _logPath;
+        if (Environment.TickCount64 >= _lastLogDiscovery)
+        {
+            _lastLogDiscovery = Environment.TickCount64 + 5000;
+            path = ResolveUxLogPath();
+        }
         if (path.Length == 0) return;
         if (!string.Equals(path, _logPath, StringComparison.OrdinalIgnoreCase))
         {
@@ -209,7 +264,7 @@ public sealed class SkinIntentAutoApply : IDisposable
     {
         try
         {
-            string gamePath = CslolSkinService.ResolveGameDirectory(_settings.Load().CslolGamePath) ?? "";
+            string gamePath = CslolSkinService.ResolveGameDirectory(_settings.ReadRuntime().CslolGamePath) ?? "";
             if (gamePath.Length == 0) return "";
             string clientDirectory = Path.GetFullPath(Path.Combine(gamePath, "..", "LeagueClient"));
             if (!Directory.Exists(clientDirectory)) return "";
@@ -502,7 +557,12 @@ public sealed class SkinIntentAutoApply : IDisposable
                 if (File.Exists(runtime))
                 {
                     // runtime.json 存在时只认它：解析不出意图就是没点皮肤，不再回落扫 leveldb。
-                    return TryParseIntent(File.ReadAllText(runtime), out championId, out skinId, out chromaId, out at);
+                    var info = new FileInfo(runtime);
+                    var stamp = (runtime, info.Length, info.LastWriteTimeUtc);
+                    if (_pluginStamp == stamp) return false;
+                    string json = File.ReadAllText(runtime);
+                    _pluginStamp = stamp;
+                    return TryParseIntent(json, out championId, out skinId, out chromaId, out at);
                 }
             }
         }
@@ -615,9 +675,14 @@ public sealed class SkinIntentAutoApply : IDisposable
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         ChampionSelectSessionCache.Shared.Changed -= OnChampionSelectChanged;
         _lifetime.Cancel();
-        _gate.Dispose();
-        _lifetime.Dispose();
+        _ = (_worker ?? Task.CompletedTask).ContinueWith(_ =>
+        {
+            _wake.Dispose();
+            _gate.Dispose();
+            _lifetime.Dispose();
+        }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 }

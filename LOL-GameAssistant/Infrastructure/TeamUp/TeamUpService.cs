@@ -16,7 +16,7 @@ public sealed class TeamUpService : ITeamUpService
         _provider = new WeGameCookieProvider(validator ?? ValidateCookieAsync);
     }
 
-    public WeGameCookie? Cookie => _provider.Cookie;
+    public bool IsConnected => _provider.Cookie != null;
 
     public string CookieSource => _provider.SourceText;
 

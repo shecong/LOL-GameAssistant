@@ -1,4 +1,6 @@
 using LOL_GameAssistant.Application.LiveGame;
+using LOL_GameAssistant.Application.Runtime;
+using LOL_GameAssistant.Application.Matches;
 using LOL_GameAssistant.Domain.LiveGame;
 
 namespace LOL_GameAssistant.Infrastructure.LiveGame;
@@ -6,8 +8,14 @@ namespace LOL_GameAssistant.Infrastructure.LiveGame;
 /// <summary>本机 Live Client Data API 的基础设施适配器。</summary>
 public sealed class LiveClientGameStateService : ILiveClientGameStateService
 {
+    private readonly GameDataSnapshotService<LiveClientGameSnapshot> _live =
+        new(ReadSnapshotAsync, () => PlayerHistorySession.Key, TimeSpan.FromMilliseconds(450));
+    private readonly GameDataSnapshotService<IReadOnlyList<LiveScoreboardPlayer>> _scores =
+        new(LocalLiveClientDataReader.GetScoreboardAsync, () => PlayerHistorySession.Key, TimeSpan.FromMilliseconds(250));
+    public void Invalidate() { _live.Invalidate(); _scores.Invalidate(); }
+
     public Task<IReadOnlyList<LiveScoreboardPlayer>?> GetScoreboardAsync(CancellationToken cancellationToken = default) =>
-        LocalLiveClientDataReader.GetScoreboardAsync(cancellationToken);
+        _scores.GetAsync(cancellationToken);
 
     /// <summary>读取当前玩家的金币、装备及游戏时间状态。</summary>
     public async Task<LivePlayerState?> GetOwnStateAsync(CancellationToken cancellationToken = default)
@@ -17,7 +25,10 @@ public sealed class LiveClientGameStateService : ILiveClientGameStateService
     }
 
     /// <summary>读取当前游戏状态的完整快照。</summary>
-    public async Task<LiveClientGameSnapshot?> GetSnapshotAsync(CancellationToken cancellationToken = default)
+    public Task<LiveClientGameSnapshot?> GetSnapshotAsync(CancellationToken cancellationToken = default) =>
+        _live.GetAsync(cancellationToken);
+
+    private static async Task<LiveClientGameSnapshot?> ReadSnapshotAsync(CancellationToken cancellationToken)
     {
         LocalLiveClientSnapshot? snapshot = await LocalLiveClientDataReader.GetSnapshotAsync(cancellationToken).ConfigureAwait(false);
         return snapshot == null

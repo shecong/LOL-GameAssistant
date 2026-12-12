@@ -5,7 +5,7 @@ using LOL_GameAssistant.Entity;
 namespace LOL_GameAssistant.Infrastructure.Settings;
 
 /// <summary>兼容既有 settings.json 格式的设置存储适配器。</summary>
-public sealed class LegacyApplicationSettingsStore : IApplicationSettingsStore
+public sealed class LegacyApplicationSettingsStore : IApplicationSettingsStore, IRuntimeSettingsProvider
 {
     private sealed class SettingsFile(string path, bool includeLegacy)
     {
@@ -20,6 +20,11 @@ public sealed class LegacyApplicationSettingsStore : IApplicationSettingsStore
     public LegacyApplicationSettingsStore() => _file = DefaultFile;
 
     internal LegacyApplicationSettingsStore(string path) => _file = new(Path.GetFullPath(path), includeLegacy: false);
+
+    RuntimeSettings IRuntimeSettingsProvider.Runtime
+    {
+        get { lock (_file) return RuntimeSettings.From(Current); }
+    }
 
     public AssistantSettings Load()
     {

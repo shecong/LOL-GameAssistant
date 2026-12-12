@@ -21,7 +21,7 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
     private readonly SemaphoreSlim _captureGate = new(1, 1);
     private readonly CancellationTokenSource _lifetime = new();
     private Session? _session;
-    private Process? _loader;
+    private Process? _loader, _activeGame;
     private long _nextLookup;
     private int _connecting, _attemptedPid;
     private bool _enabled, _disposed;
@@ -311,6 +311,19 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
         Session? connectingSession = null;
         try
         {
+            lock (_gate)
+            {
+                if (_disposed) return;
+                if (_activeGame != null)
+                {
+                    try { if (!_activeGame.HasExited) return; }
+                    catch (InvalidOperationException) { }
+                    catch (System.ComponentModel.Win32Exception) { }
+                    _activeGame.Dispose();
+                    _activeGame = null;
+                    _attemptedPid = 0;
+                }
+            }
             using var game = FindGame();
             if (game == null) return;
             int pid = game.Id;
@@ -337,6 +350,8 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
                 if (_disposed || (!_enabled && _panels.Count == 0)) { session.Dispose(); return; }
                 _session?.Dispose();
                 _session = session;
+                try { _activeGame = Process.GetProcessById(pid); }
+                catch (ArgumentException) { /* Game exited during connection. */ }
                 _frameDirty = true; _panelsDirty = true; _dirtyPanels.UnionWith(_panels.Keys); Flush();
             }
             var start = new ProcessStartInfo(host)
@@ -534,6 +549,7 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
             catch (InvalidOperationException) { }
             catch (System.ComponentModel.Win32Exception ex) { RuntimeDiagnostics.WriteException(ex); }
             _panels.Clear(); _lastFrame = null;
+            _activeGame?.Dispose(); _activeGame = null;
             _session?.Dispose(); _session = null;
         }
     }

@@ -1,5 +1,4 @@
 using LOL_GameAssistant.Domain.TeamUp;
-using LOL_GameAssistant.Infrastructure.WeGame;
 
 namespace LOL_GameAssistant.Application.TeamUp;
 
@@ -9,7 +8,7 @@ public sealed record TeamUpJoinResult(bool Ok, string PartyId, string Message);
 /// <summary>人才市场服务：连凭据、拉列表、解 room_id、进房。</summary>
 public interface ITeamUpService
 {
-    WeGameCookie? Cookie { get; }
+    bool IsConnected { get; }
 
     string CookieSource { get; }
 

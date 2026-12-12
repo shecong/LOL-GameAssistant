@@ -12,7 +12,9 @@ public enum GameFlowPhase
     InProgress,
     WaitingForStats,
     EndOfGame,
-    Reconnect
+    Reconnect,
+    GameStart,
+    TerminatedInError
 }
 
 /// <summary>流程阶段的中文展示规则。</summary>
@@ -30,6 +32,8 @@ public static class GameFlowPhaseExtensions
         GameFlowPhase.InProgress => "游戏对局进行中",
         GameFlowPhase.WaitingForStats => "游戏结束，等待结算数据",
         GameFlowPhase.EndOfGame => "显示结算界面",
+        GameFlowPhase.GameStart => "游戏加载中",
+        GameFlowPhase.TerminatedInError => "对局异常结束",
         GameFlowPhase.Reconnect => "需要重新连接至游戏",
         _ => phase.ToString()
     };

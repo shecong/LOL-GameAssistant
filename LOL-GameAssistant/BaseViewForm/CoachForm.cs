@@ -122,7 +122,8 @@ public sealed partial class CoachForm : UserControl, IThemeAware
                 BeginInvoke(new Action<RecommendationState>(OnRecommendationStateChanged), state);
                 return;
             }
-            RenderState(state);
+            if (PageActivity.IsActive(this)) RenderState(state);
+            else ShowOverlayIfNeeded(state);
         }
         catch (InvalidOperationException)
         {
@@ -154,7 +155,7 @@ public sealed partial class CoachForm : UserControl, IThemeAware
             return;
         }
 
-        bool enabled = _settingsStore.Load().OpggBuildAssistantEnabled;
+        bool enabled = _settingsStore.ReadRuntime().OpggBuildAssistantEnabled;
         _applyOpgg.Visible = enabled;
         _applyOpgg.Enabled = enabled && !_applyingOpgg;
     }
@@ -378,7 +379,7 @@ public sealed partial class CoachForm : UserControl, IThemeAware
     }
 
     private bool CanAutoApplyBuildContext(AiGameContext original, AiGameContext latest) =>
-        !AppCompositionRoot.Automation.IsPaused && _settingsStore.Load().AutoApplyRuneBuild &&
+        !AppCompositionRoot.Automation.IsPaused && _settingsStore.ReadRuntime().AutoApplyRuneBuild &&
         string.Equals(latest.Phase, "ChampSelect", StringComparison.OrdinalIgnoreCase) &&
         BuildOpggPromptKey(original) == BuildOpggPromptKey(latest);
 
@@ -443,7 +444,7 @@ public sealed partial class CoachForm : UserControl, IThemeAware
     /// <summary>将选中的推荐方案应用到客户端。</summary>
     private async Task ApplyOpggBuildAsync()
     {
-        if (!_settingsStore.Load().OpggBuildAssistantEnabled)
+        if (!_settingsStore.ReadRuntime().OpggBuildAssistantEnabled)
         {
             _buildStatus.ForeColor = Color.DarkGoldenrod;
             _buildStatus.Text = "请先在“设置 → AI 设置”中开启 OP.GG 选人推荐。";

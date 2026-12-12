@@ -75,8 +75,10 @@ public sealed class QuickMessageSenderController : IDisposable
     public async Task<GameShoutSendResult> SendBatchToGameAsync(IReadOnlyList<string> messages,
         bool sendToAll, bool useClipboard, int minimumIntervalSeconds, bool requireForeground = false,
         string description = "双方 KDA 汇总", int maximumMessages = 10, bool fastBatch = false,
-        Func<Task<GameShoutSendResult>>? afterSend = null, int typingDelayMilliseconds = 0)
+        Func<Task<GameShoutSendResult>>? afterSend = null, int typingDelayMilliseconds = 0,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         if (messages.Count == 0 || messages.Count > maximumMessages ||
             messages.Any(string.IsNullOrWhiteSpace))
             return new(false, $"{description}内容为空或消息数量过多。");
@@ -89,7 +91,8 @@ public sealed class QuickMessageSenderController : IDisposable
             int interval = Math.Clamp(minimumIntervalSeconds, 2, 30);
             TimeSpan elapsed = DateTime.UtcNow - _lastSentAtUtc;
             if (elapsed.TotalSeconds < interval)
-                await Task.Delay(TimeSpan.FromSeconds(interval - elapsed.TotalSeconds));
+                await Task.Delay(TimeSpan.FromSeconds(interval - elapsed.TotalSeconds), cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
 
             // 自动 KDA 只在用户已经切到游戏时发送，避免后台抢焦点和加载画面吞键。
             if (requireForeground && !IsLeagueGameForeground())
@@ -98,6 +101,7 @@ public sealed class QuickMessageSenderController : IDisposable
             if (focusError.HasValue) return focusError.Value;
             for (int index = 0; index < messages.Count; index++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 // 每条消息发送前重新检查焦点；用户切到其他程序后立即停止剩余输入。
                 if (!IsLeagueGameForeground())
                     return new(false, $"游戏失去前台焦点；{description}已注入 {index}/{messages.Count} 条。", index);
@@ -113,7 +117,7 @@ public sealed class QuickMessageSenderController : IDisposable
                 RuntimeDiagnostics.Report(description + "进度", "按键已注入",
                     $"{index + 1}/{messages.Count} 条；{messages[index].Length} 个字符；游戏端没有送达回执");
                 if (index < messages.Count - 1)
-                    await Task.Delay(fastBatch ? 250 : interval * 1000);
+                    await Task.Delay(fastBatch ? 250 : interval * 1000, cancellationToken);
             }
             RuntimeDiagnostics.Report(description, "按键已注入",
                 $"已通过 WindowsInput 依次注入 {messages.Count} 条；游戏端没有送达回执");

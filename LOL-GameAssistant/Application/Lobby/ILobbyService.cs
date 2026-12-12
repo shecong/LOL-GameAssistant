@@ -5,6 +5,9 @@ namespace LOL_GameAssistant.Application.Lobby;
 /// <summary>大厅、匹配确认与游戏流程的应用端口。</summary>
 public interface ILobbyService
 {
+    /// <summary>阶段变化时丢弃旧快照；无缓存实现无需处理。</summary>
+    void InvalidateSession() { }
+
     /// <summary>向客户端提交开始匹配的请求。</summary>
     Task StartMatchmakingAsync(CancellationToken cancellationToken = default);
 

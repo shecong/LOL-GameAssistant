@@ -109,7 +109,7 @@ public sealed class TeamUpConnectionTests
     private sealed class TestTeamUp : ITeamUpService
     {
         public TaskCompletionSource<bool>? NextConnection { get; set; }
-        public WeGameCookie? Cookie => null;
+        public bool IsConnected => false;
         public string CookieSource => "";
         public string LastStatus { get; private set; } = "";
         public int RoomLoads { get; private set; }

@@ -41,7 +41,7 @@ public partial class LiveGameForm
     {
         try
         {
-            new PenguVisualSettingsService(() => AppCompositionRoot.PenguPlugin.PluginsDirectory).PublishStatistics(
+            new PenguVisualSettingsService(() => _services.PenguPlugin.PluginsDirectory).PublishStatistics(
                 _visualStatisticsContext.Length == 0 ? null : new(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                     _visualStatisticsQueue, _visualStatisticsAllies, new Dictionary<string, PenguPlayerStatistic>(_visualStatistics)));
         }

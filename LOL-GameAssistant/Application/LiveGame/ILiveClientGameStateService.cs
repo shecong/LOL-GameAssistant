@@ -5,6 +5,9 @@ namespace LOL_GameAssistant.Application.LiveGame;
 /// <summary>读取本机 Live Client Data API 中允许展示的当前玩家状态。</summary>
 public interface ILiveClientGameStateService
 {
+    /// <summary>阶段变化时丢弃旧快照；无缓存实现无需处理。</summary>
+    void Invalidate() { }
+
     Task<IReadOnlyList<LiveScoreboardPlayer>?> GetScoreboardAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<LiveScoreboardPlayer>?>(null);
 

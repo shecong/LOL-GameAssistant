@@ -249,8 +249,6 @@ namespace LOL_GameAssistant.BaseViewForm
             _isLoading = false;
             RefreshFeatureSwitchboard();
             ApplySideEffects(_config);
-            Program.GameMain?.RefreshMayhemOverlaySetting();
-            Program.GameMain?.RefreshChampSelectCompanionSetting();
 
             // 自动启动由 GameMain 的启动生命周期统一执行，避免依赖用户是否打开“设置”标签。
         }
@@ -455,15 +453,6 @@ namespace LOL_GameAssistant.BaseViewForm
             if (main is null || main.IsDisposed) return;
 
             main.ApplyWindowSettings(config);
-            if (Program.GameMain?.liveGameForm is { IsDisposed: false } liveGameForm)
-            {
-                liveGameForm.ConfigureAutoRefresh(config.AutoRefresh,
-                    Math.Max(10, config.AutoRefreshIntervalSeconds));
-                liveGameForm.RefreshKdaAnnouncements();
-            }
-            main.ApplyRecommendationSettings(config);
-            if (Program.GameMain?.coachForm is { IsDisposed: false } coachForm)
-                coachForm.RefreshOpggAvailability();
         }
 
         /// <summary>
@@ -992,7 +981,6 @@ namespace LOL_GameAssistant.BaseViewForm
             ApplySideEffects(_config, applyStartup: false);
             label_cache_status.Text = $"已缓存: {_settingsStore.GetStoragePath()}";
             _apiKey.Clear();
-            Program.GameMain?.RefreshChampSelectCompanionSetting();
             _clearAiKey = false;
             _apiKeyStatus.Text = string.IsNullOrWhiteSpace(_config.Ai.EncryptedApiKey) ? "未保存" : "已加密保存在当前 Windows 用户下";
             if (Program.GameMain is { } mainWindow) LOL_GameAssistant.Helper.UiMessage.success(mainWindow,

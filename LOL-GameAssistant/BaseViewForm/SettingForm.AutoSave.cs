@@ -114,8 +114,6 @@ public partial class SettingForm
                 SyncRecommendationReminder(latest.Ai);
             RefreshFeatureSwitchboard();
             ApplySideEffects(latest, applyStartup: control == swi_startup);
-            Program.GameMain?.RefreshMayhemOverlaySetting();
-            Program.GameMain?.RefreshChampSelectCompanionSetting();
             label_cache_status.Text = "开关已自动保存到本机";
         }
         catch (Exception ex)

@@ -46,7 +46,6 @@ public partial class SettingForm
             RefreshFeatureSwitchboard();
             ApplySideEffects(latest, applyStartup: false);
             Program.GameMain?.ConfigureQuickShoutHotkeys(latest);
-            Program.GameMain?.RefreshMayhemOverlaySetting(); Program.GameMain?.RefreshChampSelectCompanionSetting();
             label_cache_status.Text = "辅助预设已保存；保留个人方案、密钥和换肤设置。";
         }
         catch (Exception ex) { label_cache_status.Text = "预设保存失败：" + ex.Message; }

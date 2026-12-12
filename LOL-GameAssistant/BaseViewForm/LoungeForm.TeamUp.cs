@@ -140,7 +140,7 @@ public sealed partial class LoungeForm
             _teamUpHasRoomList = false;
             _teamUpFilterStatus.Text = "";
             RenderTeamUpRooms([]);
-            if (_teamUp.Cookie is null) return;
+            if (!_teamUp.IsConnected) return;
             await ConnectTeamUpAsync(manual: false);
         };
 

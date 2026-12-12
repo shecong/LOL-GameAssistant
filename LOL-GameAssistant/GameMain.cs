@@ -3,6 +3,7 @@ using LOL_GameAssistant.Application.ClientFeatures;
 using LOL_GameAssistant.Application.Coaching;
 using LOL_GameAssistant.Application.LeagueClient;
 using LOL_GameAssistant.Application.Lobby;
+using LOL_GameAssistant.Application.Runtime;
 using LOL_GameAssistant.Application.Settings;
 using LOL_GameAssistant.BaseViewForm;
 using LOL_GameAssistant.Bootstrap;
@@ -21,17 +22,21 @@ namespace LOL_GameAssistant
         internal WallpaperPainter Wallpaper { get; }
         public readonly InfoMsgForm infoMsg = new InfoMsgForm();
         public readonly HomeForm home;
-        public readonly LiveGameForm liveGameForm = new LiveGameForm();
+        public readonly LiveGameForm liveGameForm;
+        private readonly LivePageServices _live;
+        private readonly ShellServices _shell;
+        private readonly MatchServices _match;
         private BattleQueryForm? _battleQueryForm;
 
         public BattleQueryForm battleQueryForm => _battleQueryForm is { IsDisposed: false }
             ? _battleQueryForm : _battleQueryForm = new BattleQueryForm();
 
         public readonly CoachForm coachForm = new CoachForm();
-        private readonly MayhemOverlayController _mayhemOverlay = new();
-        private readonly BattleOverlayController _battleOverlay = new();
-        private readonly ChampSelectCompanionForm _champSelectCompanion = new();
-        private readonly CancellationTokenSource _rankedLpLifetime = new();
+        private readonly SettingsCoordinator _settingsChanges = new();
+        private readonly OverlayManager _overlays = new();
+        private readonly GameLifecycleManager _lifecycle = new();
+        private readonly BackgroundTaskScheduler _work = new(error => RuntimeDiagnostics.WriteException(error));
+        private readonly CancellationTokenSource _windowLifetime = new();
         private DiagnosticsForm? _diagnosticsForm;
 
         public DiagnosticsForm diagnosticsForm => _diagnosticsForm is { IsDisposed: false }
@@ -53,30 +58,28 @@ namespace LOL_GameAssistant
         private readonly LeagueClientConnectionMonitor _connectionMonitor;
         private NotifyIcon? _trayIcon;
         private Image? _headerIconImage;
-        private CancellationTokenSource? _autoActionCts;
         private bool _autoActionStartedForChampSelect;
         private CancellationTokenSource? _autoAcceptCts;
-        private CancellationTokenSource? _opggPromptCts;
         private DateTimeOffset _lastAramBenchPoll;
         private DateTimeOffset _lastAramBenchSwapAttempt;
         private string _lastAramBenchSwapKey = "";
-        private CancellationTokenSource? _phaseDataLoadCts;
-        private GameFlowPhase? _lastNotifiedEndPhase;
+        private readonly PostGameCoordinator _postGame;
         private bool _readyCheckDeclinedByUser;
-        private bool _postGameAutomationsTriggered;
         private bool _restoringFromTray;
         private bool _startupCompleted;
         private readonly WindowHoldController _windowHoldController;
         private readonly QuickMessageSenderController _quickMessageController;
         private bool _autoClientLaunchAttempted;
         private bool? _lastAntdDarkMode;
-        private long _gameFlowRevision;
+        private bool _connectionLost;
         private DateTimeOffset _lastAutoMatchAttempt = DateTimeOffset.MinValue;
 
         /// <summary>
         /// 游戏状态枚举
         /// </summary>
-        public GameFlowPhase gameFlowPhase;
+        public GameFlowPhase gameFlowPhase => _lifecycle.Phase;
+        internal CancellationToken PhaseToken => _lifecycle.Token;
+        internal string RuntimeSummary => $"{PerformanceManager.Mode(gameFlowPhase, IsLiveGamePageVisible)} · 阶段版本 {GameFlowRevision} · {_work.Summary}";
 
         /// <summary>
         /// 当前是否停留在“对局”标签页。
@@ -88,7 +91,7 @@ namespace LOL_GameAssistant
         private readonly AntdUI.TabPage _coachTab;
         private readonly AntdUI.TabPage _skinTab;
         private readonly AntdUI.TabPage _loungeTab;
-        private readonly Infrastructure.Lounge.LoungeClient _lounge = AppCompositionRoot.CreateLoungeClient();
+        private readonly Infrastructure.Lounge.LoungeClient _lounge;
         private bool _loungeOpened;
         private readonly System.Windows.Forms.Timer _loungeOnlineTimer = new() { Interval = 10000 };
         private readonly SkinToolsForm _skinTools;
@@ -103,24 +106,24 @@ namespace LOL_GameAssistant
             bool useClipboard, bool perCharacter, int minimumIntervalSeconds) =>
             _quickMessageController.SendSelectedToGameAsync(phrase, sendToAll,
                 useClipboard, perCharacter, minimumIntervalSeconds,
-                AppCompositionRoot.ApplicationSettingsStore.Load().QuickShoutTypingDelayMilliseconds);
+                _settingsStore.Load().QuickShoutTypingDelayMilliseconds);
 
         /// <summary>按配置的间隔逐条发送快捷喊话，避免连续输入互相覆盖。</summary>
         public Task<GameShoutSendResult> SendQuickShoutBatchToGameAsync(IReadOnlyList<string> phrases,
             bool sendToAll, bool useClipboard, bool perCharacter, int minimumIntervalSeconds) =>
             _quickMessageController.SendSelectedBatchToGameAsync(phrases, sendToAll,
                 useClipboard, perCharacter, minimumIntervalSeconds,
-                AppCompositionRoot.ApplicationSettingsStore.Load().QuickShoutTypingDelayMilliseconds);
+                _settingsStore.Load().QuickShoutTypingDelayMilliseconds);
 
         /// <summary>测试游戏聊天框是否能被快捷键打开。</summary>
         public Task<GameShoutSendResult> TestGameChatOpenAsync() =>
             _quickMessageController.TestChatOpenAsync();
 
-        private readonly Infrastructure.GameData.GameChatWidthCalibrator _chatWidthCalibrator = new(AppCompositionRoot.ApplicationSettingsStore);
+        private readonly Infrastructure.GameData.GameChatWidthCalibrator _chatWidthCalibrator;
 
         public Task<GameShoutSendResult> TestGameChatWidthAsync()
         {
-            var settings = AppCompositionRoot.ApplicationSettingsStore.Load();
+            var settings = _settingsStore.Load();
             return _chatWidthCalibrator.CalibrateAsync((probe, recognize) => _quickMessageController.SendBatchToGameAsync(
                 [probe],
                 settings.QuickShoutSendToAll, settings.QuickShoutUseClipboard,
@@ -129,11 +132,12 @@ namespace LOL_GameAssistant
 
         /// <summary>将逐人 KDA 测评消息交给游戏聊天发送器。</summary>
         public Task<GameShoutSendResult> SendGameKdaAnnouncementAsync(
-            IReadOnlyList<string> messages, AssistantSettings settings, bool requireForeground = false) =>
+            IReadOnlyList<string> messages, AssistantSettings settings, bool requireForeground = false,
+            CancellationToken cancellationToken = default) =>
             _quickMessageController.SendBatchToGameAsync(messages,
                 settings.QuickShoutSendToAll, settings.QuickShoutUseClipboard,
                 settings.QuickMessageSendIntervalSeconds, requireForeground, fastBatch: true,
-                typingDelayMilliseconds: settings.QuickShoutTypingDelayMilliseconds);
+                typingDelayMilliseconds: settings.QuickShoutTypingDelayMilliseconds, cancellationToken: cancellationToken);
 
         /// <summary>注册快捷喊话热键，并将热键动作分派到对应的发送流程。</summary>
         public void ConfigureQuickShoutHotkeys(AssistantSettings config) =>
@@ -220,8 +224,15 @@ namespace LOL_GameAssistant
             IClientFeatureService clientFeatureService,
             IApplicationSettingsStore settingsStore,
             IGameClientLauncher gameClientLauncher,
-            IRecommendationCoordinator recommendationCoordinator)
+            IRecommendationCoordinator recommendationCoordinator,
+            LivePageServices? live = null, ShellServices? shell = null, MatchServices? match = null)
         {
+            _live = live ?? LivePageServices.Default;
+            _shell = shell ?? ShellServices.Default;
+            _match = match ?? MatchServices.Default;
+            _lounge = _shell.CreateLoungeClient();
+            _chatWidthCalibrator = new(settingsStore);
+            liveGameForm = new(lobbyService, _match.PlayerProfileService, championSelectService, settings: settingsStore, services: _live);
             home = new HomeForm(infoMsg);
             _eventStream = eventStream;
             _connectionMonitor = new LeagueClientConnectionMonitor(eventStream, RuntimeDiagnostics.WriteException);
@@ -229,6 +240,7 @@ namespace LOL_GameAssistant
             _championSelectService = championSelectService;
             _clientFeatureService = clientFeatureService;
             _settingsStore = settingsStore;
+            _postGame = new(_live.Automation, settingsStore, NotifyGameEnded, AddInfoMessage, e => RuntimeDiagnostics.WriteException(e));
             _gameClientLauncher = gameClientLauncher;
             _recommendationCoordinator = recommendationCoordinator;
             InitializeComponent();
@@ -249,7 +261,7 @@ namespace LOL_GameAssistant
             tabs1.Gap = 12;
             _coachTab = new AntdUI.TabPage { Text = "智能建议", Dock = DockStyle.Fill };
             _skinTab = new AntdUI.TabPage { Text = "高级功能", Dock = DockStyle.Fill };
-            _skinTools = new SkinToolsForm(AppCompositionRoot.SkinCoreService, _settingsStore, engines: AppCompositionRoot.SkinEngines);
+            _skinTools = new SkinToolsForm(_shell.SkinCoreService, _settingsStore, engines: _shell.SkinEngines);
             _skinTab.Controls.Add(_skinTools);
             tabs1.Controls.Add(_coachTab);
             tabs1.Pages.Add(_coachTab);
@@ -266,7 +278,7 @@ namespace LOL_GameAssistant
             _windowHoldController.ConfigureBattleOverlay(
                 () => gameFlowPhase == GameFlowPhase.InProgress,
                 ShowBattleOverlay,
-                () => _battleOverlay.Hide());
+                _overlays.HideBattle);
             _quickMessageController = new QuickMessageSenderController(this);
             _skinTools.HotkeySettingsChanged += () => ConfigureQuickShoutHotkeys(_settingsStore.Load());
             UiTheme.Changed += UiThemeChanged;
@@ -277,6 +289,9 @@ namespace LOL_GameAssistant
             _eventStream.Reconnecting += WebSocketReconnecting;
             Disposed += (_, _) =>
             {
+                _work.Dispose();
+                _lifecycle.Dispose();
+                _overlays.Dispose();
                 Wallpaper.Dispose();
                 PoroShopExchangeCoordinator.For(_clientFeatureService).Changed -= PoroShopExchangeChanged;
                 // These may have been created by a shortcut before their tab was opened.
@@ -286,18 +301,28 @@ namespace LOL_GameAssistant
                 _lounge.Dispose();
                 _loungeOnlineTimer.Dispose();
                 _jungleRoute?.Dispose();
-                _rankedLpLifetime.Cancel();
+                _windowLifetime.Cancel();
             };
         }
 
         /// <summary>应用设置页中的透明度和“按住置顶”快捷键。</summary>
         public void ApplyWindowSettings(AssistantSettings config)
         {
+            SettingsChange changes = _settingsChanges.Observe(config);
+            if (changes.HasFlag(SettingsChange.Input))
+            {
+                ApplyJungleRouteSetting(config.EnemyJungleRouteEnabled);
+                _windowHoldController.Apply(config);
+                ConfigureQuickShoutHotkeys(config);
+            }
+            if (changes.HasFlag(SettingsChange.Overlays)) _overlays.Apply(gameFlowPhase, config);
+            if (changes.HasFlag(SettingsChange.Refresh))
+                liveGameForm.ConfigureAutoRefresh(config.AutoRefresh, config.AutoRefreshIntervalSeconds);
+            if (changes.HasFlag(SettingsChange.Announcements) && _startupCompleted) liveGameForm.RefreshKdaAnnouncements();
+            if (changes.HasFlag(SettingsChange.Recommendations)) ApplyRecommendationSettings(config);
+            if (changes.HasFlag(SettingsChange.Builds)) coachForm.RefreshOpggAvailability();
+            if (!changes.HasFlag(SettingsChange.Appearance)) return;
             Wallpaper.Apply(config);
-            ApplyJungleRouteSetting(config.EnemyJungleRouteEnabled);
-            _windowHoldController.Apply(config);
-            RefreshBattleOverlaySetting(config);
-            ConfigureQuickShoutHotkeys(config);
             UiTheme.SetMode(config.ThemeMode);
             UiLanguage.SetMode(config.LanguageMode);
             _settingForm?.ApplyLanguage();
@@ -391,12 +416,9 @@ namespace LOL_GameAssistant
             using (new StartupDiagnostics("窗口设置与快捷键")) ApplyWindowSettings(startupSettings);
             _recommendationCoordinator.Start(startupSettings);
             _clientVisualInitialization = InitializeClientVisualsAsync(startupSettings);
-            _penguStartupCheck = CheckForPenguUpdateAsync(AppCompositionRoot.PenguLocalLoader);
             // 首页优先；只读页面和设置编辑器首次打开时再创建。
             using (new StartupDiagnostics("挂载页面与后台服务")) LoadAllForm();
             using (new StartupDiagnostics("界面翻译")) UiLanguage.Refresh();
-            liveGameForm.ConfigureAutoRefresh(startupSettings.AutoRefresh,
-                Math.Max(10, startupSettings.AutoRefreshIntervalSeconds));
             _ = InitializeLiveGameAsync();
         }
 
@@ -405,11 +427,11 @@ namespace LOL_GameAssistant
         {
             try
             {
-                bool installed = await Task.Run(() => AppCompositionRoot.PenguFirstRun.EnsureInitializedAsync(_rankedLpLifetime.Token));
+                bool installed = await Task.Run(() => _shell.PenguFirstRun.EnsureInitializedAsync(_windowLifetime.Token));
                 if (installed && !IsDisposed)
                     infoMsg.AddMsg("客户端视觉组件已从 Gitee 安装并启用；已打开的 LOL 客户端需重启后生效。");
             }
-            catch (OperationCanceledException) when (_rankedLpLifetime.IsCancellationRequested) { return; }
+            catch (OperationCanceledException) when (_windowLifetime.IsCancellationRequested) { return; }
             catch (Exception error)
             {
                 RuntimeDiagnostics.WriteException(error);
@@ -431,7 +453,7 @@ namespace LOL_GameAssistant
         /// <summary>自动匹配不依赖设置编辑器的创建或加载。</summary>
         private async Task TryAutoMatchAsync()
         {
-            if (AppCompositionRoot.Automation.IsPaused || !_settingsStore.Load().AutoMatch ||
+            if (_live.Automation.IsPaused || !_settingsStore.Load().AutoMatch ||
                 DateTimeOffset.UtcNow - _lastAutoMatchAttempt < TimeSpan.FromSeconds(10)) return;
             _lastAutoMatchAttempt = DateTimeOffset.UtcNow;
             try { await _lobbyService.StartMatchmakingAsync(); }
@@ -534,72 +556,26 @@ namespace LOL_GameAssistant
         /// 不能只依赖 WebSocket 事件：LCU 只在阶段"变化"时推送，订阅当下不会补发当前阶段，
         /// 因此启动或重连时可能一直停在旧值，导致"刷新"按钮点了没反应。
         /// </summary>
-        internal long GameFlowRevision => Interlocked.Read(ref _gameFlowRevision);
+        internal long GameFlowRevision => _lifecycle.Revision;
 
-        public void ApplyGameFlowPhase(string? phaseText, long? expectedRevision = null)
+        private void PresentPhase()
         {
-            if (string.IsNullOrEmpty(phaseText)) return;
-            if (!Enum.TryParse(phaseText, true, out GameFlowPhase parsed)) return;
-            if (IsDisposed) return;
-            if (IsHandleCreated && InvokeRequired)
-            {
-                RunOnUiThread(() => ApplyGameFlowPhase(phaseText, expectedRevision));
-                return;
-            }
-            if (expectedRevision.HasValue && expectedRevision.Value != GameFlowRevision) return;
-            UpdatePhasePresentation(parsed);
-            Interlocked.Increment(ref _gameFlowRevision);
+            _lobbyService.InvalidateSession();
+            _live.LiveClientGameStateService.Invalidate();
+            if (_loungeOpened) UpdateLoungeMessageActivity();
+            _shell.SkinIntentAutoApply.SetPhase(gameFlowPhase);
+            ScheduleMaintenance();
+            bool draft = gameFlowPhase == GameFlowPhase.ChampSelect;
+            liveGameForm.OnChampionSelectPhaseChanged(draft);
+            _skinTools.OnGamePhaseChanged(gameFlowPhase == GameFlowPhase.InProgress, draft);
+            gameFlowPhaseName.Text = gameFlowPhase.GetChineseName();
+            RefreshMayhemOverlaySetting();
         }
 
-        private void UpdatePhasePresentation(GameFlowPhase phase)
-        {
-            if (gameFlowPhase != phase && _lobbyService is Infrastructure.LeagueClient.LegacyLobbyService lobby)
-                lobby.InvalidateSession();
-            bool changed = gameFlowPhase != phase;
-            gameFlowPhase = phase;
-            if (changed && _loungeOpened) UpdateLoungeMessageActivity();
-            bool choosingChampion = phase == GameFlowPhase.ChampSelect;
-            liveGameForm.OnChampionSelectPhaseChanged(choosingChampion);
-            _skinTools.OnGamePhaseChanged(phase == GameFlowPhase.InProgress, choosingChampion);
-            gameFlowPhaseName.Text = phase.GetChineseName();
-        }
+        internal Task ApplyGameFlowPhaseAsync(string? phase, long revision) =>
+            TransitionAsync(phase, expected: revision);
 
-        /// <summary>
-        /// 程序启动时检测客户端是否已在对局流程中，若是则立即加载对局信息。
-        /// </summary>
-        private async Task InitializeLiveGameAsync()
-        {
-            try
-            {
-                long revision = Interlocked.Read(ref _gameFlowRevision);
-                string? phase = await _lobbyService.GetGameFlowPhaseAsync();
-                if (revision != Interlocked.Read(ref _gameFlowRevision)) return;
-                if (string.IsNullOrEmpty(phase)) return;
-
-                // 先写回全局阶段，否则 AddView 读到的是默认值，会什么都不做
-                ApplyGameFlowPhase(phase, revision);
-                RefreshMayhemOverlaySetting();
-                RefreshChampSelectCompanionSetting();
-                _recommendationCoordinator.NotifyGamePhaseChanged(phase);
-
-                if (Enum.TryParse(phase, true, out GameFlowPhase parsed) &&
-                    (parsed == GameFlowPhase.Lobby ||
-                     parsed == GameFlowPhase.ChampSelect ||
-                     parsed == GameFlowPhase.InProgress))
-                {
-                    if (parsed is GameFlowPhase.ChampSelect or GameFlowPhase.InProgress)
-                        StartPhaseDataLoad(parsed);
-                    else
-                        await liveGameForm.AddView(force: true);
-                }
-                if (parsed == GameFlowPhase.ChampSelect)
-                    StartOpggChampSelectMonitor();
-            }
-            catch
-            {
-                // 启动阶段检测失败不影响主流程
-            }
-        }
+        private Task InitializeLiveGameAsync() => SynchronizeCurrentGameFlowAsync();
 
         /// <summary>
         /// 挂载首页及后台功能页面，其余页面首次可见时再创建。
@@ -677,697 +653,19 @@ namespace LOL_GameAssistant
         }
 
         /// <summary>
-        /// 启动 WebSocket 连接（首次调用）。
-        /// LCU 探测内部是 WMI 查询（Win32_Process），同步跑在 UI 线程上会让窗口白屏假死，
-        /// 因此探测与连接整体放到后台线程；需要更新界面的地方都会自己切回 UI 线程。
-        /// </summary>
-        public void ConnectWebSocket() => _connectionMonitor.Start();
-
-        /// <summary>
-        /// LCU WebSocket 订阅不会补发“当前阶段”。客户端晚于助手启动、或连接重建时，
-        /// 主动读取一次阶段并复用常规阶段处理，避免已经选人/进游戏却没有自动加载数据。
-        /// </summary>
-        private async Task SynchronizeCurrentGameFlowAsync()
-        {
-            try
-            {
-                long revision = Interlocked.Read(ref _gameFlowRevision);
-                string? phase = await _lobbyService.GetGameFlowPhaseAsync();
-                if (revision != Interlocked.Read(ref _gameFlowRevision)) return;
-                if (string.IsNullOrWhiteSpace(phase)) return;
-                if (RunOnUiThread(() => _ = SynchronizeCurrentGameFlowAsync())) return;
-                await gameflowphaseStatus(phase);
-            }
-            catch
-            {
-                // 连接建立的极短暂窗口内 LCU 可能还未准备好；后续事件或手动刷新会再次读取。
-            }
-        }
-
-        /// <summary>
-        /// 选人和刚进入游戏时，相关 LCU 端点会比 gameflow 事件晚就绪。
-        /// 立即加载后再做两次短延迟重试，确保无需用户手点刷新，同时用取消令牌防止旧局回填。
-        /// </summary>
-        private void StartPhaseDataLoad(GameFlowPhase expectedPhase)
-        {
-            StopPhaseDataLoad();
-            _phaseDataLoadCts = new CancellationTokenSource();
-            _ = LoadPhaseDataAsync(expectedPhase, _phaseDataLoadCts.Token);
-        }
-
-        /// <summary>取消上一阶段尚未完成的数据加载。</summary>
-        private void StopPhaseDataLoad()
-        {
-            _phaseDataLoadCts?.Cancel();
-            _phaseDataLoadCts?.Dispose();
-            _phaseDataLoadCts = null;
-        }
-
-        /// <summary>根据当前游戏阶段读取展示数据，支持取消过期请求。</summary>
-        private async Task LoadPhaseDataAsync(GameFlowPhase expectedPhase, CancellationToken cancellationToken)
-        {
-            try
-            {
-                bool playing = expectedPhase == GameFlowPhase.InProgress;
-                int[] delays = playing ? [1000, 2500, 6000, 12000, 24000, 45000, 60000] : [0, 1500, 4500];
-                foreach (int delay in delays)
-                {
-                    if (delay > 0) await Task.Delay(delay, cancellationToken);
-                    if (IsDisposed || cancellationToken.IsCancellationRequested || gameFlowPhase != expectedPhase) return;
-                    if (playing)
-                    {
-                        var settings = _settingsStore.Load();
-                        if (!settings.GameKdaAnnouncementEnabled && !IsLiveGamePageVisible) return;
-                        if (!liveGameForm.NeedsGameAssessmentRoster) return;
-                    }
-                    await liveGameForm.AddView(force: !playing);
-                }
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                // 正常阶段切换；不允许上一局的延迟加载覆盖新阵容。
-            }
-        }
-
-        /// <summary>
-        /// 把后台线程回调切回 UI 线程执行。
-        /// LCU 事件流由后台线程回调，
-        /// 在池线程上操作控件会在 native 层破坏窗口句柄：Release 未挂调试器时
-        /// CheckForIllegalCrossThreadCalls 为 false，不会抛"跨线程操作无效"，
-        /// 只会莫名其妙地报"创建窗口句柄时出错"。
-        /// </summary>
-        /// <returns>true 表示已转投到 UI 线程（或窗口正在退出），调用方应立即返回。</returns>
-        private bool RunOnUiThread(Action action)
-        {
-            if (IsDisposed || !IsHandleCreated) return true;
-            if (!InvokeRequired) return false;
-
-            try
-            {
-                BeginInvoke(action);
-            }
-            catch (InvalidOperationException)
-            {
-                // 窗口正在销毁，丢弃本次回调
-            }
-            return true;
-        }
-
-        /// <summary>
-        /// WebSocket 连接状态变化处理
-        /// </summary>
-        private void WebSocketChange(bool connected)
-        {
-            if (RunOnUiThread(() => WebSocketChange(connected))) return;
-            AppCompositionRoot.ClientCapabilities.Invalidate();
-            AppCompositionRoot.OpggBuildApplyService.ResetClientContext();
-            AppCompositionRoot.PlayerProfileService.ResetClientContext();
-            AppCompositionRoot.RankedStatsService.ResetClientContext();
-            LOL_GameAssistant.Infrastructure.LeagueClient.ChampionSelectSessionCache.Shared.Clear();
-            AppCompositionRoot.Automation.Reset();
-            Interlocked.Increment(ref _gameFlowRevision);
-
-            if (connected)
-            {
-                RuntimeDiagnostics.Report("LCU WebSocket", "已连接", "已订阅游戏流程事件");
-                infoMsg.AddMsg("WebSocket已连接");
-                // 客户端是后启动的，刷新首页玩家数据
-                _ = home.RefreshAsync();
-                // 连接成功后重新订阅事件（重连后 LCU 侧需要重新订阅）
-                _ = _eventStream.SubscribeToJsonApiEventsAsync();
-                _ = SynchronizeCurrentGameFlowAsync();
-            }
-            else
-            {
-                _skinTools.OnGamePhaseChanged(false);
-                RuntimeDiagnostics.Report("LCU WebSocket", "已断开", "正在重新检测 lockfile 与客户端端口");
-                infoMsg.AddMsg("WebSocket已断开，正在检测 LCU 端口变化...");
-            }
-        }
-
-        /// <summary>将事件连接错误转为界面可显示的状态提示。</summary>
-        private void WebSocketError(string err)
-        {
-            RuntimeDiagnostics.Report("LCU WebSocket", "错误", err);
-            AddInfoMessage(err);
-        }
-
-        /// <summary>显示事件连接正在重连的状态。</summary>
-        private void WebSocketReconnecting(string message)
-        {
-            RuntimeDiagnostics.Report("LCU WebSocket", "重连中", message);
-            AddInfoMessage(message);
-        }
-
-        /// <summary>所有后台连接反馈都通过此方法切回界面线程。</summary>
-        private void AddInfoMessage(string message)
-        {
-            if (RunOnUiThread(() => AddInfoMessage(message))) return;
-            infoMsg.AddMsg(message);
-        }
-
-        /// <summary>处理基础设施已解析的 LCU 事件；表现层不再解析 WebSocket 原始 JSON。</summary>
-        private async Task LeagueClientEventReceived(LeagueClientEvent gameEvent, CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (IsDisposed || !IsHandleCreated) return;
-            if (InvokeRequired)
-            {
-                await this.InvokeAsync(async token => await LeagueClientEventReceived(gameEvent, token), cancellationToken);
-                return;
-            }
-
-            if (string.Equals(gameEvent.Uri, "/lol-gameflow/v1/gameflow-phase", StringComparison.Ordinal))
-            {
-                RuntimeDiagnostics.Report("游戏流程", gameEvent.Data, "来自 LCU 游戏流程事件");
-                await gameflowphaseStatus(gameEvent.Data, cancellationToken);
-                infoMsg.AddMsg(gameEvent.Data);
-            }
-            else if (string.Equals(gameEvent.Uri, "/lol-matchmaking/v1/ready-check", StringComparison.Ordinal))
-            {
-                ObserveReadyCheckResponse(gameEvent.Data);
-            }
-            else if (string.Equals(gameEvent.Uri, "/lol-champ-select/v1/session", StringComparison.Ordinal))
-            {
-                var selection = Infrastructure.LeagueClient.ChampionSelectionSnapshotMapper.ParseEvent(gameEvent.Data);
-                if (selection != null)
-                {
-                    _champSelectCompanion.ObserveChampionSelection(selection);
-                    RunOnUiThread(() => _ = _skinTools.ObserveChampionSelectionAsync(selection));
-                }
-            }
-        }
-
-        /// <summary>
-        /// 仅在明确收到 Declined 时抑制本轮自动接受，保证手动拒绝不会被延迟任务覆盖。
-        /// </summary>
-        private void ObserveReadyCheckResponse(string data)
-        {
-            if (!data.Contains("\"playerResponse\":\"Declined\"", StringComparison.OrdinalIgnoreCase) &&
-                !data.Contains("\"playerResponse\": \"Declined\"", StringComparison.OrdinalIgnoreCase))
-            {
-                return;
-            }
-
-            _readyCheckDeclinedByUser = true;
-            CancelAutoAccept();
-            AddInfoMessage("检测到手动拒绝，本轮不再自动接受");
-        }
-
-        /// <summary>
-        /// 游戏流程状态处理
-        /// </summary>
-        /// <param name="statustype"></param>
-        private async Task gameflowphaseStatus(String? statustype, CancellationToken cancellationToken = default)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (string.IsNullOrEmpty(statustype)) return;
-            // 下面会直接操作对局页控件（AddView / ResetRosterCache），必须回到 UI 线程
-            if (IsDisposed || !IsHandleCreated) return;
-            if (InvokeRequired)
-            {
-                await this.InvokeAsync(async token => await gameflowphaseStatus(statustype, token), cancellationToken);
-                return;
-            }
-
-            AppCompositionRoot.Automation.NotifyPhase(statustype);
-            if (!string.Equals(statustype, "ChampSelect", StringComparison.OrdinalIgnoreCase)) Infrastructure.LeagueClient.ChampionSelectSessionCache.Shared.Clear();
-            string phase = statustype.ToLowerInvariant();
-            long revision = Interlocked.Increment(ref _gameFlowRevision);
-
-            //修改主页状态
-            if (Enum.TryParse(statustype, true, out GameFlowPhase parsedPhase))
-            {
-                UpdatePhasePresentation(parsedPhase);
-                // 离开结束状态后重置“已通知”标记，保证下一局还能再次提醒
-                if (parsedPhase != GameFlowPhase.WaitingForStats && parsedPhase != GameFlowPhase.EndOfGame)
-                {
-                    _lastNotifiedEndPhase = null;
-                    _postGameAutomationsTriggered = false;
-                }
-                if (parsedPhase != GameFlowPhase.ReadyCheck)
-                {
-                    CancelAutoAccept();
-                    _readyCheckDeclinedByUser = false;
-                }
-            }
-            _recommendationCoordinator.NotifyGamePhaseChanged(statustype);
-            RefreshMayhemOverlaySetting();
-            RefreshChampSelectCompanionSetting();
-            if (!string.Equals(phase, "champselect", StringComparison.OrdinalIgnoreCase))
-            {
-                _autoActionCts?.Cancel();
-                _autoActionStartedForChampSelect = false;
-                StopOpggChampSelectMonitor();
-            }
-            switch (phase)
-            {
-                case "none":
-                    _ = CaptureRankedLpAsync(start: false);
-                    StopPhaseDataLoad();
-                    liveGameForm.ResetRosterCache();
-                    break;
-
-                case "lobby":
-                    _ = CaptureRankedLpAsync(start: false);
-                    StopPhaseDataLoad();
-                    liveGameForm.ResetRosterCache();
-                    //在大厅,如果有开启自动对局,则自动开启
-                    _ = TryAutoMatchAsync();
-                    _ = liveGameForm.AddView(force: true);
-                    break;
-
-                case "matchmaking":
-                    StopPhaseDataLoad();
-                    await liveGameForm.CapturePartyLobbyAsync();
-                    break;
-
-                case "readycheck":
-                    StopPhaseDataLoad();
-                    ScheduleAutoAccept();
-                    liveGameForm.ResetRosterCache(clearPartySnapshots: false);
-                    break;
-
-                case "champselect":
-                    // 立即加载，并在选人会话/玩家列表就绪后自动重试两次。
-                    StartPhaseDataLoad(GameFlowPhase.ChampSelect);
-                    _ = AutoBanPickLoopAsync();
-                    StartOpggChampSelectMonitor();
-                    break;
-
-                case "gamestart":
-                    _ = CaptureRankedLpAsync(start: true);
-                    StopPhaseDataLoad();
-                    break;
-
-                case "inprogress":
-                    _ = CaptureRankedLpAsync(start: true);
-                    // 游戏进程、实时客户端接口和全员阵容并非同时可用，使用同一套延迟加载策略。
-                    StartPhaseDataLoad(GameFlowPhase.InProgress);
-                    break;
-
-                case "waitingforstats":
-                case "terminatedinerror":
-                case "endofgame":
-                    _ = CaptureRankedLpAsync(start: false);
-                    StopPhaseDataLoad();
-                    //结束对局：通知 + 刷新战绩
-                    // 该局已经结束，清除对局页阵容和房间标识；下一局重新读取会话。
-                    liveGameForm.ResetRosterCache();
-                    await NotifyGameEndedAsync();
-                    cancellationToken.ThrowIfCancellationRequested();
-                    if (revision != Interlocked.Read(ref _gameFlowRevision)) return;
-                    TriggerPostGameAutomations();
-                    _ = liveGameForm.AddView();
-                    break;
-
-                default:
-                    break;
-            }
-        }
-
-        private async Task CaptureRankedLpAsync(bool start)
-        {
-            try
-            {
-                if (start) await AppCompositionRoot.RankedLpTracker.CaptureStartAsync(_rankedLpLifetime.Token);
-                else await AppCompositionRoot.RankedLpTracker.CaptureEndAsync(_rankedLpLifetime.Token);
-            }
-            catch (OperationCanceledException) when (_rankedLpLifetime.IsCancellationRequested) { }
-            catch (Exception ex) { RuntimeDiagnostics.WriteException(ex); }
-        }
-
-        /// <summary>根据持久化延迟范围安排一次自动接受；同一轮 Ready Check 不重复排队。</summary>
-        internal void ResumeAutomations()
-        {
-            AppCompositionRoot.Automation.Resume();
-            if (gameFlowPhase == GameFlowPhase.ReadyCheck) ScheduleAutoAccept();
-            if (gameFlowPhase == GameFlowPhase.ChampSelect)
-            {
-                _autoActionCts?.Cancel();
-                _autoActionCts = null;
-                _autoActionStartedForChampSelect = false;
-                _ = AutoBanPickLoopAsync();
-            }
-            if (gameFlowPhase == GameFlowPhase.Lobby) _ = TryAutoMatchAsync();
-            if (gameFlowPhase is GameFlowPhase.EndOfGame or GameFlowPhase.WaitingForStats)
-                _ = RunPostGameAutomationsAsync(_settingsStore.Load());
-        }
-
-        private void ScheduleAutoAccept()
-        {
-            if (_readyCheckDeclinedByUser || _autoAcceptCts != null) return;
-
-            AssistantSettings config = _settingsStore.Load();
-            if (AppCompositionRoot.Automation.IsPaused || !config.AutoAccept) return;
-
-            _autoAcceptCts = new CancellationTokenSource();
-            _ = AcceptReadyCheckAfterDelayAsync(config, _autoAcceptCts);
-        }
-
-        /// <summary>等待配置的延迟后接受匹配确认，并响应取消信号。</summary>
-        private async Task AcceptReadyCheckAfterDelayAsync(AssistantSettings config, CancellationTokenSource source)
-        {
-            try
-            {
-                int min = Math.Max(0, config.AutoAcceptDelayMinMilliseconds);
-                int max = Math.Max(min, config.AutoAcceptDelayMaxMilliseconds);
-                int delay = min == max ? min : Random.Shared.Next(min, max + 1);
-                if (delay > 0)
-                    await Task.Delay(delay, source.Token).ConfigureAwait(true);
-
-                if (AppCompositionRoot.Automation.IsPaused || source.Token.IsCancellationRequested || _readyCheckDeclinedByUser ||
-                    gameFlowPhase != GameFlowPhase.ReadyCheck)
-                {
-                    return;
-                }
-
-                await _lobbyService.AcceptReadyCheckAsync(source.Token).ConfigureAwait(true);
-                AddInfoMessage(delay > 0 ? $"已延迟 {delay}ms 自动接受对局" : "已自动接受对局");
-            }
-            catch (OperationCanceledException)
-            {
-                // 阶段结束、用户拒绝或应用关闭时，取消本轮延迟是预期行为。
-            }
-            catch (Exception ex)
-            {
-                RuntimeDiagnostics.Report("自动接受", "执行失败", ex.Message);
-                AddInfoMessage($"自动接受失败：{ex.Message}");
-            }
-            finally
-            {
-                if (ReferenceEquals(_autoAcceptCts, source))
-                {
-                    _autoAcceptCts.Dispose();
-                    _autoAcceptCts = null;
-                }
-            }
-        }
-
-        /// <summary>取消尚未执行的自动接受任务。</summary>
-        private void CancelAutoAccept()
-        {
-            CancellationTokenSource? source = _autoAcceptCts;
-            _autoAcceptCts = null;
-            source?.Cancel();
-            source?.Dispose();
-        }
-
-        /// <summary>赛后自动化只在同一局的第一个结束阶段执行一次。</summary>
-        private void TriggerPostGameAutomations()
-        {
-            if (_postGameAutomationsTriggered) return;
-            _postGameAutomationsTriggered = true;
-            _ = RunPostGameAutomationsAsync(_settingsStore.Load());
-        }
-
-        /// <summary>在对局结束后执行已启用的自动操作。</summary>
-        private async Task RunPostGameAutomationsAsync(AssistantSettings config)
-        {
-            await AppCompositionRoot.Automation.RunAsync(config.AutoHonor, config.AutoReturnToLobby, config.AutoReturnStartMatchmaking, strategy: config.HonorStrategy);
-            foreach (var step in AppCompositionRoot.Automation.Snapshot()) AddInfoMessage($"{step.Name} · {step.State} · {step.Detail}");
-        }
-
-        /// <summary>
-        /// 选人阶段后台处理自动禁用和自动选用英雄。
-        /// 禁用和选用分别快速轮询，避免错过各自的短暂动作窗口。
-        /// </summary>
-        private async Task AutoBanPickLoopAsync()
-        {
-            if (AppCompositionRoot.Automation.IsPaused || _autoActionStartedForChampSelect) return;
-            _autoActionStartedForChampSelect = true;
-            var actionCts = new CancellationTokenSource();
-            _autoActionCts = actionCts;
-            var token = actionCts.Token;
-
-            try
-            {
-                // 读取持久化配置（避免设置页未打开时读取到内存默认值）
-                var config = _settingsStore.Load();
-                bool autoBanEnabled = config.AutoBan;
-                bool autoPickEnabled = config.AutoPick;
-                var cachedBanIds = ResolveChampionIds(config.BanChampions);
-                var cachedPickIds = ResolveChampionIds(config.PickChampions);
-
-                // 自动抢英雄立即开始，独立于自动禁用循环。
-                Task pickTask = autoPickEnabled && cachedPickIds.Count > 0
-                    ? AutoPickFastLoopAsync(cachedPickIds, config, token)
-                    : Task.CompletedTask;
-
-                // 禁用窗口通常很短，快速检查直到首次成功；成功后不再重复提交。
-                while (!AppCompositionRoot.Automation.IsPaused && autoBanEnabled && cachedBanIds.Count > 0 &&
-                       gameFlowPhase == GameFlowPhase.ChampSelect && !token.IsCancellationRequested)
-                {
-                    try
-                    {
-                        if (await _championSelectService.AutoBanAsync(cachedBanIds, token))
-                        {
-                            AddInfoMessage("自动禁用英雄成功");
-                            break;
-                        }
-                    }
-                    catch (OperationCanceledException) when (token.IsCancellationRequested)
-                    {
-                        break;
-                    }
-                    catch (Exception ex)
-                    {
-                        RuntimeDiagnostics.Report("自动禁英雄", "重试中", ex.Message);
-                    }
-
-                    await Task.Delay(
-                        TimeSpan.FromMilliseconds(250),
-                        token).ConfigureAwait(false);
-                }
-
-                // 等待快速抢英雄任务正常收尾，避免留下未观察的后台任务。
-                await pickTask.ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                // 窗体关闭时正常取消
-            }
-            catch (Exception ex)
-            {
-                RuntimeDiagnostics.Report("自动禁选英雄", "失败", ex.Message);
-                AddInfoMessage($"自动禁选英雄失败：{ex.Message}");
-            }
-            finally
-            {
-                if (ReferenceEquals(_autoActionCts, actionCts))
-                    _autoActionCts = null;
-                actionCts.Dispose();
-            }
-        }
-
-        /// <summary>
-        /// 快速尝试自动选英雄：首次立即请求，选人动作尚未生成时每 100ms 重试一次。
-        /// </summary>
-        private async Task AutoPickFastLoopAsync(
-            List<int> pickChampionIds,
-            AssistantSettings config,
-            CancellationToken token)
-        {
-            const int RetryDelayMilliseconds = 100;
-
-            while (!AppCompositionRoot.Automation.IsPaused && gameFlowPhase == GameFlowPhase.ChampSelect && !token.IsCancellationRequested)
-            {
-                try
-                {
-                    if (AppCompositionRoot.Automation.IsPaused) return;
-                    if (config.SkipAutoPickOnFill && await ShouldSkipAutoPickForFillAsync(token))
-                    {
-                        AddInfoMessage("检测到补位，已跳过自动选人");
-                        return;
-                    }
-                    if (await _championSelectService.AutoPickAsync(
-                        pickChampionIds,
-                        lockIn: !config.AutoPickPreselectOnly,
-                        cancellationToken: token))
-                    {
-                        AddInfoMessage(config.AutoPickPreselectOnly ? "已自动预选英雄" : "自动选用英雄成功");
-                        return;
-                    }
-                }
-                catch
-                {
-                    // 选人会话尚未准备好时静默重试，不影响自动抢英雄流程。
-                }
-
-                await Task.Delay(RetryDelayMilliseconds, token).ConfigureAwait(false);
-            }
-        }
-
-        /// <summary>
-        /// 仅在客户端同时给出偏好分路和实际分路时判定补位；信息缺失时继续自动选人，
-        /// 避免在没有分路概念的模式误跳过。
-        /// </summary>
-        private async Task<bool> ShouldSkipAutoPickForFillAsync(CancellationToken cancellationToken)
-        {
-            ChampionSelectionSnapshot? selection = await _championSelectService.GetSessionAsync(cancellationToken);
-            if (selection == null) return false;
-
-            var me = selection.MyTeam.FirstOrDefault(member => member.CellId == selection.LocalPlayerCellId);
-            if (me?.IsAutofilled == true) return true;
-            LobbySnapshot? lobby = await _lobbyService.GetLobbyAsync(cancellationToken);
-            if (lobby == null) return false;
-            string assigned = NormalizePosition(me?.AssignedPosition);
-            string primary = NormalizePosition(lobby.LocalPrimaryPosition);
-            string secondary = NormalizePosition(lobby.LocalSecondaryPosition);
-            if (string.IsNullOrEmpty(assigned) || string.IsNullOrEmpty(primary)) return false;
-
-            return !string.Equals(assigned, primary, StringComparison.Ordinal) &&
-                   !string.IsNullOrEmpty(secondary) &&
-                   !string.Equals(assigned, secondary, StringComparison.Ordinal);
-        }
-
-        /// <summary>将分路别名归一化，供方案选择和推荐匹配使用。</summary>
-        private static string NormalizePosition(string? position) => position?.Trim().ToUpperInvariant() switch
-        {
-            "TOP" => "TOP",
-            "JUNGLE" or "JNG" => "JUNGLE",
-            "MIDDLE" or "MID" => "MIDDLE",
-            "BOTTOM" or "BOT" or "ADC" => "BOTTOM",
-            "UTILITY" or "SUPPORT" or "SUP" => "UTILITY",
-            _ => ""
-        };
-
-        /// <summary>
-        /// 把设置中的英雄名列表转换为英雄 ID 列表。
-        /// </summary>
-        private static List<int> ResolveChampionIds(List<string> names)
-        {
-            return names
-                .Select(AppCompositionRoot.ChampionCatalog.FindIdByDisplayName)
-                .OfType<int>()
-                .ToList();
-        }
-
-        /// <summary>
-        /// 选人期间检查当前预选或已选英雄。自动配置和同英雄去重由 CoachForm 管理，
-        /// 使该功能不依赖用户是否正停留在智能建议页。
-        /// </summary>
-        private void StartOpggChampSelectMonitor()
-        {
-            StopOpggChampSelectMonitor();
-            coachForm.ResetOpggChampSelectPrompt();
-            _lastAramBenchPoll = DateTimeOffset.MinValue;
-            _lastAramBenchSwapKey = "";
-            _opggPromptCts = new CancellationTokenSource();
-            _ = MonitorOpggChampSelectAsync(_opggPromptCts.Token);
-            RuntimeDiagnostics.Report("OP.GG 选人推荐", "监测中", "已进入选人阶段，开始检测预选或已选英雄");
-        }
-
-        /// <summary>停止选人阶段的推荐监控并取消等待任务。</summary>
-        private void StopOpggChampSelectMonitor()
-        {
-            _opggPromptCts?.Cancel();
-            _opggPromptCts?.Dispose();
-            _opggPromptCts = null;
-            coachForm.ResetOpggChampSelectPrompt();
-        }
-
-        /// <summary>跟踪选人阶段变化，在英雄或场景变化后触发推荐流程。</summary>
-        private async Task MonitorOpggChampSelectAsync(CancellationToken cancellationToken)
-        {
-            while (gameFlowPhase == GameFlowPhase.ChampSelect && !cancellationToken.IsCancellationRequested)
-            {
-                // 异常只在单次轮询内消化：写在循环外的话，一次偶发失败会让整个选人阶段
-                // 再也不提示 OP.GG，而界面上没有任何反馈。
-                try
-                {
-                    await _skinTools.ObserveChampionSelectionAsync(await _championSelectService.GetSessionAsync(cancellationToken), cancellationToken);
-                    AssistantSettings buildSettings = _settingsStore.Load();
-                    if (buildSettings.OpggBuildAssistantEnabled || buildSettings.AutoApplyRuneBuild)
-                        await coachForm.PromptOpggBuildIfNeededAsync(cancellationToken);
-                    if (buildSettings.AutoSwapAramBench &&
-                        DateTimeOffset.UtcNow - _lastAramBenchPoll >= TimeSpan.FromSeconds(1))
-                    {
-                        _lastAramBenchPoll = DateTimeOffset.UtcNow;
-                        await TryAutoSwapAramBenchAsync(buildSettings, cancellationToken);
-                    }
-
-                    await Task.Delay(TimeSpan.FromMilliseconds(550), cancellationToken);
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    // 选人结束、离开客户端或关闭主窗口时正常停止。
-                    break;
-                }
-                catch (Exception ex)
-                {
-                    RuntimeDiagnostics.Report("OP.GG 选人推荐", "监测失败", ex.Message);
-                    try
-                    {
-                        await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        break;
-                    }
-                }
-            }
-        }
-
-        /// <summary>按已配置的英雄优先级尝试交换大乱斗备选英雄。</summary>
-        private async Task TryAutoSwapAramBenchAsync(AssistantSettings settings, CancellationToken cancellationToken)
-        {
-            if (AppCompositionRoot.Automation.IsPaused) return;
-            int[] priority = ResolveChampionIds(settings.AramBenchPriorityChampions).Distinct().ToArray();
-            if (priority.Length == 0) return;
-            LobbySnapshot? lobby = await _lobbyService.GetLobbyAsync(cancellationToken);
-            ActiveGameSnapshot? game = lobby == null || (lobby.QueueId == 0 && string.IsNullOrWhiteSpace(lobby.GameMode))
-                ? await _lobbyService.GetCurrentSessionAsync(cancellationToken) : null;
-            string mode = lobby?.GameMode ?? game?.GameMode ?? "";
-            int queueId = lobby?.QueueId ?? game?.QueueId ?? 0;
-            if (queueId is not (450 or 2400 or 3270) &&
-                !string.Equals(mode, "ARAM", StringComparison.OrdinalIgnoreCase) &&
-                !mode.StartsWith("KIWI", StringComparison.OrdinalIgnoreCase)) return;
-            ChampionSelectionSnapshot? selection = await _championSelectService.GetSessionAsync(cancellationToken);
-            if (selection == null || selection.BenchChampionIds.Count == 0) return;
-            int current = selection.MyTeam.FirstOrDefault(member =>
-                member.CellId == selection.LocalPlayerCellId)?.ChampionId ?? 0;
-            if (current <= 0) return;
-            int? target = AramBenchPriorityResolver.Choose(current, selection.BenchChampionIds, priority);
-            if (AppCompositionRoot.Automation.IsPaused) return;
-            if (!target.HasValue) return;
-            string attemptKey = $"{current}:{target.Value}";
-            if (attemptKey == _lastAramBenchSwapKey &&
-                DateTimeOffset.UtcNow - _lastAramBenchSwapAttempt < TimeSpan.FromSeconds(3)) return;
-            _lastAramBenchSwapKey = attemptKey;
-            _lastAramBenchSwapAttempt = DateTimeOffset.UtcNow;
-            ClientFeatureResult result = await _clientFeatureService.SwapAramBenchAsync(target.Value, cancellationToken);
-            if (result.Succeeded) AddInfoMessage($"大乱斗优先英雄：已从 {current} 交换为 {target.Value}");
-            else RuntimeDiagnostics.Report("大乱斗自动交换", "失败", result.Message);
-        }
-
-        /// <summary>
         /// 对局结束提醒（托盘气泡 + 日志）。
         /// </summary>
-        private Task NotifyGameEndedAsync()
+        private void NotifyGameEnded()
         {
-            try
+            infoMsg.AddMsg("对局已结束，可查看战绩详情");
+            if (_trayIcon != null)
             {
-                var config = _settingsStore.Load();
-                if (!config.NotifyOnGameEnd) return Task.CompletedTask;
-                if (_lastNotifiedEndPhase == gameFlowPhase) return Task.CompletedTask;
-                _lastNotifiedEndPhase = gameFlowPhase;
-
-                infoMsg.AddMsg("对局已结束，可查看战绩详情");
-                if (_trayIcon != null)
-                {
-                    // 气泡提示要求托盘图标可见；提示显示期间先保持图标，
-                    // 6 秒后再交回"窗口隐藏才显示图标"的规则，避免把最后的入口关掉。
-                    _trayIcon.Visible = true;
-                    _trayIcon.ShowBalloonTip(5000, "sc助手", UiLanguage.T("对局已结束，可查看战绩详情。"), ToolTipIcon.Info);
-                    _ = Task.Delay(6000).ContinueWith(_ => RunOnUiThread(UpdateTrayVisibility));
-                }
+                // 气泡提示要求托盘图标可见；提示显示期间先保持图标，
+                // 6 秒后再交回"窗口隐藏才显示图标"的规则，避免把最后的入口关掉。
+                _trayIcon.Visible = true;
+                _trayIcon.ShowBalloonTip(5000, "sc助手", UiLanguage.T("对局已结束，可查看战绩详情。"), ToolTipIcon.Info);
+                _ = Task.Delay(6000).ContinueWith(_ => RunOnUiThread(UpdateTrayVisibility));
             }
-            catch
-            {
-                // 通知失败不影响主流程
-            }
-            return Task.CompletedTask;
         }
 
         /// <summary>创建托盘图标和菜单，绑定恢复窗口与退出操作。</summary>
@@ -1508,14 +806,11 @@ namespace LOL_GameAssistant
                     catch (Exception ex) { RuntimeDiagnostics.WriteException(ex); }
                 }
 
-                Cleanup(() => AppCompositionRoot.GameOverlay.Dispose());
-                Cleanup(() => _autoActionCts?.Cancel());
+                Cleanup(_work.Dispose);
+                Cleanup(_lifecycle.Dispose);
                 Cleanup(CancelAutoAccept);
                 Cleanup(StopOpggChampSelectMonitor);
-                Cleanup(() => _mayhemOverlay.Dispose());
-                Cleanup(() => _battleOverlay.Dispose());
-                Cleanup(() => _champSelectCompanion.Dispose());
-                Cleanup(StopPhaseDataLoad);
+                Cleanup(_overlays.Dispose);
                 Cleanup(() => _connectionMonitor.Dispose());
                 Cleanup(() => _lounge.Dispose());
                 NotifyIcon? trayIcon = _trayIcon;
@@ -1535,7 +830,7 @@ namespace LOL_GameAssistant
                 Cleanup(() => _windowHoldController.Dispose());
                 Cleanup(() => _quickMessageController.Dispose());
                 Cleanup(() => _recommendationCoordinator.Dispose());
-                Cleanup(() => AppCompositionRoot.SkinCoreService.SetEnabled(false));
+                Cleanup(() => _shell.SkinCoreService.SetEnabled(false));
             }
         }
 
@@ -1543,39 +838,11 @@ namespace LOL_GameAssistant
         public void RefreshMayhemOverlaySetting()
         {
             if (gameFlowPhase != GameFlowPhase.InProgress) _jungleRoute?.HideForGame();
-            var config = _settingsStore.Load();
-            RefreshBattleOverlaySetting(config);
-            if (IsDisposed || _mayhemOverlay.IsDisposed) return;
-            if (gameFlowPhase == GameFlowPhase.InProgress && config.MayhemOverlayEnabled)
-                _mayhemOverlay.StartTracking(config.MayhemAutoScanEnabled);
-            else
-                _mayhemOverlay.StopTracking();
+            if (!IsDisposed) _overlays.Apply(gameFlowPhase, _settingsStore.Load());
         }
 
-        private void ShowBattleOverlay(Rectangle bounds)
-        {
-            string hotkey = _settingsStore.Load().BattleOverlayHotkey;
-            _battleOverlay.ShowForGame(bounds, WindowHoldController.TryParseGameHotkey(hotkey, out Keys key) && key == Keys.Oem3 ? "·" : hotkey);
-        }
-
-        private void RefreshBattleOverlaySetting(AssistantSettings config)
-        {
-            if (IsDisposed || _battleOverlay.IsDisposed) return;
-            if (gameFlowPhase == GameFlowPhase.InProgress && config.BattleOverlayEnabled)
-                _battleOverlay.StartTracking();
-            else
-                _battleOverlay.StopTracking();
-        }
-
-        /// <summary>将当前设置同步到选人伴随窗的显示与跟踪状态。</summary>
-        public void RefreshChampSelectCompanionSetting()
-        {
-            if (IsDisposed || _champSelectCompanion.IsDisposed) return;
-            if (gameFlowPhase == GameFlowPhase.ChampSelect && _settingsStore.Load().ChampSelectCompanionEnabled)
-                _champSelectCompanion.StartTracking();
-            else
-                _champSelectCompanion.StopTracking();
-        }
+        private void ShowBattleOverlay(Rectangle bounds) =>
+            _overlays.ShowBattle(bounds, _settingsStore.ReadRuntime().BattleOverlayHotkey);
 
         /// <summary>最小化时隐藏到托盘。</summary>
         private void GameMain_Resize(object? sender, EventArgs e)

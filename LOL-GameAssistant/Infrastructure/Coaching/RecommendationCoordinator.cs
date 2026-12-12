@@ -16,6 +16,26 @@ public sealed class RecommendationCoordinator : IRecommendationCoordinator
     private readonly SemaphoreSlim _sampling = new(1, 1);
     private readonly CancellationTokenSource _lifetime = new();
     private ITimer? _timer;
+    private CancellationTokenSource? _sample;
+    private bool _resample;
+    internal bool IsPolling { get { lock (_sync) return _timer != null; } }
+
+    private void UpdateTimer()
+    {
+        bool active = _started && !_disposed && _settings.RecommendationEnabled &&
+            _settings.DynamicRefreshEnabled && _notifiedPhase is "ChampSelect" or "InProgress";
+        if (!active)
+        {
+            _timer?.Dispose();
+            _timer = null;
+            return;
+        }
+        _timer ??= _clock.CreateTimer(_ =>
+        {
+            lock (_sync) { if (_timer == null || _disposed) return; }
+            _ = RefreshAsync();
+        }, null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
+    }
     private CloudAiSettings _settings = new();
     private RecommendationState _current = RecommendationState.Initial;
     private AiGameContext? _context;
@@ -52,7 +72,8 @@ public sealed class RecommendationCoordinator : IRecommendationCoordinator
         {
             if (_disposed || _started) return;
             _settings = settings.Ai.Copy(); _settings.Normalize(); _started = true; _phasePending = true;
-            _timer = _clock.CreateTimer(_ => _ = RefreshAsync(), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
+            UpdateTimer();
+            if (!_settings.RecommendationEnabled) { PublishCurrent(); return; }
         }
         _ = RefreshAsync();
     }
@@ -71,10 +92,16 @@ public sealed class RecommendationCoordinator : IRecommendationCoordinator
                 next.MinimumRequestSeconds != _settings.MinimumRequestSeconds || next.MatchRequestBudget != _settings.MatchRequestBudget;
             _settings = next;
             if (changed) { Invalidate(); _analyzedVersion = ""; _phasePending = true; }
-            if (!next.RecommendationEnabled) { _manualPending = false; _phasePending = false; }
+            UpdateTimer();
+            if (!next.RecommendationEnabled)
+            {
+                _sample?.Cancel();
+                _manualPending = _phasePending = _resample = false;
+                if (_current.Status == RecommendationStatus.Disabled) return;
+            }
             PublishCurrent();
         }
-        if (_started && refresh) _ = RefreshAsync();
+        if (_started && refresh && settings.Ai.RecommendationEnabled) _ = RefreshAsync();
     }
 
     public void NotifyGamePhaseChanged(string? phase)
@@ -82,11 +109,20 @@ public sealed class RecommendationCoordinator : IRecommendationCoordinator
         lock (_sync)
         {
             if (_disposed || !_started || string.Equals(_notifiedPhase, phase, StringComparison.OrdinalIgnoreCase)) return;
-            if (string.Equals(_context?.Phase, phase, StringComparison.OrdinalIgnoreCase) && _version.Length > 0)
-            { _notifiedPhase = phase; return; }
-            _notifiedPhase = phase; Invalidate(); if (phase != "InProgress") _matchup = ""; _phasePending = true;
+            _notifiedPhase = phase;
+            UpdateTimer();
+            if (!_settings.RecommendationEnabled) return;
+            if (string.Equals(_context?.Phase, phase, StringComparison.OrdinalIgnoreCase) && _version.Length > 0) return;
+            _sample?.Cancel();
+            Invalidate(); if (phase != "InProgress") _matchup = ""; _phasePending = true;
             if (phase == "ChampSelect") ResetSession();
             _context = new AiGameContext { Phase = phase ?? "未知" }; _version = "";
+            if (phase is not ("ChampSelect" or "InProgress"))
+            {
+                _phasePending = _manualPending = _resample = false;
+                Publish(RecommendationStatus.NoActiveGame, "等待进入英雄选择或对局。", "");
+                return;
+            }
             Publish(RecommendationStatus.Collecting, "阶段已变化，正在同步当前对局。", "阶段变化");
         }
         _ = RefreshAsync();
@@ -130,13 +166,27 @@ public sealed class RecommendationCoordinator : IRecommendationCoordinator
     public async Task RefreshAsync(bool force = false, CancellationToken cancellationToken = default)
     {
         lock (_sync) { if (_disposed) return; if (force) _manualPending = true; }
-        if (!await _sampling.WaitAsync(0, cancellationToken).ConfigureAwait(false)) return;
+        if (!await _sampling.WaitAsync(0, cancellationToken).ConfigureAwait(false))
+        {
+            lock (_sync) _resample |= _phasePending || force;
+            return;
+        }
+        using var sampleCts = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, cancellationToken);
         Task? pending = null;
         try
         {
-            using var sampleCts = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, cancellationToken);
+
             int sampleGeneration;
-            lock (_sync) { if (!_settings.RecommendationEnabled) { PublishCurrent(); return; } sampleGeneration = _generation; }
+            lock (_sync)
+            {
+                if (!_settings.RecommendationEnabled)
+                {
+                    if (_current.Status != RecommendationStatus.Disabled) PublishCurrent();
+                    return;
+                }
+                _sample = sampleCts;
+                sampleGeneration = _generation;
+            }
             AiGameContext sampled = await _contexts.CollectContextAsync(sampleCts.Token).ConfigureAwait(false);
             lock (_sync)
             {
@@ -214,7 +264,18 @@ public sealed class RecommendationCoordinator : IRecommendationCoordinator
         catch (OperationCanceledException) { }
         catch (Exception)
         { lock (_sync) { Invalidate(); if (!_settings.RecommendationEnabled) PublishCurrent(); else Publish(RecommendationStatus.DataUnavailable, "无法读取当前对局数据，稍后自动重试。", ""); } }
-        finally { _sampling.Release(); }
+        finally
+        {
+            bool retry;
+            lock (_sync)
+            {
+                _sample = null;
+                _sampling.Release();
+                retry = _resample && !_disposed && _settings.RecommendationEnabled;
+                _resample = false;
+            }
+            if (retry) _ = RefreshAsync();
+        }
         if (pending != null) await pending.ConfigureAwait(false);
     }
 
@@ -329,5 +390,5 @@ public sealed class RecommendationCoordinator : IRecommendationCoordinator
     }
 
     public void Dispose()
-    { lock (_sync) { if (_disposed) return; _disposed = true; _requestCts?.Cancel(); _timer?.Dispose(); _lifetime.Cancel(); } }
+    { lock (_sync) { if (_disposed) return; _disposed = true; _requestCts?.Cancel(); _timer?.Dispose(); _timer = null; _lifetime.Cancel(); } }
 }

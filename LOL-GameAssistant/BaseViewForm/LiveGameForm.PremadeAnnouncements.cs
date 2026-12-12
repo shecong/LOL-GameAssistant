@@ -10,7 +10,7 @@ public partial class LiveGameForm
 
     private async Task WaitForPremadeAnnouncementAsync(CancellationToken token = default)
     {
-        if (!AppCompositionRoot.ApplicationSettingsStore.Load().GameKdaPremadeAnnouncementEnabled) return;
+        if (!_settings.Load().GameKdaPremadeAnnouncementEnabled) return;
         // 卡片可能同步发布缓存评分；先让本轮阵容渲染启动对应的开黑检测。
         await Task.Yield();
         try { await _historyPartyTask.WaitAsync(TimeSpan.FromSeconds(10), token.CanBeCanceled ? token : _dataLifetime.Token); }

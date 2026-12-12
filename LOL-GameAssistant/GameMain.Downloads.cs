@@ -21,9 +21,9 @@ public partial class GameMain
     {
         _downloadsTab.Controls.Add(new DeferredPageHost(() =>
         {
-            var page = new DownloadCenterForm(AppCompositionRoot.UpdateReleaseService,
-                AppCompositionRoot.CslolSkins as IFileSkinResourceInstaller,
-                AppCompositionRoot.PenguLocalLoader, AppCompositionRoot.PenguPlugin,
+            var page = new DownloadCenterForm(_shell.UpdateReleaseService,
+                _shell.CslolSkins as IFileSkinResourceInstaller,
+                _shell.PenguLocalLoader, _shell.PenguPlugin,
                 _clientFeatureService, _skinTools.InvalidateFileSkinCatalog, _clientVisualInitialization,
                 _penguStartupCheck, SetPenguUpdateAvailable);
             page.SetPenguUpdateAvailable(_penguUpdateAvailable);
@@ -36,7 +36,7 @@ public partial class GameMain
 
     internal async Task<PenguGiteeRelease?> CheckForPenguUpdateAsync(IPenguLocalLoaderService loader)
     {
-        var cancellationToken = _rankedLpLifetime.Token;
+        var cancellationToken = _windowLifetime.Token;
         try
         {
             if (_clientVisualInitialization != null) await _clientVisualInitialization;

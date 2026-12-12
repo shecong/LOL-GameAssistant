@@ -92,15 +92,20 @@ internal sealed class BattleOverlayController : IDisposable
         RefreshOverlay();
     }
 
+    internal static Size CalculateSize(Rectangle gameBounds, Rectangle screen)
+    {
+        var area = Rectangle.Intersect(gameBounds, screen);
+        if (area.Width <= 0 || area.Height <= 0) area = screen;
+        float scale = Math.Min(Math.Clamp(area.Height / 960f, 1.15f, 1.42f), Math.Min(area.Width * .90f / DesignWidth, area.Height * .85f / DesignHeight));
+        return new Size(Math.Max(1, (int)(DesignWidth * scale)), Math.Max(1, (int)(DesignHeight * scale)));
+    }
+
     public void ShowForGame(Rectangle gameBounds, string hotkey)
     {
         var previousSize = ClientSize;
         bool changed = _hotkeyText != hotkey;
         _hotkeyText = hotkey;
-        var area = Rectangle.Intersect(gameBounds, Screen.FromRectangle(gameBounds).Bounds);
-        if (area.Width <= 0 || area.Height <= 0) area = Screen.FromRectangle(gameBounds).Bounds;
-        float scale = Math.Min(Math.Clamp(area.Height / 960f, 1.15f, 1.42f), Math.Min(area.Width * .90f / DesignWidth, area.Height * .85f / DesignHeight));
-        ClientSize = new Size(Math.Max(1, (int)(DesignWidth * scale)), Math.Max(1, (int)(DesignHeight * scale)));
+        ClientSize = CalculateSize(gameBounds, Screen.FromRectangle(gameBounds).Bounds);
         bool firstFrame = !OverlayVisible;
         OverlayVisible = true;
         if (changed || previousSize != ClientSize) _dirty = true;
