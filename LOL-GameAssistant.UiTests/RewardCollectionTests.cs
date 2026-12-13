@@ -121,6 +121,33 @@ public sealed class RewardCollectionTests
     }
 
     [Fact]
+    public async Task MissingRelayStillShowsPublicCatalogsWithoutGrantingRewards()
+    {
+        var lcu = new Sender();
+        lcu.Data["/lol-tencent-cookie-relay/v1/tft-cookies"] = "{}";
+        var handler = new TokenMallHandler();
+        using var http = new HttpClient(handler);
+        var scan = await new LcuClientFeatureService(lcu, http, new Rpc()).ScanRewardsAsync();
+        Assert.Contains(scan.Sources, s => s.Source == "商城每日精粹箱" && s.Message.Contains("商城登录信息"));
+        Assert.Contains(scan.Sources, s => s.Source == "好运魄罗" && s.Message.Contains("官方月表"));
+        Assert.Contains(scan.Sources, s => s.Source == "掌盟活动目录" && s.Message.Contains("目录读取完成"));
+        Assert.Null(handler.Cookie);
+        Assert.Empty(scan.Rewards);
+        Assert.Empty(lcu.Writes);
+    }
+
+    [Fact]
+    public async Task TemporaryRelayGapRecoversBeforeReadingDailyCount()
+    {
+        var lcu = new Sender { MissingFirstRelay = true };
+        var handler = new MallHandler();
+        using var http = new HttpClient(handler);
+        var scan = await new LcuClientFeatureService(lcu, rewardHttpClient: http).ScanRewardsAsync();
+        Assert.Contains(scan.Rewards, r => r.GrantId == "mall:daily-essence");
+        Assert.Equal(0, handler.Claims);
+    }
+
+    [Fact]
     public async Task TokenRelayUsesQqNumberFromRpcsAsMallRoleAndTokenCookie()
     {
         // 16.24 客户端把商城登录态从 uin/skey 换成 lol.qq.com 开放令牌；roleid 仍必须是 QQ 号。
@@ -177,7 +204,16 @@ public sealed class RewardCollectionTests
         public List<string> Writes { get; } = [];
         public List<string> Bodies { get; } = [];
 
-        public Task<string?> GetStringAsync(string endpoint, CancellationToken cancellationToken = default) => Task.FromResult(Data.GetValueOrDefault(endpoint));
+        public bool MissingFirstRelay;
+        public Task<string?> GetStringAsync(string endpoint, CancellationToken cancellationToken = default)
+        {
+            if (MissingFirstRelay && endpoint == "/lol-tencent-cookie-relay/v1/tft-cookies")
+            {
+                MissingFirstRelay = false;
+                return Task.FromResult<string?>("{}");
+            }
+            return Task.FromResult(Data.GetValueOrDefault(endpoint));
+        }
 
         public Task<byte[]?> GetBytesAsync(string endpoint, CancellationToken cancellationToken = default) => Task.FromResult<byte[]?>(null);
 

@@ -120,7 +120,7 @@ public sealed partial class SkinToolsForm
         var files = new DeferredPageHost(() => new FileSkinBrowserForm(
             LOL_GameAssistant.Bootstrap.AppCompositionRoot.CslolSkins, _skinEngines, _settings,
             LOL_GameAssistant.Bootstrap.AppCompositionRoot.FileSkinPreferences,
-            LOL_GameAssistant.Bootstrap.AppCompositionRoot.FileSkinArtwork))
+            LOL_GameAssistant.Bootstrap.AppCompositionRoot.FileSkinArtwork) { DraftChampionId = _fileDraftChampion })
         { Dock = DockStyle.Fill, Visible = false };
         var foreign = new DeferredPageHost(() => new ForeignSkinForm(
             LOL_GameAssistant.Bootstrap.AppCompositionRoot.ForeignSkins, _skinEngines, _settings))

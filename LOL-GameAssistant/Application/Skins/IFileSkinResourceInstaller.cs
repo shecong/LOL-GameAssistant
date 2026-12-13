@@ -22,11 +22,13 @@ public interface IFileSkinResourceInstaller
 
     Task<FileSkinResourceUpdate?> CheckForUpdatesAsync(CancellationToken token = default) => Task.FromResult<FileSkinResourceUpdate?>(null);
 }
+public readonly record struct PackRemovalProgress(int Completed, int Total, string Stage);
+
 public interface IInstalledFileSkinResources
 {
     string ResourceDirectory { get; }
 
     bool CanUninstallResources { get; }
 
-    Task UninstallResourcesAsync(CancellationToken token = default);
+    Task UninstallResourcesAsync(CancellationToken token = default, IProgress<PackRemovalProgress>? progress = null);
 }

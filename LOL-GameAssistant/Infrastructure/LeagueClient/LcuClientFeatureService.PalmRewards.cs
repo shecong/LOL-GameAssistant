@@ -13,9 +13,8 @@ public sealed partial class LcuClientFeatureService
 
     private async Task<PalmDirectory> ScanPalmDirectoryAsync(CancellationToken token)
     {
-        // Reward scans require a connected account. Its credentials are never
-        // attached to the public Palm directory request.
-        _ = await GetMallSession(token).ConfigureAwait(false);
+        // 公开目录只需确认国服区服；各活动的账号资格查询仍独立校验会话。
+        _ = await GetRewardRegion(token).ConfigureAwait(false);
         using var request = new HttpRequestMessage(HttpMethod.Get, PalmActivityDirectory);
         using var response = await _rewardHttp.SendAsync(request, token).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode) throw new InvalidOperationException("掌盟活动目录暂不可用");

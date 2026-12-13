@@ -4,6 +4,7 @@ namespace LOL_GameAssistant.BaseViewForm;
 
 public partial class RecentMatchRow
 {
+    internal const int ClassicRowHeight = 42;
     private bool _referenceLayout;
     private bool _workspaceLayout;
     private AntdUI.Label? _detailArrow;
@@ -11,7 +12,7 @@ public partial class RecentMatchRow
     internal void UseReferenceLayout()
     {
         _referenceLayout = true;
-        Height = 48;
+        Height = ClassicRowHeight;
         Margin = new Padding(0, 0, 0, 3);
         _detailArrow = new AntdUI.Label
         {
@@ -53,18 +54,18 @@ public partial class RecentMatchRow
     private void LayoutReferenceRow()
     {
         int right = ClientSize.Width - 8;
-        lblResult.SetBounds(8, 10, 34, 24);
-        picChampion.SetBounds(46, 7, 30, 30);
-        lblChampion.SetBounds(82, 2, Math.Max(20, right - 212), 22);
+        lblResult.SetBounds(8, 9, 34, 24);
+        picChampion.SetBounds(44, 7, 28, 28);
+        lblChampion.SetBounds(78, 1, Math.Max(20, right - 206), 20);
         lblMode.Visible = true;
-        lblMode.SetBounds(82, 24, lblChampion.Width, 20);
+        lblMode.SetBounds(78, 21, lblChampion.Width, 19);
         lblMode.Font = new Font(UiMetrics.FontFamily, 8F);
         lblMode.ForeColor = UiTheme.Palette.TextSecondary;
-        lblKda.SetBounds(right - 124, 2, 78, 24);
+        lblKda.SetBounds(right - 124, 1, 78, 20);
         lblKda.Font = new Font(UiMetrics.FontFamily, 9F, FontStyle.Bold);
-        lblDuration.SetBounds(right - 44, 2, 34, 24);
+        lblDuration.SetBounds(right - 44, 1, 34, 20);
         lblDuration.Font = new Font(UiMetrics.FontFamily, 7.5F);
         lblDate.Visible = false;
-        _detailArrow?.SetBounds(right - 10, 4, 16, 24);
+        _detailArrow?.SetBounds(right - 10, 9, 16, 24);
     }
 }

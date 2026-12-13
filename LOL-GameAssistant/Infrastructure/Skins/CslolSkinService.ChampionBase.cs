@@ -28,6 +28,7 @@ public sealed partial class CslolSkinService
     public async Task<CslolApplyResult?> ApplyChampionBaseAsync(string gamePath, CslolSkinEntry entry,
         CancellationToken cancellationToken = default)
     {
+        if (PackAudit.Selected(_workRoot) != null) return await ApplyAsync(gamePath, [entry], true, cancellationToken).ConfigureAwait(false);
         long revision; lock (_sync) revision = _revision;
         bool acquired = false;
         CancellationTokenSource? operation = null;
@@ -193,6 +194,7 @@ public sealed partial class CslolSkinService
     public async Task<CslolApplyResult?> EnsureBaseAsync(string gamePath, CslolSkinEntry entry,
         CancellationToken cancellationToken = default)
     {
+        if (PackAudit.Selected(_workRoot) != null) return null;
         long revision; lock (_sync) revision = _revision;
         bool acquired = false;
         CancellationTokenSource? operation = null;

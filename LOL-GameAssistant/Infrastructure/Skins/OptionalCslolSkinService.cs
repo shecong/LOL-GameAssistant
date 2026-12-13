@@ -17,9 +17,10 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
     private int? _manualSlot;
     private bool _intentOwnsOverlay;
 
-    private static readonly string[] Required = ["Data/Skins/skins.plskin", "Data/Skins/manifest.json",
+    private static readonly string[] Components = ["Data/Skins/manifest.json",
         "Tools/Cslol/hashes.game.txt", "Tools/Cslol/mod-tools.exe", "Tools/Cslol/cslol-dll.dll"];
 
+    private static readonly string[] Required = ["Data/Skins/skins.plskin", .. Components];
     private static readonly HashSet<string> Allowed = new(Required.Concat([
         "Tools/Cslol/ritobin_cli.exe", "Tools/Cslol/wad-extract.exe", "Tools/Cslol/wad-make.exe",
         "Tools/Cslol/README.md", "Tools/Cslol/SHA256SUMS.json", "resource-version.json"]), StringComparer.Ordinal);
@@ -49,18 +50,18 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
             if (Guid.TryParseExact(version, "N", out _))
             {
                 string root = Path.Combine(_cache, version);
-                if (Required.All(path => File.Exists(Path.Combine(root, path)))) return root;
+                if (Components.All(path => File.Exists(Path.Combine(root, path)))) return root;
             }
         }
         return _bundled;
     }
 
-    private CslolSkinService CreateService(string root)
+    private CslolSkinService CreateService(string root, bool validating = false)
     {
         string library = Path.Combine(root, "Data", "Skins", "skinlib");
         var service = new CslolSkinService(Path.Combine(root, "Tools", "Cslol"),
             Path.Combine(root, "Data", "Skins", "skins.plskin"), Path.Combine(root, "Data", "Skins", "manifest.json"),
-            _work, localLibraryDir: Directory.Exists(library) ? library : null,
+            validating ? Path.Combine(root, "validation") : _work, localLibraryDir: Directory.Exists(library) ? library : null,
             memoryEnabled: _memoryEnabled, gameRunning: _gameRunning);
         service.StatusChanged += text => StatusChanged?.Invoke(text);
         return service;
@@ -101,7 +102,7 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
     public async Task<CslolApplyResult?> ApplyChampionBaseAsync(string gamePath, CslolSkinEntry entry,
         CancellationToken cancellationToken = default)
     {
-        if (!IsAvailable) return null;
+        if (!IsAvailable || CslolSkinService.ResolveGameDirectory(gamePath) == null) return null;
         await _install.WaitAsync(cancellationToken).ConfigureAwait(false);
         try { return await Service.ApplyChampionBaseAsync(gamePath, entry, cancellationToken).ConfigureAwait(false); }
         finally { _install.Release(); }
@@ -110,7 +111,7 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
     public async Task<CslolApplyResult?> EnsureBaseAsync(string gamePath, CslolSkinEntry entry,
         CancellationToken cancellationToken = default)
     {
-        if (!IsAvailable) return null;
+        if (!IsAvailable || CslolSkinService.ResolveGameDirectory(gamePath) == null) return null;
         await _install.WaitAsync(cancellationToken).ConfigureAwait(false);
         try { return await Service.EnsureBaseAsync(gamePath, entry, cancellationToken).ConfigureAwait(false); }
         finally { _install.Release(); }
@@ -223,7 +224,7 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
                 release = new(version, patch, Convert.ToHexString(await SHA256.HashDataAsync(zipStream, token).ConfigureAwait(false)), []);
             }
             if (release != null) await File.WriteAllTextAsync(Path.Combine(staging, "installed-resource.json"), JsonSerializer.Serialize(release), token).ConfigureAwait(false);
-            using (var validation = CreateService(staging)) await validation.LoadCatalogAsync(token).ConfigureAwait(false);
+            using (var validation = CreateService(staging, validating: true)) await validation.LoadCatalogAsync(token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             if (_gameRunning() || IsRunning) throw new InvalidOperationException("对局已启动，资源安装已取消，请退出对局后重试。");
             string pointer = Path.Combine(_cache, "current.txt");
@@ -248,7 +249,7 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
         get
         {
             string root = ResolveRoot();
-            return Required.All(path => File.Exists(Path.Combine(root, path))) ? root : _cache;
+            return Components.All(path => File.Exists(Path.Combine(root, path))) ? root : _cache;
         }
     }
 
@@ -256,12 +257,17 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
     {
         get
         {
-            try { return Directory.Exists(_cache) && ManagedInstallDirectories().Any(); }
+            try
+            {
+                return File.Exists(Path.Combine(_work, "verified-packs", "selection.json")) ||
+                    (Directory.Exists(_cache) && ManagedInstallDirectories().Any()) ||
+                    HasLocalPackages();
+            }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
         }
     }
 
-    public async Task UninstallResourcesAsync(CancellationToken token = default)
+    public async Task UninstallResourcesAsync(CancellationToken token = default, IProgress<PackRemovalProgress>? progress = null)
     {
         await _download.WaitAsync(token).ConfigureAwait(false);
         try
@@ -270,33 +276,57 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
             try
             {
                 if (_gameRunning() || IsRunning)
-                    throw new InvalidOperationException("请退出对局并停止文件换肤后再卸载资源。");
-                if (!Directory.Exists(_cache)) return;
+                    throw new InvalidOperationException("请退出对局并停止文件换肤后再卸载皮肤包。");
+                string library = Path.Combine(_work, "verified-packs");
                 EnsureRegularPath(_cache);
-                await using var lease = new FileStream(Path.Combine(_cache, "install.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
-                var directories = ManagedInstallDirectories().ToArray();
-                if (directories.Length == 0) return;
-                string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(_cache));
-                foreach (string directory in directories)
+                EnsureRegularPath(library);
+                Directory.CreateDirectory(_cache);
+                Directory.CreateDirectory(library);
+                string installLock = Path.Combine(_cache, "install.lock");
+                string buildLock = Path.Combine(library, "build.lock");
+                EnsureRegularPath(installLock);
+                EnsureRegularPath(buildLock);
+                await using var lease = new FileStream(installLock, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+                await using var build = File.Open(buildLock, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+                var downloads = ManagedInstallDirectories().Select(dir => Path.Combine(dir, "Data", "Skins", "skins.plskin")).ToArray();
+                foreach (var path in downloads) EnsureRegularPath(path);
+                var local = new List<string>();
+                long last = Environment.TickCount64;
+                progress?.Report(new(0, 0, "扫描皮肤包"));
+                foreach (string file in LocalPackFiles(token))
                 {
-                    if (!string.Equals(Path.GetDirectoryName(Path.GetFullPath(directory)), root, StringComparison.OrdinalIgnoreCase))
-                        throw new IOException("资源目录位于安装缓存之外。");
-                    ValidateRemovalDirectory(directory, token);
+                    local.Add(file);
+                    if (Environment.TickCount64 - last < 150) continue;
+                    last = Environment.TickCount64;
+                    progress?.Report(new(local.Count, 0, "扫描皮肤包"));
                 }
-                string pointer = Path.Combine(_cache, "current.txt");
-                EnsureRegularPath(pointer);
+                int total = downloads.Length + local.Count + local.Select(Path.GetDirectoryName).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+                int done = 0;
+                var sync = new object();
+                void Advance(int count)
+                {
+                    lock (sync)
+                    {
+                        done += count;
+                        if (done != total && Environment.TickCount64 - last < 150) return;
+                        last = Environment.TickCount64;
+                        progress?.Report(new(done, total, done < downloads.Length + local.Count ? "删除皮肤包" : "清理空目录"));
+                    }
+                }
+                string selection = Path.Combine(library, "selection.json");
+                EnsureRegularPath(selection);
                 token.ThrowIfCancellationRequested();
                 if (_gameRunning() || IsRunning)
-                    throw new InvalidOperationException("对局已启动，请退出后再卸载资源。");
-                string current = File.Exists(pointer) ? File.ReadAllText(pointer).Trim() : "";
-                if (directories.Any(directory => Path.GetFileName(directory) == current))
-                {
-                    File.Delete(pointer);
-                    _service?.Dispose();
-                    _service = null;
-                }
-                foreach (string directory in directories) Directory.Delete(directory, recursive: true);
-                StatusChanged?.Invoke("已卸载独立安装的换肤资源。");
+                    throw new InvalidOperationException("请退出对局并停止文件换肤后再卸载皮肤包。");
+                _service?.Dispose();
+                _service = null;
+                // Keep current.txt, component paths and reports; only unpublish the generated library.
+                File.Delete(selection);
+                progress?.Report(new(0, total, "删除皮肤包"));
+                foreach (string path in downloads) { File.Delete(path); Advance(1); }
+                try { PackAudit.DeletePacks(local, Advance); }
+                catch (AggregateException error) { throw new IOException(error.GetBaseException().Message, error); }
+                StatusChanged?.Invoke("已卸载皮肤包，生成工具和索引已保留。");
             }
             finally { _install.Release(); }
         }
@@ -317,19 +347,42 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
                 throw new IOException("资源目录或文件包含链接，无法卸载：" + part);
     }
 
-    private static void ValidateRemovalDirectory(string directory, CancellationToken token)
+    private bool HasLocalPackages()
     {
-        // Traverse explicitly so a reparse point is rejected before entering a directory.
-        var pending = new Stack<string>();
-        pending.Push(directory);
-        while (pending.TryPop(out string? folder))
+        // The button is queried on the UI thread. Avoid rescanning every historical release.
+        foreach (string root in new[] { Path.Combine(_work, "local-packs"), Path.Combine(_work, "verified-packs", "cache") })
         {
-            token.ThrowIfCancellationRequested();
-            foreach (string entry in Directory.EnumerateFileSystemEntries(folder))
+            if (!Directory.Exists(root)) continue;
+            EnsureRegularPath(root);
+            var options = new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 2,
+                AttributesToSkip = FileAttributes.ReparsePoint };
+            if (Directory.EnumerateFiles(root, "*.wad.client", options).Any()) return true;
+        }
+        return false;
+    }
+
+    private IEnumerable<string> LocalPackFiles(CancellationToken token)
+    {
+        string library = Path.Combine(_work, "verified-packs");
+        var versions = PackAudit.PlainFolders(library)
+            .Where(dir => PackAudit.IsVersion(dir.Name) && File.Exists(Path.Combine(dir.FullName, "version.json")))
+            .Select(dir => dir.FullName);
+        foreach (string root in versions.Prepend(Path.Combine(_work, "local-packs")))
+        {
+            EnsureRegularPath(root);
+            foreach (string path in PackAudit.PackFiles(root, token)) yield return path;
+        }
+        foreach (var cache in PackAudit.PlainFolders(Path.Combine(library, "cache")))
+        {
+            if (cache.Name.Length != 64 || !cache.Name.All(Uri.IsHexDigit)) continue;
+            foreach (var file in cache.EnumerateFiles("*.wad.client*"))
             {
-                var attributes = File.GetAttributes(entry);
-                if ((attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("资源目录包含链接，无法卸载：" + entry);
-                if ((attributes & FileAttributes.Directory) != 0) pending.Push(entry);
+                token.ThrowIfCancellationRequested();
+                int dot = file.Name.IndexOf('.');
+                if (dot <= 0 || !file.Name[..dot].All(char.IsAsciiDigit) ||
+                    file.Name[dot..] is not (".wad.client" or ".wad.client.json")) continue;
+                PackAudit.RejectLink(file);
+                yield return file.FullName;
             }
         }
     }
@@ -374,7 +427,9 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
                 installed = JsonSerializer.Deserialize<FileSkinResourceRelease>(await File.ReadAllTextAsync(marker, token).ConfigureAwait(false), FileSkinResourceTransfer.Json);
         }
         catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException) { }
-        bool available = Required.All(path => File.Exists(Path.Combine(root, path)));
+        bool available = IsAvailable;
+        if (!available && Components.All(path => File.Exists(Path.Combine(root, path))))
+            return new(release, "已保留生成组件，可直接生成皮肤包", true, online, message);
         return new(release, installed?.Version ?? (available ? "已有资源（版本未知）" : "未安装"),
             !available || !string.Equals(installed?.Sha256, release.Sha256, StringComparison.OrdinalIgnoreCase), online, message);
     }

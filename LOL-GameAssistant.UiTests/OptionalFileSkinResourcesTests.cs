@@ -12,6 +12,12 @@ namespace LOL_GameAssistant.UiTests;
 [Collection("Window theme")]
 public sealed class OptionalFileSkinResourcesTests
 {
+    private sealed class RemovalLog : IProgress<PackRemovalProgress>
+    {
+        public List<PackRemovalProgress> Events { get; } = [];
+        public void Report(PackRemovalProgress value) => Events.Add(value);
+    }
+
     [Fact]
     public async Task InstalledResourcesDoNotExposeIncrementalRewriteOrChampionPrewarm()
     {
@@ -43,7 +49,7 @@ public sealed class OptionalFileSkinResourcesTests
     }
 
     [Fact]
-    public async Task UninstallClearsInstalledVersionsAndPreservesBundledAndUnownedFiles()
+    public async Task UninstallRemovesOnlyPacksAndKeepsGeneratorAndVersionPointer()
     {
         using var fixture = new Fixture();
         bool gameRunning = false;
@@ -58,20 +64,63 @@ public sealed class OptionalFileSkinResourcesTests
         Directory.CreateDirectory(unrelated);
         File.WriteAllText(Path.Combine(unrelated, "keep.txt"), "user file");
 
+        var work = Path.Combine(fixture.Root, "work");
+        string library = Path.Combine(work, "verified-packs");
+        string version = "20261212-190940-530";
+        var packs = new[]
+        {
+            Path.Combine(work, "local-packs", "Annie", "1001", "Annie.wad.client"),
+            Path.Combine(library, version, "Annie", "1001", "Annie.wad.client"),
+            Path.Combine(library, "cache", new string('A', 64), "1001.wad.client")
+        };
+        foreach (var pack in packs)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(pack)!);
+            File.WriteAllText(pack, "pack");
+        }
+        File.WriteAllText(Path.Combine(library, version, "version.json"), "{}");
+        File.WriteAllText(Path.Combine(library, version, "ready.json"), "{}");
+        File.WriteAllText(Path.Combine(library, version, "keep.txt"), "notes");
+        File.WriteAllText(Path.Combine(library, "selection.json"), JsonSerializer.Serialize(new { Current = version }));
+        using (File.Open(Path.Combine(library, "build.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None))
+            await Assert.ThrowsAnyAsync<IOException>(() => service.UninstallResourcesAsync());
+        Assert.All(packs, pack => Assert.True(File.Exists(pack)));
         Assert.True(service.CanUninstallResources);
         gameRunning = true;
         await Assert.ThrowsAsync<InvalidOperationException>(() => service.UninstallResourcesAsync());
         Assert.Equal(second, service.ResourceDirectory);
         Assert.True(Directory.Exists(first));
         gameRunning = false;
-        await service.UninstallResourcesAsync();
+        var progress = new RemovalLog();
+        await service.UninstallResourcesAsync(progress: progress);
+        Assert.Equal("扫描皮肤包", progress.Events.First().Stage);
+        Assert.True(progress.Events.Last().Total > 0);
+        Assert.Equal(progress.Events.Last().Total, progress.Events.Last().Completed);
+        Assert.True(progress.Events.Where(x => x.Total > 0).Select(x => x.Completed).SequenceEqual(
+            progress.Events.Where(x => x.Total > 0).Select(x => x.Completed).Order()));
 
-        Assert.False(Directory.Exists(first));
-        Assert.False(Directory.Exists(second));
+        foreach (var folder in new[] { first, second })
+        {
+            Assert.False(File.Exists(Path.Combine(folder, "Data/Skins/skins.plskin")));
+            foreach (var component in new[] { "Data/Skins/manifest.json", "Tools/Cslol/hashes.game.txt",
+                "Tools/Cslol/mod-tools.exe", "Tools/Cslol/cslol-dll.dll" })
+                Assert.True(File.Exists(Path.Combine(folder, component)));
+        }
+        Assert.All(packs, pack => Assert.False(File.Exists(pack)));
+        Assert.False(File.Exists(Path.Combine(library, "selection.json")));
+        Assert.True(File.Exists(Path.Combine(library, version, "keep.txt")));
         Assert.False(service.CanUninstallResources);
         Assert.True(File.Exists(Path.Combine(unrelated, "keep.txt")));
-        Assert.Equal(bundled, service.ResourceDirectory);
-        Assert.Single(await service.LoadCatalogAsync());
+        Assert.True(File.Exists(Path.Combine(bundled, "Data/Skins/skins.plskin")));
+        Assert.Equal(second, service.ResourceDirectory);
+        Assert.False(service.IsAvailable);
+        // Simulate a new generation without reinstalling the downloaded archive.
+        File.WriteAllText(Path.Combine(library, version, "catalog.json"), "[]");
+        File.WriteAllText(Path.Combine(library, version, "version.json"), "{\"version\":\"test\"}");
+        File.WriteAllText(Path.Combine(library, "selection.json"), JsonSerializer.Serialize(new { Current = version }));
+        Assert.True(service.IsAvailable);
+        Assert.Empty(await service.LoadCatalogAsync());
+        Assert.True(service.CanUninstallResources);
     }
 
     [Fact]

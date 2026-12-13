@@ -1,369 +1,395 @@
-using System.Diagnostics;
+using System.Buffers.Binary;
 using System.IO.Compression;
-using System.Text;
 using System.Text.Json;
 using LOL_GameAssistant.Infrastructure.Skins.Wad;
-using ZstdSharp;
 
 namespace LOL_GameAssistant.Infrastructure.Skins;
 
 /// <summary>
 /// 本地皮肤包生成器（C# 版，取代 build-skin-packs-fast.py）。
-/// 清单 → 路径哈希 → 客户端 skin bin → zstd 解压 → 换两个入口键 → raw fantome → mod-tools import。
+/// 批量管线委托 PackAudit；单槽位导出保留原有独立路径。
 /// 打包仍交给 mod-tools：压缩参数与目录校验值由它计算。
 /// </summary>
-public static class SkinPackBuilder
+public static partial class SkinPackBuilder
 {
     public sealed record Outcome(int Generated, int Skipped, int Failed);
 
     internal static bool IsSupportedChampionKey(string championKey) => championKey.Length is > 0 and <= 64 &&
         championKey.All(c => char.IsAsciiLetterOrDigit(c) || c == '_');
 
-    /// <summary>创建供 mod-tools 导入的原始包；不会写入游戏目录或覆盖层 WAD。</summary>
-    internal static void WriteSlotArchive(string gamePath, string championKey, int sourceSlot, int targetSlot,
-        string hashesPath, string archive, CancellationToken token)
+    // Imported archives are immutable. Only write inside the operation's temporary preset.
+    internal static Dictionary<ulong, byte[]> WriteSlotArchive(string gamePath, string championKey, int sourceSlot,
+        int targetSlot, string package, string hashesPath, string archive, CancellationToken token, List<FxAudit>? audits = null)
     {
-        if (!IsSupportedChampionKey(championKey) ||
-            sourceSlot is <= 0 or >= 1000 || targetSlot is < 0 or >= 1000 || targetSlot == sourceSlot)
+        if (!IsSupportedChampionKey(championKey) || sourceSlot is <= 0 or >= 1000 ||
+            targetSlot is < 0 or >= 1000 || sourceSlot == targetSlot)
             throw new InvalidDataException("不支持该皮肤槽位组合");
+        token.ThrowIfCancellationRequested();
+        string name = championKey + ".wad.client";
+        string original = Path.Combine(gamePath, "DATA", "FINAL", "Champions", name);
+        string incoming = package;
+        if (!package.EndsWith(".wad.client", StringComparison.OrdinalIgnoreCase))
+        {
+            using var zip = ZipFile.OpenRead(package);
+            var payloads = zip.Entries.Where(e => e.Length > 0 && !e.FullName.StartsWith("META/", StringComparison.OrdinalIgnoreCase)).ToArray();
+            // A legacy container can be named after an old champion alias. Verify the
+            // main definition hash below rather than trusting the ZIP member name.
+            if (payloads.Length != 1 || !payloads[0].FullName.StartsWith("WAD/", StringComparison.OrdinalIgnoreCase)
+                || !payloads[0].Name.EndsWith(".wad.client", StringComparison.OrdinalIgnoreCase)
+                || payloads[0].FullName[4..] != payloads[0].Name
+                || payloads[0].Length > 256L * 1024 * 1024)
+                throw new InvalidDataException("非默认槽位仅支持单英雄 WAD 包，未降级为单定义");
+            incoming = archive + ".input";
+            using var input = payloads[0].Open();
+            using var output = File.Open(incoming, FileMode.CreateNew, FileAccess.Write);
+            byte[] buffer = new byte[81920];
+            int read;
+            while ((read = input.Read(buffer)) > 0)
+            {
+                token.ThrowIfCancellationRequested();
+                if (output.Length + read > payloads[0].Length) throw new InvalidDataException("皮肤包长度异常");
+                output.Write(buffer, 0, read);
+            }
+            if (output.Length != payloads[0].Length) throw new InvalidDataException("皮肤包不完整");
+        }
 
-        string championDir = championKey.ToLowerInvariant();
-        string PathFor(int slot) => $"data/characters/{championDir}/skins/skin{slot}.bin";
-        string sourcePath = PathFor(sourceSlot), targetPath = PathFor(targetSlot);
-        var hashes = new Dictionary<string, ulong>(StringComparer.Ordinal);
-        foreach (string line in File.ReadLines(hashesPath))
+        var game = WadFile.Read(original).ByHash;
+        Dictionary<ulong, WadFile.Entry> items;
+        try { items = WadFile.Read(incoming).ByHash; }
+        catch (ArgumentException error) { throw new InvalidDataException("资源包包含重复的 WAD 路径，无法唯一适配", error); }
+        if (items.Count > 8192 || items.Values.Sum(e => (long)e.Size) > 512L * 1024 * 1024)
+            throw new InvalidDataException("皮肤包解压量超限");
+        var available = game.Keys.Concat(items.Keys).ToHashSet();
+        audits ??= [];
+        byte[]? LoadDependency(string path, bool target)
         {
             token.ThrowIfCancellationRequested();
-            if (line.Length < 18 || line[16] != ' ') continue;
-            ReadOnlySpan<char> path = line.AsSpan(17).Trim();
-            string? key = path.SequenceEqual(sourcePath) ? sourcePath : path.SequenceEqual(targetPath) ? targetPath : null;
-            if (key is not null && ulong.TryParse(line.AsSpan(0, 16),
-                    System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out ulong hash))
+            ulong key = Hash(path);
+            if (target && items.TryGetValue(key, out var embedded))
+                return PackAudit.Read(incoming, embedded, importedArchive: incoming != package);
+            return game.TryGetValue(key, out var external) ? PackAudit.Read(original, external) : null;
+        }
+        var names = new Dictionary<ulong, string>();
+        string hero = championKey.ToLowerInvariant();
+        // Most packs contain only these four paths. No dictionary scan for the common case.
+        foreach (string actor in new[] { hero, "jade_" + hero, hero + "ult", "jade_" + hero + "ult" })
+        foreach (string part in new[] { "skins", "animations" })
+        {
+            string path = $"data/characters/{actor}/{part}/skin0.bin";
+            if (items.ContainsKey(Hash(path))) names.Add(Hash(path), path);
+        }
+        if (names.Count < items.Count)
+        {
+            foreach (string line in File.ReadLines(hashesPath))
             {
-                hashes[key] = hash;
-                if (hashes.Count == 2) break;
+                token.ThrowIfCancellationRequested();
+                if (line.Length < 18 || !ulong.TryParse(line.AsSpan(0, 16), System.Globalization.NumberStyles.HexNumber,
+                    System.Globalization.CultureInfo.InvariantCulture, out var hash) || !items.ContainsKey(hash)) continue;
+                string path = line[17..].Trim().ToLowerInvariant();
+                if (Hash(path) != hash || path.Contains('\\') || path.Contains(':') || path.Split('/').Any(s => s is "" or "." or ".."))
+                    throw new InvalidDataException("无效资源路径");
+                names[hash] = path;
+                if (names.Count == items.Count) break;
             }
         }
-
-        string wadPath = Path.Combine(gamePath, "DATA", "FINAL", "Champions", championKey + ".wad.client");
-        WadFile.Table table = WadFile.Read(wadPath);
-        byte[] ReadBin(string path)
+        // Some companions have numbered animation slots but no catalogued default slot.
+        // Accept the synthetic default path only when its full 64-bit hash is in the package.
+        foreach (var known in names.Values.ToArray())
         {
-            if (!hashes.TryGetValue(path, out ulong hash) || !table.ByHash.TryGetValue(hash, out var chunk))
-                throw new InvalidDataException($"当前游戏资源中找不到 {path}");
-            if (chunk.Size is 0 or > WadFile.MaxChunkSize || chunk.CompressedSize is 0 or > WadFile.MaxChunkSize)
-                throw new InvalidDataException($"皮肤定义大小无效：{path}");
-            byte[] payload = Extract(wadPath, chunk);
-            return chunk.Type == 0 && chunk.CompressedSize == chunk.Size ? payload : Decompress(payload, chunk.Size);
+            if (known.Split('/') is not ["data", "characters", var companion, "skins", "skin0.bin"]) continue;
+            string animation = $"data/characters/{companion}/animations/skin0.bin";
+            ulong id = Hash(animation);
+            if (items.ContainsKey(id)) names.TryAdd(id, animation);
         }
-
-        uint sourceLink = SkinPackKeys.FindLinkKey(ReadBin(sourcePath))
-            ?? throw new InvalidDataException("实际槽位缺少特效表键");
-        byte[] targetBin = ReadBin(targetPath);
-        uint targetLink = SkinPackKeys.FindLinkKey(targetBin)
-            ?? throw new InvalidDataException("目标皮肤缺少特效表键");
-        byte[] packed = SkinPackKeys.SwapKeys(targetBin,
-            SkinPackKeys.Fnv1a32(SkinPackKeys.Key1Path(championDir, targetSlot)),
-            SkinPackKeys.Fnv1a32(SkinPackKeys.Key1Path(championDir, sourceSlot)),
-            targetLink, sourceLink, out int pathHits, out int linkHits);
-        if (pathHits == 0 || linkHits == 0)
-            throw new InvalidDataException("目标皮肤缺少可匹配的入口键，不生成覆盖包");
-
-        token.ThrowIfCancellationRequested();
-        using var zip = ZipFile.Open(archive, ZipArchiveMode.Create);
-        using (var stream = zip.CreateEntry("raw/" + sourcePath, CompressionLevel.Fastest).Open())
-            stream.Write(packed);
-        using (var stream = zip.CreateEntry("META/info.json", CompressionLevel.Fastest).Open())
-            JsonSerializer.Serialize(stream, new { Name = $"{championKey} skin{sourceSlot} to skin{targetSlot}", Author = "local", Version = "1.0" });
+        if (!items.ContainsKey(Hash($"data/characters/{hero}/skins/skin0.bin")))
+            throw new InvalidDataException("未识别全部包内路径或缺少英雄主定义，未生成部分覆盖");
+        var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+        var opaque = new Dictionary<ulong, byte[]>();
+        var expected = new Dictionary<ulong, byte[]>();
+        foreach (var (hash, entry) in items)
+        {
+            token.ThrowIfCancellationRequested();
+            byte[] raw = PackAudit.Read(incoming, entry, importedArchive: incoming != package);
+            if (!names.TryGetValue(hash, out string? path))
+            {
+                // Only carry forward identifiable non-PROP payloads at existing paths.
+                if (!game.ContainsKey(hash) || !(raw.AsSpan().StartsWith("r3d2canm"u8) || raw.AsSpan().StartsWith("BKHD"u8)))
+                    throw new InvalidDataException($"未解析的关联资源 {hash:x16}，未生成部分覆盖");
+                opaque.Add(hash, raw);
+                expected.Add(hash, System.Security.Cryptography.SHA256.HashData(raw));
+                continue;
+            }
+            if (path.Split('/') is ["data", "characters", var actor, "skins" or "animations", "skin0.bin"])
+            {
+                bool skin = path.EndsWith("/skins/skin0.bin", StringComparison.Ordinal);
+                string destination = path[..^5] + sourceSlot + ".bin";
+                if (!game.TryGetValue(Hash(destination), out var source))
+                {
+                    // Some companions have no matching numbered slot. Keep the original package
+                    // entry only when its original path actually exists. Never invent a slot.
+                    if ((actor == hero && skin) || !game.ContainsKey(hash))
+                        throw new InvalidDataException($"当前槽位缺少关联资源：{destination}");
+                    PackAudit.Inspect(raw, available);
+                    files.Add(path, raw);
+                    expected.Add(hash, System.Security.Cryptography.SHA256.HashData(raw));
+                    continue;
+                }
+                byte[] reference = PackAudit.Read(original, source);
+                var keys = PackAudit.Inspect(raw, available);
+                var originalKeys = PackAudit.Inspect(reference, available);
+                if (!skin && (keys.Length != 1 || originalKeys.Length != 1))
+                    throw new InvalidDataException("复杂动画定义暂不支持：" + path);
+                uint from = skin ? SkinPackKeys.Fnv1a32(SkinPackKeys.Key1Path(actor, 0)) : keys.Single();
+                uint to = skin ? SkinPackKeys.Fnv1a32(SkinPackKeys.Key1Path(actor, sourceSlot)) : originalKeys.Single();
+                if (!keys.Contains(from) || !originalKeys.Contains(to))
+                    throw new InvalidDataException("定义入口不匹配：" + path);
+                uint oldFx = skin ? SkinPackKeys.FindLinkKey(raw) ?? 0 : 0;
+                uint newFx = skin ? SkinPackKeys.FindLinkKey(reference) ?? 0 : 0;
+                bool localFx = oldFx != 0 && keys.Contains(oldFx);
+                if (localFx && (newFx == 0 || (newFx != oldFx && !originalKeys.Contains(newFx))))
+                    throw new InvalidDataException("无法确定当前槽位的特效表：" + destination);
+                raw = SkinPackKeys.SwapKeys(raw, from, to, localFx ? oldFx : from, localFx ? newFx : to, out _, out _);
+                // Some imported packages moved the entry to skin0 but retained the
+                // target's own name. Only normalize that field, never particle references.
+                string part = skin ? "skins" : "animations";
+                uint packagedName = SkinPackKeys.Fnv1a32($"characters/{actor}/{part}/skin{targetSlot}");
+                NormalizeObjectName(raw, reference, to, packagedName);
+                if (skin && localFx && originalKeys.Contains(newFx))
+                {
+                    int firstAudit = audits.Count;
+                    try
+                    {
+                        raw = MergeSlotEffects(raw, reference, newFx, available,
+                            (incomingMap, targetMap) => FindAliases(actor, reference, raw, incomingMap, targetMap,
+                                LoadDependency, available, audits, token));
+                    }
+                    catch (InvalidDataException error)
+                    {
+                        // A non-standard resolver is not evidence of a match. Preserve the original package.
+                        audits.RemoveRange(firstAudit, audits.Count - firstAudit);
+                        audits.Add(new(actor, 0, [], [], error.Message));
+                    }
+                }
+                else if (skin) audits.Add(new(actor, 0, [], [], "未发现可编辑的本地特效表"));
+                var mapped = PackAudit.Inspect(raw, available);
+                if (!mapped.Contains(to) || mapped.Distinct().Count() != mapped.Length ||
+                    (localFx && (!mapped.Contains(newFx) || SkinPackKeys.FindLinkKey(raw) != newFx)))
+                    throw new InvalidDataException("映射后资源引用不完整：" + destination);
+                path = destination;
+            }
+            files.Add(path, raw);
+            expected.Add(Hash(path), System.Security.Cryptography.SHA256.HashData(raw));
+        }
+        // Rewrite only explicit PROP links to files moved by this package. Native target
+        // links (e.g. Animations/Skin25.bin) and all particle asset names stay intact.
+        var moved = names.Values.Where(path => !files.ContainsKey(path))
+            .ToDictionary(path => path, path => path[..^5] + sourceSlot + ".bin", StringComparer.OrdinalIgnoreCase);
+        foreach (string path in files.Keys.Where(p => p.EndsWith(".bin", StringComparison.Ordinal)).ToArray())
+        {
+            token.ThrowIfCancellationRequested();
+            var updated = RemapLinks(files[path], moved, available);
+            if (ReferenceEquals(updated, files[path])) continue;
+            files[path] = updated;
+            expected[Hash(path)] = System.Security.Cryptography.SHA256.HashData(updated);
+        }
+        using var result = ZipFile.Open(archive, ZipArchiveMode.Create);
+        // Keep long shared-definition names inside the WAD table. Extracting RAW paths
+        // to NTFS fails when a single component exceeds 255 characters.
+        using (var writer = new BinaryWriter(result.CreateEntry("WAD/" + name, CompressionLevel.Fastest).Open()))
+        {
+            var sorted = files.Select(x => KeyValuePair.Create(Hash(x.Key), x.Value)).Concat(opaque).OrderBy(x => x.Key).ToArray();
+            writer.Write(new byte[] { (byte)'R', (byte)'W', 3, 4 });
+            writer.Write(new byte[WadFile.TocCountOffset - 4]);
+            writer.Write(sorted.Length);
+            int offset = WadFile.TocStart + sorted.Length * WadFile.EntrySize;
+            foreach (var (hash, payload) in sorted)
+            {
+                writer.Write(hash);
+                writer.Write(offset);
+                writer.Write(payload.Length);
+                writer.Write(payload.Length);
+                writer.Write(0);
+                writer.Write(System.IO.Hashing.XxHash3.HashToUInt64(payload));
+                offset = checked(offset + payload.Length);
+            }
+            foreach (var file in sorted)
+            {
+                token.ThrowIfCancellationRequested();
+                writer.Write(file.Value);
+            }
+        }
+        using (var stream = result.CreateEntry("META/info.json").Open())
+            JsonSerializer.Serialize(stream, new { Name = $"{championKey} skin{sourceSlot}", Author = "local", Version = "2.0" });
+        return expected;
     }
 
-    private sealed record Manifest(IReadOnlyList<ManifestEntry> Files);
-    private sealed record ManifestEntry(string ChampionKey, int ChampionId, string SkinId, int SkinNum, string? ChromaId);
+    private static ulong Hash(string path) => System.IO.Hashing.XxHash64.HashToUInt64(System.Text.Encoding.UTF8.GetBytes(path));
 
-    private sealed record WorkItem(string ChampionKey, string WadName, string ChampionDir, int SkinNum, bool IsChroma,
-        string TargetPath, ulong BinHash, uint NewKey1, uint NewKey2);
+    internal static byte[] MergeSlotEffects(byte[] package, byte[] source, uint resolver, HashSet<ulong> available,
+        Func<Dictionary<uint, uint>, Dictionary<uint, uint>, Dictionary<uint, uint>> plan)
+    {
+        const uint resolverType = 0xef3a0f33;
+        static uint U(byte[] bytes, int offset) => BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(offset));
+        static (int CountOffset, Dictionary<uint, (uint Type, byte[] Body)> Records) Parse(byte[] bytes, HashSet<ulong> pool)
+        {
+            var keys = PackAudit.Inspect(bytes, pool);
+            int pos = 12;
+            for (int i = 0; i < U(bytes, 8); i++)
+                pos += 2 + BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(pos));
+            int cursor = pos + 4 + keys.Length * 4;
+            var rows = new Dictionary<uint, (uint, byte[])>();
+            for (int i = 0; i < keys.Length; i++)
+            {
+                int end = checked(cursor + 4 + (int)U(bytes, cursor));
+                if (!rows.TryAdd(keys[i], (U(bytes, pos + 4 + i * 4), bytes[cursor..end])))
+                    throw new InvalidDataException("特效定义存在重复对象");
+                cursor = end;
+            }
+            return (pos, rows);
+        }
+        Dictionary<uint, uint> Bindings(Dictionary<uint, (uint Type, byte[] Body)> records)
+        {
+            if (!records.TryGetValue(resolver, out var row) || row.Type != resolverType)
+                throw new InvalidDataException("未找到当前槽位的特效表");
+            var b = row.Body;
+            if (b.Length < 25 || !b.AsSpan(8, 9).SequenceEqual(new byte[] { 1, 0, 0x21, 0x87, 0xf5, 0xd2, 0x86, 0x11, 0x84 }) ||
+                U(b, 17) != b.Length - 21 || (b.Length - 25) % 8 != 0 || U(b, 21) != (b.Length - 25) / 8)
+                throw new InvalidDataException("不支持的特效表结构");
+            var map = new Dictionary<uint, uint>();
+            for (int i = 25; i < b.Length; i += 8)
+                if (!map.TryAdd(U(b, i), U(b, i + 4))) throw new InvalidDataException("重复特效绑定");
+            return map;
+        }
+        var (countOffset, rows) = Parse(package, available);
+        var native = Parse(source, available).Records;
+        var bindings = Bindings(rows);
+        var incoming = Bindings(native);
+        var aliases = plan(incoming, bindings);
+        var extra = new Dictionary<uint, uint>();
+        foreach (var (key, destination) in aliases)
+        {
+            if (!incoming.ContainsKey(key) || !bindings.TryGetValue(destination, out uint id) || id == 0)
+                throw new InvalidDataException("目标特效映射与当前资源版本不匹配");
+            if (bindings.TryGetValue(key, out uint existing))
+            {
+                if (existing != id) throw new InvalidDataException("目标皮肤已有其他绑定，未强制替换");
+                continue;
+            }
+            extra.Add(key, id);
+        }
+        if (extra.Count == 0) return package;
+        foreach (var (key, id) in extra) bindings.Add(key, id);
+        var body = rows[resolver].Body;
+        int start = body.Length;
+        Array.Resize(ref body, checked(start + 8 * extra.Count));
+        BinaryPrimitives.WriteInt32LittleEndian(body, body.Length - 4);
+        BinaryPrimitives.WriteInt32LittleEndian(body.AsSpan(17), body.Length - 21);
+        BinaryPrimitives.WriteInt32LittleEndian(body.AsSpan(21), bindings.Count);
+        foreach (var (key, id) in extra)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(body.AsSpan(start), key);
+            BinaryPrimitives.WriteUInt32LittleEndian(body.AsSpan(start + 4), id);
+            start += 8;
+        }
+        rows[resolver] = (resolverType, body);
+        using var output = new MemoryStream();
+        using var writer = new BinaryWriter(output);
+        writer.Write(package, 0, countOffset);
+        writer.Write(rows.Count);
+        foreach (var row in rows.Values) writer.Write(row.Type);
+        foreach (var row in rows.Values) writer.Write(row.Body);
+        byte[] result = output.ToArray();
+        var verified = Bindings(Parse(result, available).Records);
+        if (bindings.Count != verified.Count || bindings.Any(pair => !verified.TryGetValue(pair.Key, out var id) || id != pair.Value))
+            throw new InvalidDataException("合并后的特效表回读失败");
+        return result;
+    }
+
+    // Both PROP envelopes have passed PackAudit.Inspect before this method is called.
+    internal static void NormalizeObjectName(byte[] mapped, byte[] reference, uint slotKey, uint packagedName)
+    {
+        static int NameOffset(byte[] data, uint key)
+        {
+            using var reader = new BinaryReader(new MemoryStream(data));
+            reader.BaseStream.Position = 8;
+            int links = reader.ReadInt32();
+            for (int i = 0; i < links; i++) reader.BaseStream.Seek(reader.ReadUInt16(), SeekOrigin.Current);
+            int count = reader.ReadInt32();
+            reader.BaseStream.Seek(4L * count, SeekOrigin.Current);
+            for (int i = 0; i < count; i++)
+            {
+                int length = reader.ReadInt32();
+                int end = checked((int)reader.BaseStream.Position + length);
+                if (reader.ReadUInt32() == key)
+                {
+                    if (length < 15 || BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(end - 9)) != 0x1d369c29 ||
+                        data[end - 5] != 0x11) return -1;
+                    return end - 4;
+                }
+                reader.BaseStream.Position = end;
+            }
+            return -1;
+        }
+        int offset = NameOffset(mapped, slotKey);
+        if (offset < 0 || BinaryPrimitives.ReadUInt32LittleEndian(mapped.AsSpan(offset)) != packagedName) return;
+        int source = NameOffset(reference, slotKey);
+        if (source < 0 || BinaryPrimitives.ReadUInt32LittleEndian(reference.AsSpan(source)) != slotKey)
+            throw new InvalidDataException("原槽位没有可确认的对象自身标识，未改写");
+        BinaryPrimitives.WriteUInt32LittleEndian(mapped.AsSpan(offset), slotKey);
+    }
+
+    internal static byte[] RemapLinks(byte[] raw, Dictionary<string, string> moved, HashSet<ulong> available)
+    {
+        var keys = PackAudit.Inspect(raw, available);
+        using var reader = new BinaryReader(new MemoryStream(raw));
+        reader.BaseStream.Position = 8;
+        int count = reader.ReadInt32();
+        if (count == 0) return raw;
+        using var output = new MemoryStream();
+        using var writer = new BinaryWriter(output);
+        writer.Write(raw, 0, 12);
+        bool changed = false;
+        for (int i = 0; i < count; i++)
+        {
+            byte[] text = reader.ReadBytes(reader.ReadUInt16());
+            if (moved.TryGetValue(System.Text.Encoding.UTF8.GetString(text), out var replacement))
+            {
+                text = System.Text.Encoding.UTF8.GetBytes(replacement);
+                changed = true;
+            }
+            writer.Write(checked((ushort)text.Length));
+            writer.Write(text);
+        }
+        if (!changed) return raw;
+        writer.Write(raw.AsSpan((int)reader.BaseStream.Position));
+        var result = output.ToArray();
+        if (!keys.SequenceEqual(PackAudit.Inspect(result, available)))
+            throw new InvalidDataException("资源链接复核失败");
+        return result;
+    }
+
+    internal static void VerifySlot(string wad, Dictionary<ulong, byte[]> expected, CancellationToken token)
+    {
+        var table = WadFile.Read(wad);
+        foreach (var (key, digest) in expected)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!table.ByHash.TryGetValue(key, out var entry) ||
+                !System.Security.Cryptography.SHA256.HashData(PackAudit.Read(wad, entry)).AsSpan().SequenceEqual(digest))
+                throw new InvalidDataException($"覆盖层与适配包不一致：{key:x16}");
+        }
+    }
 
     public static async Task<Outcome> BuildAsync(string gamePath, Action<string>? report = null,
         Action<int, int>? progress = null, int parallelism = 3, CancellationToken token = default,
-        Action<SkinPackGenerationProgress>? details = null, string? onlyChampion = null)
+        Action<SkinPackGenerationProgress>? details = null, string? onlyChampion = null, bool force = false)
     {
-        string hashesPath = FindTool("hashes.game.txt") ?? throw new FileNotFoundException("缺少 Tools\\Cslol\\hashes.game.txt");
-        string modTools = FindTool("mod-tools.exe") ?? throw new FileNotFoundException("缺少 Tools\\Cslol\\mod-tools.exe");
-        string manifestPath = FindManifest() ?? throw new FileNotFoundException("找不到资源清单 manifest.json");
-        Manifest manifest = JsonSerializer.Deserialize<Manifest>(File.ReadAllText(manifestPath),
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
-            ?? throw new InvalidDataException("清单解析失败");
-
-        var wanted = new HashSet<string>(StringComparer.Ordinal);
-        foreach (ManifestEntry entry in manifest.Files)
-        {
-            string championDir = entry.ChampionKey.ToLowerInvariant();
-            wanted.Add($"data/characters/{championDir}/skins/skin{entry.SkinNum}.bin");
-            wanted.Add($"data/characters/{championDir}/skins/skin0.bin");
-            if (int.TryParse(entry.ChromaId, out int chromaId))
-            {
-                int chromaNum = chromaId - entry.ChampionId * 1000;
-                if (chromaNum > 0) wanted.Add($"data/characters/{championDir}/skins/skin{chromaNum}.bin");
-            }
-        }
-        report?.Invoke($"清单 {manifest.Files.Count} 条，需要 {wanted.Count} 个皮肤定义");
-
-        var hashes = new Dictionary<string, ulong>(wanted.Count, StringComparer.Ordinal);
-        using (var reader = new StreamReader(hashesPath, Encoding.UTF8))
-        {
-            string? line;
-            while ((line = reader.ReadLine()) is not null)
-            {
-                token.ThrowIfCancellationRequested();
-                if (line.Length < 18 || line[16] != ' ') continue;
-                string path = line[17..].Trim();
-                if (wanted.Contains(path)) hashes[path] = Convert.ToUInt64(line[..16], 16);
-            }
-        }
-        report?.Invoke($"路径哈希就绪：{hashes.Count} 条");
-
-        string championsDir = Path.Combine(gamePath, "DATA", "FINAL", "Champions");
-        string packsRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "LOL-GameAssistant", "Cslol", "local-packs");
-        var groups = manifest.Files
-            .Where(entry => onlyChampion is null || string.Equals(entry.ChampionKey, onlyChampion, StringComparison.OrdinalIgnoreCase))
-            .GroupBy(entry => entry.ChampionKey, StringComparer.Ordinal).ToArray();
-        var work = new List<WorkItem>();
-
-        int skinTotal = 0, chromaTotal = 0, skinExisting = 0, chromaExisting = 0, skinSkipped = 0, chromaSkipped = 0;
-        int skinGenerated = 0, chromaGenerated = 0, skinFailed = 0, chromaFailed = 0;
-        int championsCompleted = 0;
-        var sync = new object();
-
-        void Emit(string stage, string champion)
-        {
-            if (details is null) return;
-            SkinPackGenerationProgress snapshot;
-            lock (sync)
-            {
-                snapshot = new SkinPackGenerationProgress
-                {
-                    Stage = stage,
-                    Champion = champion,
-                    OutputDirectory = packsRoot,
-                    ChampionsCompleted = championsCompleted,
-                    ChampionsTotal = groups.Length,
-                    SkinTotal = skinTotal,
-                    SkinGenerated = skinGenerated,
-                    SkinExisting = skinExisting,
-                    SkinSkipped = skinSkipped,
-                    SkinFailed = skinFailed,
-                    ChromaTotal = chromaTotal,
-                    ChromaGenerated = chromaGenerated,
-                    ChromaExisting = chromaExisting,
-                    ChromaSkipped = chromaSkipped,
-                    ChromaFailed = chromaFailed,
-                };
-            }
-            details(snapshot);
-        }
-
-        foreach (IGrouping<string, ManifestEntry> group in groups)
-        {
-            token.ThrowIfCancellationRequested();
-            string wadName = group.Key;
-            string championDir = wadName.ToLowerInvariant();
-            string wadPath = Path.Combine(championsDir, wadName + ".wad.client");
-            if (File.Exists(wadPath))
-            {
-                WadFile.Table table;
-                try { table = WadFile.Read(wadPath); }
-                catch (Exception error) when (error is IOException or InvalidDataException) { table = null!; }
-                if (table is not null &&
-                    hashes.TryGetValue($"data/characters/{championDir}/skins/skin0.bin", out ulong baseHash) &&
-                    table.ByHash.TryGetValue(baseHash, out WadFile.Entry baseEntry))
-                {
-                    uint newKey2 = 0;
-                    try
-                    {
-                        byte[] baseBin = Decompress(Extract(wadPath, baseEntry), baseEntry.Size);
-                        newKey2 = SkinPackKeys.FindLinkKey(baseBin) ?? 0;
-                    }
-                    catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException) { }
-                    if (newKey2 != 0)
-                    {
-                        uint newKey1 = SkinPackKeys.Fnv1a32(SkinPackKeys.Key1Path(championDir, 0));
-                        var planned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                        foreach (ManifestEntry entry in group)
-                        {
-                            Plan(entry.SkinNum, entry.SkinId, false);
-                            if (int.TryParse(entry.ChromaId, out int chromaId))
-                            {
-                                int chromaNum = chromaId - entry.ChampionId * 1000;
-                                if (chromaNum > 0) Plan(chromaNum, chromaId.ToString(), true);
-                            }
-                        }
-
-                        void Plan(int skinNum, string id, bool isChroma)
-                        {
-                            string target = Path.Combine(packsRoot, wadName, id, wadName + ".wad.client");
-                            if (!planned.Add(target)) return;
-                            if (isChroma) chromaTotal++; else skinTotal++;
-                            if (File.Exists(target) && new FileInfo(target).Length > 1024)
-                            {
-                                if (isChroma) chromaExisting++; else skinExisting++;
-                                return;
-                            }
-                            string binPath = $"data/characters/{championDir}/skins/skin{skinNum}.bin";
-                            if (!hashes.TryGetValue(binPath, out ulong hash) || !table.ByHash.ContainsKey(hash))
-                            {
-                                if (isChroma) chromaSkipped++; else skinSkipped++;
-                                return;
-                            }
-                            work.Add(new WorkItem(wadName, wadName, championDir, skinNum, isChroma, target, hash, newKey1, newKey2));
-                            if (isChroma) { } else { }
-                        }
-                    }
-                }
-            }
-            championsCompleted++;
-            Emit("planning", wadName);
-        }
-        report?.Invoke($"待生成 {work.Count} 个皮肤包（已有 {skinExisting + chromaExisting}，缺 bin {skinSkipped + chromaSkipped}）");
-        Emit("running", "");
-        progress?.Invoke(0, work.Count);
-
-        int done = 0, generated = 0, failed = 0;
-        await Parallel.ForEachAsync(work,
-            new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, parallelism), CancellationToken = token },
-            (item, ct) =>
-            {
-                try
-                {
-                    Build(item, gamePath, modTools, ct);
-                    Interlocked.Increment(ref generated);
-                    if (item.IsChroma) Interlocked.Increment(ref chromaGenerated);
-                    else Interlocked.Increment(ref skinGenerated);
-                }
-                catch (OperationCanceledException) { throw; }
-                catch (Exception error)
-                {
-                    Interlocked.Increment(ref failed);
-                    if (item.IsChroma) Interlocked.Increment(ref chromaFailed);
-                    else Interlocked.Increment(ref skinFailed);
-                    report?.Invoke($"[{item.ChampionKey}] skin{item.SkinNum} 失败：{error.Message}");
-                }
-                finally
-                {
-                    int current = Interlocked.Increment(ref done);
-                    progress?.Invoke(current, work.Count);
-                    Emit("running", item.ChampionKey);
-                }
-                return ValueTask.CompletedTask;
-            }).ConfigureAwait(false);
-
-        Emit("finished", "");
-        report?.Invoke($"完成：生成 {generated}，跳过 {skinSkipped + chromaSkipped}，失败 {failed}");
-        return new Outcome(generated, skinSkipped + chromaSkipped, failed);
-    }
-
-    private static void Build(WorkItem item, string gamePath, string modTools, CancellationToken token)
-    {
-        token.ThrowIfCancellationRequested();
-        string wadPath = Path.Combine(gamePath, "DATA", "FINAL", "Champions", item.WadName + ".wad.client");
-        WadFile.Table table = WadFile.Read(wadPath);
-        if (!table.ByHash.TryGetValue(item.BinHash, out WadFile.Entry chunk))
-            throw new InvalidDataException("基座 WAD 里找不到皮肤定义");
-        byte[] bin = Decompress(Extract(wadPath, chunk), chunk.Size);
-        uint? oldKey2 = SkinPackKeys.FindLinkKey(bin);
-        if (oldKey2 is null) throw new InvalidDataException("皮肤定义缺少特效表键");
-        uint oldKey1 = SkinPackKeys.Fnv1a32(SkinPackKeys.Key1Path(item.ChampionDir, item.SkinNum));
-        byte[] swapped = SkinPackKeys.SwapKeys(bin, oldKey1, item.NewKey1, oldKey2.Value, item.NewKey2, out _, out _);
-
-        string temp = Path.Combine(Path.GetTempPath(), "skinpack-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(temp);
-        try
-        {
-            string project = Path.Combine(temp, "project");
-            string rawDir = Path.Combine(project, "raw", "data", "characters", item.ChampionDir, "skins");
-            Directory.CreateDirectory(rawDir);
-            Directory.CreateDirectory(Path.Combine(project, "META"));
-            File.WriteAllBytes(Path.Combine(rawDir, "skin0.bin"), swapped);
-            File.WriteAllText(Path.Combine(project, "META", "info.json"),
-                "{\"Name\":\"" + item.ChampionKey + " local\",\"Author\":\"local\",\"Version\":\"1.0\"}",
-                new UTF8Encoding(false));
-            string archive = Path.Combine(temp, "pack.zip");
-            ZipFile.CreateFromDirectory(project, archive, CompressionLevel.Fastest, false);
-            string output = Path.Combine(temp, "out");
-            if (!RunModTools(modTools, ["import", archive, output, "--game:" + gamePath, "--noTFT"], token))
-                throw new InvalidOperationException("mod-tools import 失败");
-            string? produced = Directory.Exists(output)
-                ? Directory.EnumerateFiles(output, "*.wad.client", SearchOption.AllDirectories).FirstOrDefault()
-                : null;
-            if (produced is null) throw new InvalidDataException("导入未生成 WAD");
-            Directory.CreateDirectory(Path.GetDirectoryName(item.TargetPath)!);
-            File.Copy(produced, item.TargetPath, true);
-        }
-        finally
-        {
-            try { Directory.Delete(temp, true); }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
-        }
-    }
-
-    private static byte[] Extract(string wadPath, WadFile.Entry entry)
-    {
-        using var stream = new FileStream(wadPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        var payload = new byte[entry.CompressedSize];
-        stream.Position = entry.Offset;
-        stream.ReadExactly(payload);
-        return payload;
-    }
-
-    private static byte[] Decompress(byte[] payload, uint size)
-    {
-        var buffer = new byte[size];
-        using var decompressor = new Decompressor();
-        int written = decompressor.Unwrap(payload.AsSpan(), buffer.AsSpan());
-        if (written != buffer.Length) throw new InvalidDataException("zstd 解压长度不符");
-        return buffer;
-    }
-
-    private static bool RunModTools(string executable, IReadOnlyList<string> arguments, CancellationToken token)
-    {
-        var info = new ProcessStartInfo(executable)
-        {
-            WorkingDirectory = Path.GetDirectoryName(executable)!,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        foreach (string argument in arguments) info.ArgumentList.Add(argument);
-        using var process = Process.Start(info);
-        if (process is null) return false;
-        _ = process.StandardOutput.ReadToEndAsync();
-        _ = process.StandardError.ReadToEndAsync();
-        process.WaitForExit();
-        token.ThrowIfCancellationRequested();
-        return process.ExitCode == 0;
-    }
-
-    /// <summary>从程序目录向上找 Tools\Cslol，兼容程序目录与仓库目录两种布局。</summary>
-    private static string? FindTool(string fileName)
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        for (int depth = 0; depth < 7 && directory is not null; depth++, directory = directory.Parent)
-        {
-            string direct = Path.Combine(directory.FullName, "Tools", "Cslol", fileName);
-            if (File.Exists(direct)) return direct;
-            string nested = Path.Combine(directory.FullName, "LOL-GameAssistant", "Tools", "Cslol", fileName);
-            if (File.Exists(nested)) return nested;
-        }
-        return null;
-    }
-
-    private static string? FindManifest()
-    {
-        string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "LOL-GameAssistant", "FileSkinResources");
-        if (!Directory.Exists(root)) return null;
-        try { return Directory.EnumerateFiles(root, "manifest.json", SearchOption.AllDirectories).FirstOrDefault(); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+        bool reused = false;
+        string run = await Task.Run(() => PackAudit.Run(gamePath, report ?? (_ => { }), progress, token, force,
+            details: value => { reused = value.Stage == "cached"; details?.Invoke(value); }, publish: true, rebuildChampion: onlyChampion, parallelism: parallelism), token).ConfigureAwait(false);
+        var rows = JsonSerializer.Deserialize<PackAudit.Result[]>(File.ReadAllText(Path.Combine(run, "report.json")))!;
+        if (reused) return new(0, rows.Length, 0);
+        return new(rows.Count(x => x.State == "offline" && x.Reason != "cached"),
+            rows.Count(x => x.State is "native" or "isolated" or "alias" or "variant" || x.Reason == "cached"), rows.Count(x => x.State == "failed"));
     }
 }

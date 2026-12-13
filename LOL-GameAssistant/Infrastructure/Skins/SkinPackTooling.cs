@@ -11,15 +11,15 @@ public static class SkinPackTooling
 {
     public static string CslolRoot => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "Cslol");
-    public static string LocalPacksDirectory => Path.Combine(CslolRoot, "local-packs");
+    public static string LocalPacksDirectory => PackAudit.Selected(CslolRoot) ?? Path.Combine(CslolRoot, "local-packs");
 
     /// <summary>本地生成全部英雄的皮肤包（C# 管线，不再依赖 Python）。</summary>
     public static async Task<int> GenerateAsync(Action<string>? report = null, Action<int, int>? progress = null,
-        CancellationToken token = default, Action<SkinPackGenerationProgress>? details = null)
+        CancellationToken token = default, Action<SkinPackGenerationProgress>? details = null, bool force = false, string? champion = null, string? game = null)
     {
-        string gamePath = ResolveGamePath();
+        string gamePath = game ?? ResolveGamePath();
         if (gamePath.Length == 0) throw new InvalidOperationException("还没有设置游戏目录（高级功能 → 游戏外换肤）");
-        SkinPackBuilder.Outcome outcome = await SkinPackBuilder.BuildAsync(gamePath, report, progress, 3, token, details)
+        SkinPackBuilder.Outcome outcome = await SkinPackBuilder.BuildAsync(gamePath, report, progress, 0, token, details, champion, force)
             .ConfigureAwait(false);
         return outcome.Failed == 0 ? 0 : 1;
     }

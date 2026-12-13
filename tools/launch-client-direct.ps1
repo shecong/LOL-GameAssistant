@@ -1,7 +1,11 @@
-﻿# 直接启动 LOL 客户端（绕开 WeGame 的完整性校验），并在启动前确保选人页解锁补丁在位。
+# 直接启动 LOL 客户端（绕开 WeGame 的完整性校验），并在启动前确保选人页解锁补丁在位。
 # 用法：
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\launch-client-direct.ps1
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\launch-client-direct.ps1 -SkipPatch
+#
+# 已知问题（2026-12-12 实测）：TCLS 仍然会走启动器的文件校验，补丁版 assets.wad 可能报
+# 1400015 并拒绝启动，本脚本绕不开。遇到时用 apply-client-unlock.ps1 -Restore 还原，
+# 或关闭下载中心的「选人页解锁」开关。
 param(
     [switch]$SkipPatch,
     [string]$Tcls = 'E:\WeGameApps\英雄联盟（含经典模式）\TCLS\client.exe',

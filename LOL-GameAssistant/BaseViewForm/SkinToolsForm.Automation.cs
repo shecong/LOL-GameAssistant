@@ -1,5 +1,6 @@
 using LOL_GameAssistant.Domain.ChampionSelect;
 using LOL_GameAssistant.Domain.Skins;
+using LOL_GameAssistant.Helper;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -7,6 +8,22 @@ public sealed partial class SkinToolsForm
 {
     private bool _champSelect, _retryCatalogRead;
     private int _selectionChampion;
+    private int _fileDraftChampion;
+
+    internal static int BrowserChampionId(ChampionSelectionSnapshot? selection)
+    {
+        if (selection == null || selection.LocalPlayerCellId < 0) return 0;
+        var me = selection.MyTeam.FirstOrDefault(x => x.CellId == selection.LocalPlayerCellId);
+        return me == null ? 0 : me.ChampionId > 0 ? me.ChampionId : Math.Max(0, me.ChampionPickIntent);
+    }
+
+    private void SetFileDraftChampion(int id)
+    {
+        if (_fileDraftChampion == id) return;
+        _fileDraftChampion = id;
+        foreach (var browser in Controls.OfType<DeferredPageHost>().SelectMany(h => h.Controls.OfType<FileSkinBrowserForm>()))
+            browser.DraftChampionId = id;
+    }
 
     internal static int LockedChampionId(ChampionSelectionSnapshot? selection)
     {
@@ -21,7 +38,9 @@ public sealed partial class SkinToolsForm
 
     public async Task ObserveChampionSelectionAsync(ChampionSelectionSnapshot? selection, CancellationToken token = default)
     {
-        if (_disposing || !_champSelect || !_core.Enabled) return;
+        if (_disposing || !_champSelect || token.IsCancellationRequested) return;
+        if (selection != null) SetFileDraftChampion(BrowserChampionId(selection));
+        if (!_core.Enabled) return;
         int champion = LockedChampionId(selection);
         if (champion == _selectionChampion) return;
         _selectionChampion = champion;

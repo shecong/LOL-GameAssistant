@@ -112,12 +112,12 @@ public partial class LiveGameForm
             title.Dock = DockStyle.None;
             var crest = new TeamCrest(color);
             header.Controls.Add(crest);
-            crest.SetBounds(10, 5, 24, 28);
+            crest.SetBounds(10, 3, 22, 26);
             void Layout()
             {
-                title.SetBounds(40, 7, 100, 24);
+                title.SetBounds(38, 4, 86, 24);
                 overview.AutoEllipsis = true;
-                overview.SetBounds(144, 7, Math.Max(0, header.Width - 300), 24);
+                overview.SetBounds(126, 4, Math.Max(0, header.Width - 274), 24);
             }
             header.Resize += (_, _) => Layout();
             Layout();

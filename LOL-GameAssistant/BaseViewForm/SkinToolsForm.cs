@@ -224,6 +224,7 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
     {
         if (_inProgress == inProgress && _champSelect == champSelect) return;
         _champSelect = champSelect;
+        SetFileDraftChampion(0);
         _selectionChampion = 0;
         _inProgress = inProgress;
         if (!inProgress) { _skinNotice?.Hide(); ResetSession(); }

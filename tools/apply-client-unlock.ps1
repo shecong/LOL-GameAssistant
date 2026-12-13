@@ -1,8 +1,12 @@
-﻿# 应用「选人界面皮肤 + 炫彩解锁」补丁：champ-select 与 jade 两个插件包一起处理。
+# 应用「选人界面皮肤 + 炫彩解锁」补丁：champ-select 与 jade 两个插件包一起处理。
 # 用法：
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\apply-client-unlock.ps1
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\apply-client-unlock.ps1 -Restore
 # 客户端运行期间文件被占用，必须先完全退出客户端。
+#
+# 已知问题（2026-12-12 实测）：国服启动器会校验客户端目录，补丁版 assets.wad 会被判定为
+# 文件异常（1400015）并拒绝拉起客户端，用 TCLS 直接启动也绕不过去。产品里「下载中心 →
+# 选人页解锁」开关走的就是这条通道：开=写入，关=还原官方；遇到拦截时用 -Restore。
 param(
     [switch]$Restore,
     [string]$GameClient = 'E:\WeGameApps\英雄联盟（含经典模式）\LeagueClient'
@@ -42,5 +46,6 @@ foreach ($item in $items) {
 }
 
 if (-not $Restore) {
-    Write-Host '补丁已就位。请用 tools\launch-client-direct.ps1 启动客户端（不要走 WeGame 启动，避免修复校验还原文件）。'
+    Write-Host '补丁已就位。启动器校验可能拦下补丁版客户端（1400015）；遇到时用 -Restore 还原，'
+    Write-Host '或关闭下载中心「选人页解锁」开关（同一个写入/还原动作）。'
 }

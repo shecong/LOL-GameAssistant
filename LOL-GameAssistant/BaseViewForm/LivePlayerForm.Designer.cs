@@ -35,7 +35,6 @@ namespace LOL_GameAssistant.BaseViewForm
             lblSub = new AntdUI.Label();
             lblSummary = new AntdUI.Label();
             lblChampionNow = new AntdUI.Label();
-            lblTeamTag = new AntdUI.Label();
             lblPremadeTag = new AntdUI.Label();
             picCurrent = new RoundPictureBox();
             panelMatches = new LOL_GameAssistant.Helper.MatchScrollPanel();
@@ -50,7 +49,6 @@ namespace LOL_GameAssistant.BaseViewForm
             headerPanel.Controls.Add(lblSub);
             headerPanel.Controls.Add(lblSummary);
             headerPanel.Controls.Add(lblChampionNow);
-            headerPanel.Controls.Add(lblTeamTag);
             headerPanel.Controls.Add(lblPremadeTag);
             headerPanel.Controls.Add(picCurrent);
             headerPanel.Dock = DockStyle.Top;
@@ -120,18 +118,6 @@ namespace LOL_GameAssistant.BaseViewForm
             lblChampionNow.Text = "";
             lblChampionNow.Visible = false;
             // 
-            // lblTeamTag
-            // 
-            lblTeamTag.AutoSize = false;
-            lblTeamTag.Font = new Font("Microsoft YaHei UI", 8F, FontStyle.Bold);
-            lblTeamTag.Location = new Point(470, 32);
-            lblTeamTag.Name = "lblTeamTag";
-            lblTeamTag.Size = new Size(36, 20);
-            lblTeamTag.TabIndex = 7;
-            lblTeamTag.Text = "队友";
-            lblTeamTag.TextAlign = ContentAlignment.MiddleCenter;
-            lblTeamTag.Visible = false;
-            // 
             // lblPremadeTag
             // 
             lblPremadeTag.AutoSize = false;
@@ -188,7 +174,6 @@ namespace LOL_GameAssistant.BaseViewForm
         private AntdUI.Label lblSub;
         private AntdUI.Label lblSummary;
         private AntdUI.Label lblChampionNow;
-        private AntdUI.Label lblTeamTag;
         private AntdUI.Label lblPremadeTag;
         private RoundPictureBox picCurrent;
         private LOL_GameAssistant.Helper.MatchScrollPanel panelMatches;

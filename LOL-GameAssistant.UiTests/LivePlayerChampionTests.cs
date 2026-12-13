@@ -35,7 +35,7 @@ public sealed class LivePlayerChampionTests
             Assert.True(champion.Width >= 110);
             Assert.False(champion.Bounds.IntersectsWith(icon.Bounds));
             Assert.False(champion.Bounds.IntersectsWith(Child(card, "lblPremadeTag").Bounds));
-            Assert.False(champion.Bounds.IntersectsWith(Child(card, "lblTeamTag").Bounds));
+            Assert.False(champion.Bounds.IntersectsWith(Child(card, "lblSub").Bounds));
             Assert.True(champion.Parent!.ClientRectangle.Contains(champion.Bounds));
             Assert.False(pendingProfile.Task.IsCompleted);
         });
@@ -220,7 +220,7 @@ public sealed class LivePlayerChampionTests
                 Assert.False(Child(card, "lblName").Bounds.IntersectsWith(summary.Bounds));
             }
             Assert.True(rank.Parent!.ClientRectangle.Contains(rank.Bounds));
-            Assert.False(icon.Bounds.IntersectsWith(Child(card, "lblTeamTag").Bounds));
+            Assert.False(icon.Bounds.IntersectsWith(Child(card, "lblName").Bounds));
             Assert.False(icon.Bounds.IntersectsWith(Child(card, "lblPremadeTag").Bounds));
             Assert.True(icon.Parent.ClientRectangle.Contains(icon.Bounds));
         });

@@ -174,13 +174,6 @@ namespace LOL_GameAssistant.BaseViewForm
             lblSub.Text = _isBot ? "机器人" : "";
             lblChampionNow.Text = championId > 0 ? $"当前: {GetChampionDisplayName(championId)}" : "";
 
-            // 队友/对手标识：同队显示“队友”（蓝色），异队显示“对手”（红色）
-            lblTeamTag.Text = isAlly ? "队友" : "对手";
-            lblTeamTag.ForeColor = _teamColor;
-            lblTeamTag.BackColor = Color.FromArgb(
-                isAlly ? 226 : 253,
-                isAlly ? 240 : 236,
-                isAlly ? 253 : 236);
             if (teamKnown)
             {
                 headerPanel.BackColor = Color.FromArgb(
@@ -231,7 +224,8 @@ namespace LOL_GameAssistant.BaseViewForm
                 child.MouseLeave += (_, _) => UpdateGlowFromPointer();
             }
 
-            this.Resize += (_, _) => RecalcHeaderLayout();
+            ConfigureClassicCard();
+            headerPanel.Resize += (_, _) => RecalcHeaderLayout();
             panelMatches.SizeChanged += (_, _) => ResizeMatchRows();
             panelMatches.Layout += (_, _) => ResizeMatchRows();
             panelMatches.VisibleChanged += (_, _) => { if (panelMatches.Visible) ResizeMatchRows(); };
@@ -261,7 +255,6 @@ namespace LOL_GameAssistant.BaseViewForm
             lblName.ForeColor = palette.TextPrimary;
             _rankLabel.ForeColor = palette.Accent;
             _rankLabel.BackColor = palette.SurfaceMuted;
-            _historyHeading!.ForeColor = palette.TextPrimary;
             lblSub.ForeColor = palette.TextSecondary;
             lblChampionNow.ForeColor = palette.Accent;
             _kdaLabel.ForeColor = palette.TextPrimary;
@@ -294,7 +287,6 @@ namespace LOL_GameAssistant.BaseViewForm
         private void ApplyDeferredVisibility()
         {
             if (IsDisposed) return;
-            lblTeamTag.Visible = _teamKnown;
             picCurrent.Visible = _championId > 0;
             RecalcHeaderLayout();
         }
@@ -311,11 +303,8 @@ namespace LOL_GameAssistant.BaseViewForm
             _layingOutMatchRows = true;
             try
             {
-                MatchListScrolling.LayoutRows(panelMatches,
-                    panelMatches.Controls.Cast<Control>().ToArray(), 8, 5);
-                // ResumeLayout can reveal the vertical scrollbar after the first width pass.
-                MatchListScrolling.LayoutRows(panelMatches,
-                    panelMatches.Controls.Cast<Control>().ToArray(), 8, 5);
+                var controls = panelMatches.Controls.Cast<Control>().ToArray();
+                MatchListScrolling.LayoutRows(panelMatches, controls, 0, 0);
             }
             finally { _layingOutMatchRows = false; }
         }
@@ -475,6 +464,7 @@ namespace LOL_GameAssistant.BaseViewForm
             if (_rankedStatsService == null || _isBot || string.IsNullOrWhiteSpace(_playerPuuid)) return;
             string text = UiLanguage.IsEnglish ? "Rank unavailable" : "段位未知";
             string tooltip = text;
+            RankedOverview? ranks = null;
             try
             {
                 var overview = !RefreshPlayerData && _rankedStatsService is LOL_GameAssistant.Infrastructure.LeagueClient.CachedRankedStatsService cached
@@ -482,6 +472,7 @@ namespace LOL_GameAssistant.BaseViewForm
                     : await _rankedStatsService.GetAsync(_playerPuuid, cancellationToken: cancellationToken);
                 if (overview != null)
                 {
+                    ranks = overview;
                     var solo = overview.GetQueue(RankedQueues.Solo5x5);
                     var queue = RankedDisplayRules.HasRank(solo) ? solo : overview.GetQueue(RankedQueues.Flex5x5);
                     text = RankedDisplayFormatter.FormatCompact(queue, UiLanguage.IsEnglish);
@@ -493,6 +484,7 @@ namespace LOL_GameAssistant.BaseViewForm
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return; }
             catch { /* 排位接口不可用时不影响资料和战绩。 */ }
             if (IsDisposed) return;
+            LayoutRanks = ranks;
             _rankLabel.Text = text;
             _rankLabel.Visible = true;
             _performanceTip.SetToolTip(_rankLabel, tooltip);
@@ -553,13 +545,14 @@ namespace LOL_GameAssistant.BaseViewForm
 
             if (IsDisposed) return;
             PlayerLevel = level > 0 ? level : null;
-            OverviewChanged?.Invoke(this, EventArgs.Empty);
+            LayoutTag = string.IsNullOrWhiteSpace(tagLine) ? "" : $"#{tagLine}";
             lblName.Text = displayName;
             RecalcHeaderLayout();
             lblSub.Text = !level.HasValue
                 ? (string.IsNullOrEmpty(tagLine) ? "" : $"#{tagLine}")
                 : $"Lv.{level}  #{tagLine}".Trim();
             _playerIdentityReady = true;
+            OverviewChanged?.Invoke(this, EventArgs.Empty);
             // 战绩可先显示；昵称查询完成后重新发布，让选人公告取得最终名称。
             ReplayRecentPerformance();
 
@@ -631,9 +624,15 @@ namespace LOL_GameAssistant.BaseViewForm
                 });
             }
             finally { panelMatches.ResumeLayout(); }
+            Height = ClassicHeight;
             ResizeMatchRows();
             // 文字立即显示，图标各自异步补齐，不阻塞评级和卡片完成。
-            _ = Task.WhenAll(iconTasks);
+            _ = NotifyWhenIconsReadyAsync();
+            async Task NotifyWhenIconsReadyAsync()
+            {
+                await Task.WhenAll(iconTasks);
+                if (!IsDisposed) OverviewChanged?.Invoke(this, EventArgs.Empty);
+            }
             var results = games.Select(game => game.GetParticipant(_playerPuuid!)?.stats)
                 .Where(stats => stats?.HasWinResult == true).ToArray();
             RecentWins = results.Count(stats => stats!.Win);
@@ -843,6 +842,8 @@ namespace LOL_GameAssistant.BaseViewForm
             _copyTip?.SetToolTip(lblChampionNow, lblChampionNow.Text + "\n单击复制玩家 ID；双击查询该玩家战绩");
             picCurrent.Visible = true;
             RecalcHeaderLayout();
+            // Drop the old hero immediately, even if the new icon is delayed or unavailable.
+            OverviewChanged?.Invoke(this, EventArgs.Empty);
             try { await LoadCurrentChampionAsync(_lifetimeCancellation.Token); }
             catch (OperationCanceledException) { /* 卡片关闭时停止加载。 */ }
         }
@@ -853,6 +854,7 @@ namespace LOL_GameAssistant.BaseViewForm
             picCurrent.Image = image;
             _ownedChampionImage?.Dispose();
             _ownedChampionImage = image;
+            OverviewChanged?.Invoke(this, EventArgs.Empty);
         }
 
         /// <summary>将资源二进制转换为独立图像对象。</summary>

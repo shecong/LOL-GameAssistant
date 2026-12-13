@@ -89,6 +89,21 @@ public sealed class SkinToolsTests
             Actions = [[new() { ActorCellId = 2, ChampionId = 99, Type = "pick", Completed = false }]]
         };
         Assert.Equal(0, SkinToolsForm.LockedChampionId(selection));
+        Assert.Equal(99, SkinToolsForm.BrowserChampionId(selection));
+    }
+
+    [Theory]
+    [InlineData(0, 67, 67)]
+    [InlineData(75, 67, 75)]
+    [InlineData(0, 0, 0)]
+    public void BrowserFollowsOnlyLocalPick(int champion, int intent, int expected)
+    {
+        Assert.Equal(expected, SkinToolsForm.BrowserChampionId(new()
+        {
+            LocalPlayerCellId = 2,
+            MyTeam = [new() { CellId = 1, ChampionId = 99 },
+                new() { CellId = 2, ChampionId = champion, ChampionPickIntent = intent }]
+        }));
     }
 
     [Fact]

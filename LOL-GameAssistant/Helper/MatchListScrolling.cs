@@ -70,8 +70,10 @@ internal static class MatchListScrolling
         int pixels = remainder / SystemInformation.MouseWheelScrollDelta;
         if (pixels == 0) return;
         remainder %= SystemInformation.MouseWheelScrollDelta;
-        int next = Math.Clamp(-panel.AutoScrollPosition.Y - pixels, 0, maximum);
+        int offset = -panel.AutoScrollPosition.Y;
+        int next = Math.Clamp(offset - pixels, 0, maximum);
         panel.AutoScrollPosition = new Point(0, next);
+        if (panel is MatchFlowPanel team && next != offset) team.RevealScrollBar();
     }
 }
 
@@ -99,8 +101,69 @@ internal class MatchFlowPanel : FlowLayoutPanel
 {
     private int _wheelRemainder;
 
-    /// <summary>初始化 MatchFlowPanel 的实例状态。</summary>
-    public MatchFlowPanel() => DoubleBuffered = true;
+    private readonly System.Windows.Forms.Timer _idle = new() { Interval = 700 };
+    internal bool ScrollIndicatorVisible => _idle.Enabled && VerticalScroll.Visible;
+
+    public MatchFlowPanel()
+    {
+        DoubleBuffered = true;
+        _idle.Tick += (_, _) => { _idle.Stop(); Invalidate(); };
+        Scroll += (_, e) =>
+        {
+            if (e.Type != ScrollEventType.EndScroll) RevealScrollBar();
+        };
+    }
+
+    // Keep the OS scrollbar outside the viewport. The overlay never changes the
+    // available width, so showing it cannot rewrap cards or reset the scroll offset.
+    internal void InstallViewport()
+    {
+        var column = Parent!;
+        int index = column.Controls.GetChildIndex(this);
+        var viewport = new Panel { Dock = DockStyle.Fill, Margin = Padding.Empty };
+        column.SuspendLayout();
+        try
+        {
+            Dock = DockStyle.None;
+            viewport.Controls.Add(this);
+            viewport.SizeChanged += (_, _) =>
+            {
+                int bar = SystemInformation.GetVerticalScrollBarWidthForDpi(viewport.DeviceDpi);
+                SetBounds(0, 0, viewport.ClientSize.Width + bar, viewport.ClientSize.Height);
+                _idle.Stop();
+            };
+            column.Controls.Add(viewport);
+            column.Controls.SetChildIndex(viewport, index);
+        }
+        finally { column.ResumeLayout(true); }
+    }
+
+    internal void RevealScrollBar()
+    {
+        if (IsDisposed || !VerticalScroll.Visible) return;
+        _idle.Stop();
+        _idle.Start();
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        if (!ScrollIndicatorVisible) return;
+        int track = ClientSize.Height;
+        int range = VerticalScroll.Maximum - VerticalScroll.LargeChange + 1;
+        if (range <= 0 || track < 24) return;
+        int height = Math.Max(20, (int)((long)track * track / (range + track)));
+        int top = (int)((long)(track - height) * -AutoScrollPosition.Y / range);
+        using var brush = new SolidBrush(UiTheme.Palette.TextSecondary);
+        e.Graphics.FillRectangle(brush, ClientSize.Width - 4, top, 3, height);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _idle.Dispose();
+        base.Dispose(disposing);
+    }
 
     /// <summary>将滚轮输入交给战绩区域的滚动规则处理。</summary>
     protected override void OnMouseWheel(MouseEventArgs e) =>

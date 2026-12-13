@@ -2,6 +2,8 @@ using LOL_GameAssistant.Application.ClientFeatures;
 using LOL_GameAssistant.Helper;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using System.Globalization;
+using System.Text;
 
 namespace LOL_GameAssistant.Infrastructure.LeagueClient;
 
@@ -76,7 +78,7 @@ public sealed partial class LcuClientFeatureService
         });
         await Scan("商城每日精粹箱", async () =>
         {
-            var session = await GetMallSession(cancellationToken).ConfigureAwait(false);
+            var session = await GetScanSession(cancellationToken).ConfigureAwait(false);
             int remaining = await GetDailyRemaining(session, cancellationToken).ConfigureAwait(false);
             if (remaining > 0)
                 rewards.Add(new("mall:daily-essence", "商城每日免费精粹箱", 0, [])
@@ -90,7 +92,10 @@ public sealed partial class LcuClientFeatureService
         });
         await Scan("好运魄罗", async () =>
         {
-            var session = await GetMallSession(cancellationToken).ConfigureAwait(false);
+            MallSession session;
+            try { session = await GetScanSession(cancellationToken).ConfigureAwait(false); }
+            catch (SessionUnavailableException e) when (!cancellationToken.IsCancellationRequested)
+            { return e.Message + "；" + await PreviewPoroMonthAsync(cancellationToken).ConfigureAwait(false); }
             PoroScan scan;
             try { scan = await ScanPoroRewardsAsync(cancellationToken, session).ConfigureAwait(false); }
             catch (Exception ex) when (!session.HasSkey && !cancellationToken.IsCancellationRequested && ex is HttpRequestException
@@ -123,13 +128,26 @@ public sealed partial class LcuClientFeatureService
         {
             try
             {
-                sources.Add(new(source, await read().ConfigureAwait(false))
+                string message = await read().ConfigureAwait(false);
+                sources.Add(new(source, message)
                 { OfficialUrl = source == "掌盟活动目录" ? PalmActivityCenter : PalmEvents.FirstOrDefault(e => e.Name == source) is { } activity ? PalmEventUrl(activity) : null });
+                RuntimeDiagnostics.Report("客户端奖励", source, message.Replace('\n', ' '));
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
             catch (Exception e) when (e is HttpRequestException or JsonException or InvalidOperationException or OperationCanceledException
                 or System.Net.WebSockets.WebSocketException or FormatException or ArgumentException or OverflowException)
-            { sources.Add(new(source, "扫描未完成，接口或登录态暂不可用")); }
+            {
+                string reason = e switch
+                {
+                    SessionUnavailableException or RegionUnavailableException => e.Message,
+                    OperationCanceledException => "请求超时，请稍后重试",
+                    HttpRequestException => "网络请求失败，请检查连接",
+                    JsonException => "接口返回格式异常",
+                    _ => "未能确认奖励状态，请稍后重试"
+                };
+                sources.Add(new(source, "扫描未完成，" + reason));
+                RuntimeDiagnostics.Report("客户端奖励", source, "扫描未完成：" + reason);
+            }
         }
     }
 
@@ -280,7 +298,62 @@ public sealed partial class LcuClientFeatureService
 
     private sealed record MallSession(string Cookie, string Uin, int Area, string Platform, string Csrf, bool HasSkey);
 
-    private async Task<MallSession> GetMallSession(CancellationToken token)
+    private sealed class SessionUnavailableException(string message) : InvalidOperationException(message);
+    private sealed class RegionUnavailableException() : InvalidOperationException("未识别当前区服，请进入国服大厅后重试");
+
+    /// <summary>
+    /// 从 LCU 登录会话的 idToken 读取 QQ 号与区服（lol[0].ptrid / lol[0].cpid）。
+    /// 选人、对局期间 RPCS 偶发握手超时，商城与魄罗都会跟着失败；这份登录态由客户端直接给出，不依赖 RPCS。
+    /// </summary>
+    private async Task<TencentClientIdentity?> TryReadLcuIdentityAsync(CancellationToken token)
+    {
+        if (await ReadRewardJson("/lol-login/v1/session", token) is not JObject session
+            || session.Value<string>("state") != "SUCCEEDED") return null;
+        string? idToken = session.Value<string>("idToken");
+        if (string.IsNullOrEmpty(idToken)) return null;
+        try
+        {
+            string[] parts = idToken.Split('.');
+            if (parts.Length < 2) return null;
+            string payload = parts[1].Replace('-', '+').Replace('_', '/');
+            payload += new string('=', (4 - payload.Length % 4) % 4);
+            var claims = JObject.Parse(Encoding.UTF8.GetString(Convert.FromBase64String(payload)));
+            var claim = (claims["lol"] as JArray)?.OfType<JObject>().FirstOrDefault();
+            string? qq = claim?.Value<string>("ptrid");
+            int zone = ZoneOf(claim?.Value<string>("cpid"));
+            if (qq is not { Length: > 0 } || !qq.All(char.IsAsciiDigit) || zone == 0) return null;
+            return new TencentClientIdentity("1", qq.TrimStart('0'), zone);
+        }
+        catch (Exception error) when (error is FormatException or JsonException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>平台标识到腾讯 zone：HN1=257、WT1=258…，与 RPCS 身份返回的 zone 一致。</summary>
+    private static int ZoneOf(string? platform)
+    {
+        if (platform is null) return 0;
+        if (platform is "EDU1") return 65539;
+        if (platform is "BGP1") return 261;
+        if (platform is "BGP2") return 517;
+        if (platform.Length <= 2
+            || !int.TryParse(platform[2..], NumberStyles.None, CultureInfo.InvariantCulture, out int number)) return 0;
+        return platform[..2] switch { "HN" => number * 256 + 1, "WT" => number * 256 + 2, _ => 0 };
+    }
+
+    // 仅重试扫描前的只读会话获取，绝不重放签到、领取或兑换。
+    private async Task<MallSession> GetScanSession(CancellationToken token)
+    {
+        try { return await GetMallSession(token).ConfigureAwait(false); }
+        catch (SessionUnavailableException) when (!token.IsCancellationRequested)
+        {
+            await Task.Delay(350, token).ConfigureAwait(false);
+            return await GetMallSession(token).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<(string Platform, int Area)> GetRewardRegion(CancellationToken token)
     {
         var authorization = await ReadRewardJson("/lol-rso-auth/v1/authorization", token) as JObject;
         string? platform = authorization?.Value<string>("currentPlatformId");
@@ -318,24 +391,37 @@ public sealed partial class LcuClientFeatureService
             "BGP2" => 31,
             _ => 0
         };
-        if (area == 0) throw new InvalidOperationException("当前区服或腾讯登录态未确认");
+        if (area == 0) throw new RegionUnavailableException();
+        return (platform!, area);
+    }
+
+    private async Task<MallSession> GetMallSession(CancellationToken token)
+    {
+        var (platform, area) = await GetRewardRegion(token).ConfigureAwait(false);
         var relay = await ReadRewardJson("/lol-tencent-cookie-relay/v1/tft-cookies", token) as JObject;
         // 旧版 relay 直接给商城 Cookie；16.24 起只给 lol.qq.com 的开放令牌，商城接口同样接受。
         var mall = relay?["https://apps.game.qq.com"] as JObject;
         string? uin = mall?.Value<string>("uin"), key = mall?.Value<string>("skey");
         if (SafeCookieValue(uin) && SafeCookieValue(key))
-            return new($"uin={uin}; skey={key}", uin!.TrimStart('o', '0'), area, platform!, key!, HasSkey: true);
+            return new($"uin={uin}; skey={key}", uin!.TrimStart('o', '0'), area, platform, key!, HasSkey: true);
         var oauth = relay?["https://lol.qq.com"] as JObject;
         string? access = oauth?.Value<string>("access_token"), openId = oauth?.Value<string>("openid");
         string? appId = oauth?.Value<string>("appid"), accountType = oauth?.Value<string>("acctype") ?? "qc";
         if (!SafeCookieValue(access) || !SafeCookieValue(openId) || !SafeCookieValue(appId) || !SafeCookieValue(accountType))
-            throw new InvalidOperationException("当前区服或腾讯登录态未确认");
-        // 商城 roleid 必须是 QQ 号：LCU 授权接口只给 accountId，真实 QQ 号从本机 RPCS 身份读取。
-        var identity = await _poroRpc.GetIdentityAsync(token).ConfigureAwait(false);
+            throw new SessionUnavailableException("客户端未提供完整的商城登录信息，请回到大厅后重新扫描");
+        // 商城 roleid 必须是 QQ 号：优先用 LCU 登录 idToken（不依赖 RPCS），RPCS 只在拿不到时兜底。
+        TencentClientIdentity? identity = await TryReadLcuIdentityAsync(token).ConfigureAwait(false);
+        if (identity is null)
+        {
+            try { identity = await _poroRpc.GetIdentityAsync(token).ConfigureAwait(false); }
+            catch (Exception e) when (!token.IsCancellationRequested && e is InvalidOperationException
+                or System.Net.WebSockets.WebSocketException or HttpRequestException or OperationCanceledException)
+            { throw new SessionUnavailableException("客户端账号服务（RPCS）未就绪，请稍后重新扫描"); }
+        }
         if (identity.AccountType != "1" || identity.Uin.Length == 0)
-            throw new InvalidOperationException("未确认当前登录的 QQ 账号");
+            throw new SessionUnavailableException("未确认当前登录的 QQ 账号");
         string cookie = $"access_token={access}; openid={openId}; appid={appId}; acctype={accountType}";
-        return new(cookie, identity.Uin, area, platform!, access!, HasSkey: false);
+        return new(cookie, identity.Uin, area, platform, access!, HasSkey: false);
     }
 
     /// <summary>Cookie 值只允许可见的单值字符，拼接时不会引入额外字段。</summary>

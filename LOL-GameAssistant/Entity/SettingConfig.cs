@@ -17,7 +17,7 @@ namespace LOL_GameAssistant.Entity
         public string WallpaperName { get; set; } = "";
         public int WallpaperStrength { get; set; } = 30;
 
-        public LOL_GameAssistant.Domain.Settings.LiveGameLayout LiveGameLayout { get; set; } = LOL_GameAssistant.Domain.Settings.LiveGameLayout.Classic;
+        public LOL_GameAssistant.Domain.Settings.LiveGameLayout LiveGameLayout { get; set; } = LOL_GameAssistant.Domain.Settings.LiveGameLayout.PanoramicCards;
         public LOL_GameAssistant.Domain.Matches.LiveHistoryFilter LiveHistoryFilter { get; set; }
 
         /// <summary>是否在启动助手时直接启动已配置的国服 LOL 客户端。</summary>
@@ -271,7 +271,7 @@ namespace LOL_GameAssistant.Entity
                 PreferredRankBorderProfile = LOL_GameAssistant.Domain.Skins.RankBorderPresets.Profile;
             Ai ??= new AiSettings();
             ThemeMode = ThemeMode is "Light" or "Dark" or "System" ? ThemeMode : "System";
-            if (!Enum.IsDefined(LiveGameLayout)) LiveGameLayout = LOL_GameAssistant.Domain.Settings.LiveGameLayout.Classic;
+            if (!Enum.IsDefined(LiveGameLayout)) LiveGameLayout = LOL_GameAssistant.Domain.Settings.LiveGameLayout.PanoramicCards;
             if (!Enum.IsDefined(LiveHistoryFilter)) LiveHistoryFilter = LOL_GameAssistant.Domain.Matches.LiveHistoryFilter.Latest;
             LanguageMode = LanguageMode is "en-US" or "zh-TW" ? LanguageMode : "zh-CN";
             WindowOpacityPercent = Math.Clamp(WindowOpacityPercent, 40, 100);

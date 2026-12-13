@@ -13,7 +13,7 @@ internal enum DownloadCategory { App, FileSkins, Pengu, Replays, ClientUnlock }
 
 internal sealed partial class DownloadCenterForm : UserControl, IThemeAware
 {
-    private static readonly string[] Categories = ["助手更新", "游戏外换肤资源", "Pengu 视觉组件", "对局回放", "客户端解锁"];
+    private static readonly string[] Categories = ["助手更新", "游戏外换肤资源", "Pengu 视觉组件", "对局回放", "选人页解锁"];
     private static readonly string[] Icons = ["CloudDownloadOutlined", "SkinOutlined", "AppstoreOutlined", "PlayCircleOutlined", "UnlockOutlined"];
     private readonly AntdUI.Panel _sidebar = new() { Name = "DownloadCategories", Dock = DockStyle.Fill, Radius = 10, BorderWidth = 1, Padding = new Padding(12) };
     private readonly AntdUI.Panel _detail = new() { Name = "DownloadDetails", Dock = DockStyle.Fill, Radius = 10, BorderWidth = 1, Padding = new Padding(16) };

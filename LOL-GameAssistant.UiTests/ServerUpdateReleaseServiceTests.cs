@@ -12,6 +12,23 @@ namespace LOL_GameAssistant.UiTests;
 public sealed class ServerUpdateReleaseServiceTests
 {
     [Fact]
+    public async Task HistoryIsOrderedAndDoesNotRepeatLegacyNotes()
+    {
+        using var fixture = new Fixture();
+        fixture.ResponseJson = """
+            {"schemaVersion":1,"version":"99.0.0","releaseNotes":"legacy","releaseHistory":[
+                {"version":"9.0.0","notes":"old"},
+                {"version":"100.0.0","notes":"future"},
+                {"version":"99.0.0","notes":"new"},
+                {"version":"98.0.0","notes":"middle"}
+            ]}
+            """;
+        var release = await fixture.Service.GetLatestAsync();
+        Assert.Equal("v99.0.0\nnew\n\nv98.0.0\nmiddle\n\nv9.0.0\nold", release!.ReleaseNotes);
+        Assert.Equal(0, fixture.Github.Calls);
+    }
+
+    [Fact]
     public async Task StaticServerFindsVersionWithoutContactingGithub()
     {
         using var fixture = new Fixture();

@@ -63,7 +63,8 @@ internal sealed class TencentClientRpc(Func<int?> lcuPort) : ITencentClientRpc
             transport.Options.RemoteCertificateValidationCallback = (_, _, _, _) => true;
             transport.Options.SetRequestHeader("Origin", $"https://127.0.0.1:{current}");
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-            timeout.CancelAfter(TimeSpan.FromMilliseconds(650));
+            // 记住的端口多半可用，给一次更宽的握手预算；其余候选保持短超时，避免整体长时间卡住。
+            timeout.CancelAfter(TimeSpan.FromMilliseconds(port == _lastPort ? 1500 : 700));
             try
             {
                 await socket.ConnectAsync(new Uri($"wss://127.0.0.1:{port}"), timeout.Token).ConfigureAwait(false);

@@ -70,7 +70,8 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
             if (_disposed) return;
             foreach (var kind in _panels.Where(p => p.Value.Panel.Deadline > 0 && p.Value.Panel.Deadline <= Environment.TickCount64).Select(p => p.Key).ToArray())
             { _panels.Remove(kind); _panelsDirty = true; }
-            if ((_enabled || _panels.Count > 0) && Environment.TickCount64 >= _nextLookup && Interlocked.CompareExchange(ref _connecting, 1, 0) == 0)
+            // connectToGame:false 只发布帧、不找游戏进程；这里漏判会让直连心跳把注入的会话换掉。
+            if (_connectToGame && (_enabled || _panels.Count > 0) && Environment.TickCount64 >= _nextLookup && Interlocked.CompareExchange(ref _connecting, 1, 0) == 0)
             { _nextLookup = Environment.TickCount64 + 2000; _ = Task.Run(ConnectAsync); }
             Flush();
             UpdateHeartbeat();

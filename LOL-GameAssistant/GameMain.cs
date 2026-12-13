@@ -253,6 +253,7 @@ namespace LOL_GameAssistant
             _ = new TaskbarWindowRegistration(this);
             _headerIconImage = AppIcon.Shared.ToBitmap();
             HeadContent.Icon = _headerIconImage;
+            gameFlowPhaseName.Text = gameFlowPhase.GetChineseName();
             UpdateBadge.AddToHeader(HeadContent);
             tabs1.Pages.Remove(tabPageFriends);
             tabs1.Controls.Remove(tabPageFriends);

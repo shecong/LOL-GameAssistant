@@ -115,7 +115,7 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
             if (_catalogRefreshPending && !_busy) await LoadCatalogAsync();
         };
         _watch.Start();
-        VisibleChanged += (_, _) => { SyncEnabled(); UpdateControls(); };
+        VisibleChanged += (_, _) => { SyncEnabled(); UpdateControls(); FocusDraftChampion(); };
         _cards.Resize += (_, _) => ResizeCards();
         _heroes.Resize += (_, _) => ResizeHeroes();
         Resize += (_, _) => ResizeSidebar();
@@ -221,7 +221,46 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
         }
         var generate = new AntdUI.Button { Name = "FileSkinGeneratePacks", Text = "生成 / 更新皮肤包", Dock = DockStyle.Fill };
         generate.Click += async (_, _) => await GenerateSkinPacksAsync(generate);
-        AddRow(nextRow++, 36, generate);
+        var cancel = new AntdUI.Button { Text = "取消生成" };
+        cancel.Click += (_, _) => _packTask?.Cancel();
+        AddRow(nextRow++, 36, generate, cancel);
+        var verify = new AntdUI.Button { Text = "重新验证全部" };
+        verify.Click += async (_, _) => await GenerateSkinPacksAsync(verify, force: true);
+        var retry = new AntdUI.Button { Text = "重试失败项" };
+        retry.Click += async (_, _) => await GenerateSkinPacksAsync(retry);
+        AddRow(nextRow++, 36, verify, retry);
+        var rebuild = new AntdUI.Button { Text = "重建所选英雄" };
+        rebuild.Click += async (_, _) =>
+        {
+            if (_champion == null) { _status.Text = "请先选择一个英雄"; return; }
+            await GenerateSkinPacksAsync(rebuild, champion: _champion);
+        };
+        var restore = new AntdUI.Button { Text = "恢复上一版本" };
+        restore.Click += async (_, _) =>
+        {
+            try
+            {
+                PackAudit.Rollback();
+                await LoadCatalogAsync();
+                _status.Text = "已切换到上一版本，请重新选择皮肤";
+            }
+            catch (Exception e) { _status.Text = e.Message; }
+        };
+        AddRow(nextRow++, 36, rebuild, restore);
+        void OpenReport(string? file)
+        {
+            try
+            {
+                string dir = SkinPackTooling.LocalPacksDirectory;
+                Process.Start(new ProcessStartInfo(file == null ? dir : Path.Combine(dir, file)) { UseShellExecute = true });
+            }
+            catch (Exception e) { _status.Text = e.Message; }
+        }
+        var report = new AntdUI.Button { Text = "查看验证报告" };
+        report.Click += (_, _) => OpenReport("review.tsv");
+        var folder = new AntdUI.Button { Text = "打开资源目录" };
+        folder.Click += (_, _) => OpenReport(null);
+        AddRow(nextRow++, 36, report, folder);
         var cleanup = new AntdUI.Button { Name = "FileSkinCleanupHistory", Text = "清理历史垃圾", Dock = DockStyle.Fill };
         cleanup.Click += async (_, _) => await CleanupHistoryAsync();
         AddRow(nextRow++, 36, cleanup);
@@ -229,6 +268,40 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
         header.Controls.AddRange([tools, _resourceToggle]);
         header.Controls.AddRange([_status, toggleRow, title]);
         return header;
+    }
+
+    private int _draftChampionId;
+    [System.ComponentModel.DefaultValue(0)]
+    internal int DraftChampionId
+    {
+        get => _draftChampionId;
+        set
+        {
+            if (_draftChampionId == value) return;
+            _draftChampionId = value;
+            FocusDraftChampion();
+        }
+    }
+
+    private bool FocusDraftChampion()
+    {
+        if (_disposing || !Visible || !_loaded || _draftChampionId <= 0) return false;
+        var entry = _model.Catalog.FirstOrDefault(e => e.ChampionId == _draftChampionId);
+        if (entry == null) return false;
+        var tile = _heroTiles.FirstOrDefault(p => p.Value == entry.ChampionKey).Key;
+        if (tile == null) return false;
+        _champion = entry.ChampionKey;
+        _heroQuery.Text = "";
+        _heroLane.SelectedIndex = 0;
+        _heroSearchDelay.Stop();
+        FilterHeroes();
+        _query.Text = "";
+        if (_filter.SelectedIndex >= 2) _filter.SelectedIndex = 0;
+        _query.PlaceholderText = $"在{_names.Champion(_champion)}的皮肤中搜索…";
+        HighlightHeroes();
+        FilterCards();
+        _heroes.ScrollControlIntoView(tile);
+        return true;
     }
 
     internal async Task LoadCatalogAsync()
@@ -242,7 +315,7 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
             if (_disposing) return;
             _preferences = _store.Load(); _loaded = true;
             _champion ??= _model.Catalog.FirstOrDefault()?.ChampionKey;
-            RenderHeroes(); FilterCards(); RefreshSelection(); RefreshPresets();
+            RenderHeroes(); if (!FocusDraftChampion()) FilterCards(); RefreshSelection(); RefreshPresets();
             _status.Text = $"本地资源 {_model.Catalog.Count:N0} 个 · 版本 {_files.CatalogPatch} · 应用后再进入游戏";
         }
         catch (OperationCanceledException) { }
@@ -464,7 +537,8 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
             if (transition is not null)
                 RuntimeDiagnostics.Report("游戏外换肤", "手动覆盖位置", $"{transition}：{result.Stage}（{(result.Ok ? "覆盖进程已启动" : result.Message)}）");
             if (!_disposing) _status.Text = result.Ok
-                ? sourceSlot.HasValue ? $"skin{sourceSlot} 覆盖层已准备，自动选肤不会替换本次挂载。" : "已准备完成，请进入游戏。"
+                ? result.ResourceReview is { } review ? $"skin{review.Slot} 已准备：{review.Summary}"
+                    : sourceSlot.HasValue ? $"skin{sourceSlot} 覆盖层已准备，自动选肤不会替换本次挂载。" : "已准备完成，请进入游戏。"
                 : $"应用失败（{result.Stage}）：{_names.TranslateStatus(result.Message, picks)}";
         }
         catch (OperationCanceledException) { if (!_disposing) _status.Text = "已取消"; }
@@ -555,10 +629,14 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
     }
 
     /// <summary>调用共用工具增量生成全部英雄的皮肤包（逻辑在 <see cref="SkinPackTooling"/>）。</summary>
-    private async Task GenerateSkinPacksAsync(AntdUI.Button button)
+    private CancellationTokenSource? _packTask;
+    private async Task GenerateSkinPacksAsync(AntdUI.Button button, bool force = false, string? champion = null)
     {
+        if (_packTask != null) { _status.Text = "已有生成任务"; return; }
+        using var task = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _packTask = task;
         button.Enabled = false;
-        _status.Text = "正在生成皮肤包，可继续游戏；进度会显示在本行…";
+        _status.Text = "正在扫描本机游戏版本及关联资源…";
         try
         {
             _taskStart = DateTime.UtcNow;
@@ -582,13 +660,19 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
                     });
                 }
                 catch (InvalidOperationException) { }
-            }, _lifetime.Token).ConfigureAwait(true);
-            _status.Text = code == 0 ? "皮肤包生成完成，选人页可直接点皮肤" : $"生成中止（退出码 {code}）";
+            }, task.Token, force: force, champion: champion, game: _path.Text.Trim()).ConfigureAwait(true);
+            if (_disposing) return;
+            await LoadCatalogAsync();
+            var rows = System.Text.Json.JsonSerializer.Deserialize<PackAudit.Result[]>(
+                await File.ReadAllTextAsync(Path.Combine(SkinPackTooling.LocalPacksDirectory, "report.json"), task.Token))!;
+            string Count(string kind) => $"{rows.Count(x => x.Kind == kind && x.State == "offline")}/{rows.Count(x => x.Kind == kind && x.State != "native")}";
+            _status.Text = code == 0
+                ? $"离线通过（待实测） · 皮肤 {Count("skin")} · 炫彩 {Count("chroma")} · 形态 {Count("form")} · 隔离 {rows.Count(x => x.State == "isolated")}"
+                : "存在失败项，请查看验证报告";
         }
-        catch (System.ComponentModel.Win32Exception) { _status.Text = "找不到 python，请安装 Python 3.10+ 后再试"; }
         catch (OperationCanceledException) { _status.Text = "皮肤包生成已取消"; }
         catch (Exception error) { _status.Text = "生成失败：" + error.Message; }
-        finally { if (!_disposing) button.Enabled = true; }
+        finally { _packTask = null; if (!_disposing) button.Enabled = true; }
     }
 
     /// <summary>清理旧流程残骸、实验备份与索引镜像；基座与皮肤包保留。</summary>

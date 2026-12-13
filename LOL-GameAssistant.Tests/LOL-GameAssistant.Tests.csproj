@@ -16,7 +16,10 @@
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\CslolSkinService.cs" Link="Infrastructure\Skins\CslolSkinService.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\CslolSkinService.ChampionBase.cs" Link="Infrastructure\Skins\CslolSkinService.ChampionBase.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinPackKeys.cs" Link="Infrastructure\Skins\SkinPackKeys.cs" />
+    <PackageReference Include="System.IO.Hashing" Version="10.0.0" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\PackAudit.cs" Link="Infrastructure\Skins\PackAudit.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinPackBuilder.cs" Link="Infrastructure\Skins\SkinPackBuilder.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinPackBuilder.Effects.cs" Link="Infrastructure\Skins\SkinPackBuilder.Effects.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinPackGenerationProgress.cs" Link="Infrastructure\Skins\SkinPackGenerationProgress.cs" />
     <PackageReference Include="ZstdSharp.Port" Version="0.9.1" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\Wad\WadFile.cs" Link="Infrastructure\Skins\Wad\WadFile.cs" />

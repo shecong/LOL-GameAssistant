@@ -3,6 +3,7 @@ using LOL_GameAssistant.Domain.Skins;
 using LOL_GameAssistant.Infrastructure.Skins;
 using LOL_GameAssistant.Infrastructure.Skins.Wad;
 using System.Security.Cryptography;
+using System.IO.Hashing;
 using System.Text;
 using System.Text.Json;
 using Xunit;
@@ -11,47 +12,193 @@ namespace LOL_GameAssistant.Tests;
 
 public sealed class CslolSkinServiceTests
 {
+    [Theory]
+    [InlineData("demo", "Skin109", "Q_Cast", "q_cas")]
+    [InlineData("other", "Base", "E_Target_Red", "e_tar_red")]
+    [InlineData("other", "Skin2", "W_Audio", null)]
+    [InlineData("demo", "Skin44", "R_HUD", null)]
+    public void ParticleIdentityIsScopedToActorAndObject(string actor, string skin, string suffix, string? expected)
+    {
+        var path = $"characters/{actor}/skins/{skin}/particles/{actor}_{skin}_{suffix}";
+        var id = SkinPackKeys.Fnv1a32(path.ToLowerInvariant());
+        byte[] obj = [0x38, 0x81, 0x63, 0xe7, 0x10, (byte)path.Length, 0, ..Encoding.UTF8.GetBytes(path)];
+        Assert.Equal(expected, SkinPackBuilder.ParticleRole(obj, id, actor));
+        Assert.Null(SkinPackBuilder.ParticleRole(obj, id ^ 1, actor));
+        Assert.Null(SkinPackBuilder.ParticleRole(obj, id, "wrong"));
+        Assert.Null(SkinPackBuilder.ParticleRole(obj.AsSpan(0, obj.Length - 1), id, actor));
+    }
+
+    [Fact]
+    public void EffectSelectionRespectsSpellTeamAndAmbiguousKeys()
+    {
+        Dictionary<string, uint?> targets = new() { ["e_red_ring"] = 7, ["q_tar"] = 9 };
+        Assert.Equal((uint?)7, SkinPackBuilder.SelectTarget("e_tar_red", targets));
+        Assert.Null(SkinPackBuilder.SelectTarget("e_tar_green", targets));
+        Assert.Null(SkinPackBuilder.SelectTarget("w_hit", targets));
+        Assert.Equal((uint?)9, SkinPackBuilder.SelectTarget("q_hit", targets));
+        targets["q_hit"] = null;
+        Assert.Null(SkinPackBuilder.SelectTarget("q_hit", targets));
+    }
+
+    [Fact]
+    public void DynamicAliasesUseOnlyTargetObjectsAndKeepExistingBindings()
+    {
+        static byte[] FixtureBin((uint Key, uint Value)[] pairs, params uint[] particles)
+        {
+            using var stream = new MemoryStream();
+            using var w = new BinaryWriter(stream);
+            w.Write(0x504f5250); w.Write(3); w.Write(0); w.Write(1 + particles.Length);
+            w.Write(0xef3a0f33u);
+            foreach (var _ in particles) w.Write(0x45cd899f);
+            w.Write(21 + pairs.Length * 8); w.Write(999);
+            w.Write(new byte[] { 1, 0, 0x21, 0x87, 0xf5, 0xd2, 0x86, 0x11, 0x84 });
+            w.Write(4 + pairs.Length * 8); w.Write(pairs.Length);
+            foreach (var (key, value) in pairs) { w.Write(key); w.Write(value); }
+            foreach (uint id in particles) { w.Write(6); w.Write(id); w.Write((ushort)0); }
+            return stream.ToArray();
+        }
+        byte[] target = FixtureBin([(1, 11), (2, 22)], 11, 22);
+        byte[] native = FixtureBin([(1, 33), (3, 44), (4, 44), (5, 55)], 33, 44, 55);
+        var aliases = new Dictionary<uint, uint> { [3] = 1, [4] = 2 };
+        var merged = SkinPackBuilder.MergeSlotEffects(target, native, 999, [], (_, _) => aliases);
+        Assert.Equal(FixtureBin([(1, 11), (2, 22), (3, 11), (4, 22)], 11, 22), merged);
+        Assert.Same(merged, SkinPackBuilder.MergeSlotEffects(merged, native, 999, [], (_, _) => aliases));
+        Assert.Equal(FixtureBin([(1, 11), (2, 22)], 11, 22), target);
+        Assert.Throws<InvalidDataException>(() =>
+            SkinPackBuilder.MergeSlotEffects(target, FixtureBin([(3, 44)]), 999, [], (_, _) => aliases));
+        Assert.Throws<InvalidDataException>(() =>
+            SkinPackBuilder.MergeSlotEffects(target, FixtureBin([(3, 44), (3, 55)], 44, 55), 999, [], (_, _) => aliases));
+        Assert.Throws<InvalidDataException>(() =>
+            SkinPackBuilder.MergeSlotEffects(target, native, 999, [], (_, _) => new Dictionary<uint, uint> { [3] = 999 }));
+        Assert.Throws<InvalidDataException>(() =>
+            SkinPackBuilder.MergeSlotEffects(target, native, 999, [], (_, _) => new Dictionary<uint, uint> { [1] = 2 }));
+    }
+
+    [Fact]
+    public void ReviewSeparatesDefinitionAnimationAndOtherChanges()
+    {
+        using var fixture = new Fixture();
+        void Write(string root, params byte[] values)
+        {
+            string dir = Path.Combine(root, "DATA", "FINAL", "Champions");
+            Directory.CreateDirectory(dir);
+            using var writer = new BinaryWriter(File.Create(Path.Combine(dir, "Nasus.wad.client")));
+            writer.Write(new byte[] { 82, 87, 3, 0 });
+            writer.Write(new byte[WadFile.TocCountOffset - 4]);
+            writer.Write(values.Length);
+            string[] names = ["nasus/skins/skin5.bin", "nasus/animations/skin5.bin", "nasusult/skins/skin5.bin"];
+            for (int i = 0; i < values.Length; i++)
+            {
+                writer.Write(XxHash64.HashToUInt64(Encoding.UTF8.GetBytes("data/characters/" + names[i])));
+                writer.Write(WadFile.TocStart + WadFile.EntrySize * values.Length + i);
+                writer.Write(1); writer.Write(1); writer.Write(0);
+                writer.Write(XxHash3.HashToUInt64(values.AsSpan(i, 1)));
+            }
+            writer.Write(values);
+        }
+        SlotResourceReview Review() => CslolSkinService.ReviewSlot(fixture.Game, fixture.Work, "Nasus", 5, default);
+        Write(fixture.Game, 1, 2, 3);
+        Write(fixture.Work, 1, 2, 3);
+        Assert.False(Review().DefinitionChanged);
+        Write(fixture.Work, 4, 2, 3);
+        Assert.Contains("仅主定义", Review().Summary);
+        Write(fixture.Work, 4, 5, 6);
+        Assert.Equal(new SlotResourceReview(5, true, true, 1, 0, 0), Review());
+        Write(fixture.Work, 4, 5);
+        Assert.Equal(1, Review().Removed);
+        Assert.Throws<OperationCanceledException>(() =>
+            CslolSkinService.ReviewSlot(fixture.Game, fixture.Work, "Nasus", 5, new CancellationToken(true)));
+    }
+    private static void Publish(Fixture fixture, string version, params CslolSkinEntry[] entries)
+    {
+        string root = Path.Combine(fixture.Work, "verified-packs");
+        string folder = Directory.CreateDirectory(Path.Combine(root, version)).FullName;
+        File.WriteAllText(Path.Combine(folder, "catalog.json"), JsonSerializer.Serialize(entries));
+        File.WriteAllText(Path.Combine(folder, "version.json"), JsonSerializer.Serialize(new { version }));
+        File.WriteAllText(Path.Combine(folder, "ready.json"), "{}");
+        File.WriteAllText(Path.Combine(root, "selection.json"), JsonSerializer.Serialize(new { Current = version }));
+    }
+
+    [Fact]
+    public async Task PublishedLibraryInvalidatesIntentCatalogAndRollbackRebindsSelection()
+    {
+        using var fixture = new Fixture();
+        using var service = fixture.Service();
+        await service.LoadCatalogAsync();
+        Publish(fixture, "20261212-192214-309", fixture.Entry with { FileName = "Annie/1001/Annie.wad.client" });
+        Assert.Empty(service.Catalog);
+        var previous = Assert.Single(await service.LoadCatalogAsync());
+        File.Delete(Path.Combine(fixture.Work, "verified-packs", "selection.json"));
+        var result = await service.ApplyAsync(fixture.Game, [previous]);
+        Assert.True(result.Ok, result.Message);
+        Assert.Equal(fixture.Entry, Assert.Single(service.Catalog));
+    }
+
+    [Fact]
+    public async Task RemovedSkinCannotBeReboundToOtherChroma()
+    {
+        using var fixture = new Fixture();
+        using var service = fixture.Service();
+        var old = Assert.Single(await service.LoadCatalogAsync());
+        Publish(fixture, "20261212-192214-309", old with { ChromaId = "1002" });
+        var result = await service.ApplyChampionBaseAsync(fixture.Game, old);
+        Assert.Equal("catalog", result?.Stage);
+        Assert.Equal("1002", Assert.Single(service.Catalog).ChromaId);
+        Assert.Empty(fixture.Runner.Calls);
+    }
+
     [Fact]
     public async Task ManualShacoSlotBuildsCorrectArchiveAndDoesNotReuseSkin0Cache()
     {
         using var fixture = new Fixture();
-        var entry = fixture.Entry with { ChampionKey = "Shaco", SkinId = 35071, SkinNum = 71 };
-        File.WriteAllText(fixture.Manifest, JsonSerializer.Serialize(new { files = new[] { entry } }));
-        File.WriteAllText(Path.Combine(fixture.Root, "tools", "hashes.game.txt"),
-            "0000000000000006 data/characters/shaco/skins/skin6.bin\n0000000000000047 data/characters/shaco/skins/skin71.bin");
-        string wad = Path.Combine(fixture.Game, "DATA", "FINAL", "Champions", "Shaco.wad.client");
-        Directory.CreateDirectory(Path.GetDirectoryName(wad)!);
-        static byte[] Bin(int slot, uint link)
+        static ulong Hash(string path) => XxHash64.HashToUInt64(Encoding.UTF8.GetBytes(path));
+        static byte[] Bin(uint id, byte marker, uint? link)
         {
             using var ms = new MemoryStream();
             using var writer = new BinaryWriter(ms);
-            writer.Write(SkinPackKeys.Fnv1a32(SkinPackKeys.Key1Path("shaco", slot)));
-            writer.Write(SkinPackKeys.LinkProperty);
-            writer.Write((byte)0);
-            writer.Write(link);
+            writer.Write(0x504f5250); writer.Write(3); writer.Write(0);
+            writer.Write(link.HasValue ? 2 : 1);
+            writer.Write(1);
+            if (link.HasValue) writer.Write(2);
+            writer.Write(link.HasValue ? 16 : 7);
+            writer.Write(id); writer.Write((ushort)0); writer.Write(marker);
+            if (link.HasValue)
+            {
+                writer.Write(SkinPackKeys.LinkProperty); writer.Write((byte)0x84); writer.Write(link.Value);
+                writer.Write(6); writer.Write(link.Value); writer.Write((ushort)0);
+            }
             return ms.ToArray();
         }
-        byte[] source = Bin(6, 123), target = Bin(71, 999);
-        using (var writer = new BinaryWriter(File.Create(wad)))
+        static byte[] Wad(int slot, byte marker)
         {
-            writer.Write(new byte[] { (byte)'R', (byte)'W', 3, 0 });
+            using var ms = new MemoryStream();
+            using var writer = new BinaryWriter(ms);
+            writer.Write(new byte[] { 82, 87, 3, 0 });
             writer.Write(new byte[WadFile.TocCountOffset - 4]);
-            writer.Write(2u);
-            uint offset = WadFile.TocStart + 2 * WadFile.EntrySize;
-            foreach (var item in new[] { (Hash: 6ul, Data: source), (Hash: 71ul, Data: target) })
+            writer.Write(2);
+            uint id = SkinPackKeys.Fnv1a32(SkinPackKeys.Key1Path("shaco", slot));
+            var def = Bin(id, marker, (uint)(123 + slot));
+            var anim = Bin((uint)(789 + slot), marker, null);
+            int offset = WadFile.TocStart + 2 * WadFile.EntrySize;
+            foreach (var (part, data) in new[] { ("skins", def), ("animations", anim) })
             {
-                writer.Write(item.Hash);
-                writer.Write(offset);
-                writer.Write((uint)item.Data.Length);
-                writer.Write((uint)item.Data.Length);
-                writer.Write(0u);
-                writer.Write(0ul);
-                offset += (uint)item.Data.Length;
+                writer.Write(Hash($"data/characters/shaco/{part}/skin{slot}.bin"));
+                writer.Write(offset); writer.Write(data.Length); writer.Write(data.Length); writer.Write(0);
+                writer.Write(XxHash3.HashToUInt64(data)); offset += data.Length;
             }
-            writer.Write(source);
-            writer.Write(target);
+            writer.Write(def); writer.Write(anim);
+            return ms.ToArray();
         }
-        byte[] original = File.ReadAllBytes(wad);
+        var wad = Path.Combine(fixture.Game, "DATA", "FINAL", "Champions", "Shaco.wad.client");
+        Directory.CreateDirectory(Path.GetDirectoryName(wad)!);
+        byte[] original = Wad(6, 1);
+        File.WriteAllBytes(wad, original);
+        string package = Path.Combine(fixture.Root, "shaco.fantome");
+        using (var zip = System.IO.Compression.ZipFile.Open(package, System.IO.Compression.ZipArchiveMode.Create))
+        using (var stream = zip.CreateEntry("WAD/Shaco.wad.client").Open()) stream.Write(Wad(0, 42));
+        var entry = fixture.Entry with { ChampionKey = "Shaco", SkinId = 35071, SkinNum = 71, FileName = "shaco.fantome",
+            Size = new FileInfo(package).Length, Sha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(package))) };
+        File.WriteAllText(fixture.Manifest, JsonSerializer.Serialize(new { files = new[] { entry } }));
         fixture.Runner.Champion = "Shaco";
         int slotImports = 0;
         fixture.Runner.Result = args =>
@@ -59,24 +206,108 @@ public sealed class CslolSkinServiceTests
             if (args[0] == "import" && Path.GetFileName(args[1]) == "slot.zip")
             {
                 slotImports++;
-                using var archive = System.IO.Compression.ZipFile.OpenRead(args[1]);
-                Assert.Null(archive.GetEntry("raw/data/characters/shaco/skins/skin0.bin"));
-                using var stream = archive.GetEntry("raw/data/characters/shaco/skins/skin6.bin")!.Open();
-                using var reader = new BinaryReader(stream);
-                Assert.Equal(source, reader.ReadBytes(source.Length));
+                using var zip = System.IO.Compression.ZipFile.OpenRead(args[1]);
+                using var stream = zip.GetEntry("WAD/Shaco.wad.client")!.Open();
+                using var output = File.Create(Path.Combine(args[2], "WAD", "Shaco.wad.client"));
+                stream.CopyTo(output);
+            }
+            if (args[0] == "mkoverlay" && slotImports != 0)
+            {
+                var dir = Directory.CreateDirectory(Path.Combine(args[2], "DATA", "FINAL", "Champions"));
+                File.Copy(Path.Combine(args[1], "mod_0", "WAD", "Shaco.wad.client"), Path.Combine(dir.FullName, "Shaco.wad.client"));
             }
             return new(true, "");
         };
-        using var service = fixture.Service();
+        using var service = fixture.Service(library: fixture.Root);
         var catalog = await service.LoadCatalogAsync();
         var ordinary = await service.ApplyAsync(fixture.Game, catalog);
         var manual = await service.ApplyForSlotAsync(fixture.Game, catalog[0], 6);
         Assert.True(ordinary.Ok, ordinary.Message);
         Assert.True(manual.Ok, manual.Message);
+        Assert.Null(ordinary.ResourceReview);
+        Assert.Equal(new SlotResourceReview(6, true, true, 0, 0, 0)
+            { EffectNote = "特效新匹配 0，未匹配 0，未解析表 1" }, manual.ResourceReview);
+        var outputFile = Path.Combine(manual.OverlayPath, "DATA", "FINAL", "Champions", "Shaco.wad.client");
+        var table = WadFile.Read(outputFile);
+        Assert.Equal(2, table.Count);
+        var definition = table.ByHash[Hash("data/characters/shaco/skins/skin6.bin")];
+        var animation = table.ByHash[Hash("data/characters/shaco/animations/skin6.bin")];
+        Assert.Equal(Bin(SkinPackKeys.Fnv1a32(SkinPackKeys.Key1Path("shaco", 6)), 42, 129),
+            PackAudit.Read(outputFile, definition));
+        Assert.Equal(Bin(795, 42, null), PackAudit.Read(outputFile, animation));
         Assert.NotEqual(ordinary.OverlayPath, manual.OverlayPath);
-        Assert.Equal(manual.OverlayPath, (await service.ApplyForSlotAsync(fixture.Game, catalog[0], 6)).OverlayPath);
+        var cached = await service.ApplyForSlotAsync(fixture.Game, catalog[0], 6);
+        Assert.Equal(manual.OverlayPath, cached.OverlayPath);
+        Assert.Equal(manual.ResourceReview, cached.ResourceReview);
         Assert.Equal(1, slotImports);
+        await service.StopAsync();
+        File.WriteAllBytes(outputFile, original);
+        Assert.True((await service.ApplyForSlotAsync(fixture.Game, catalog[0], 6)).Ok);
+        Assert.Equal(2, slotImports);
         Assert.Equal(original, File.ReadAllBytes(wad));
+        Publish(fixture, "20261212-192214-309", entry with { FileName = "Shaco/35071/Shaco.wad.client" });
+        Assert.False((await service.ApplyForSlotAsync(fixture.Game, catalog[0], 6)).Ok);
+        Assert.Equal(2, slotImports);
+    }
+
+    [Theory]
+    [InlineData("nasus", "skins", 5)]
+    [InlineData("nasus", "animations", 1)]
+    [InlineData("jade_nasus", "animations", 5)]
+    public void IdentityUsesConfirmedSlotWithoutChangingOtherObjectReferences(string actor, string kind, int slot)
+    {
+        uint Id(int n) => SkinPackKeys.Fnv1a32($"characters/{actor}/{kind}/skin{n}");
+        byte[] Definition(uint name)
+        {
+            using var ms = new MemoryStream();
+            using var writer = new BinaryWriter(ms);
+            writer.Write(0x504f5250); writer.Write(3); writer.Write(1);
+            writer.Write((ushort)3); writer.Write("abc"u8);
+            writer.Write(2); writer.Write(1); writer.Write(2);
+            foreach (uint key in new[] { 123u, Id(slot) })
+            {
+                writer.Write(15); writer.Write(key); writer.Write((ushort)1);
+                writer.Write(0x1d369c29); writer.Write((byte)0x11);
+                writer.Write(key == 123 ? Id(25) : name);
+            }
+            return ms.ToArray();
+        }
+        var mapped = Definition(Id(25));
+        var native = Definition(Id(slot));
+        SkinPackBuilder.NormalizeObjectName(mapped, native, Id(slot), Id(25));
+        Assert.Equal(native, mapped);
+        var other = Definition(Id(17));
+        SkinPackBuilder.NormalizeObjectName(other, native, Id(slot), Id(25));
+        Assert.Equal(Definition(Id(17)), other);
+        Assert.Throws<InvalidDataException>(() =>
+            SkinPackBuilder.NormalizeObjectName(Definition(Id(25)), other, Id(slot), Id(25)));
+    }
+
+    [Fact]
+    public void SlotLinkRewriteKeepsNativeLinksAndObjectBody()
+    {
+        const string oldPath = "data/characters/nasus/animations/skin0.bin";
+        const string movedPath = "data/characters/nasus/animations/skin15.bin";
+        const string nativePath = "data/characters/nasus/animations/skin25.bin";
+        var paths = new[] { oldPath, movedPath, nativePath }.Select(x => XxHash64.HashToUInt64(Encoding.UTF8.GetBytes(x))).ToHashSet();
+        using var input = new MemoryStream();
+        using var writer = new BinaryWriter(input);
+        writer.Write(0x504f5250); writer.Write(3); writer.Write(2);
+        foreach (string path in new[] { oldPath.ToUpperInvariant(), nativePath })
+        {
+            writer.Write((ushort)path.Length); writer.Write(Encoding.UTF8.GetBytes(path));
+        }
+        writer.Write(1); writer.Write(1); writer.Write(6); writer.Write(123); writer.Write((ushort)0);
+        var raw = input.ToArray();
+        var moved = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [oldPath] = movedPath };
+        var result = SkinPackBuilder.RemapLinks(raw, moved, paths);
+        Assert.True(PackAudit.LinksTo(result, movedPath));
+        Assert.True(PackAudit.LinksTo(result, nativePath));
+        Assert.False(PackAudit.LinksTo(result, oldPath));
+        Assert.Equal(raw[^18..], result[^18..]);
+        Assert.Same(result, SkinPackBuilder.RemapLinks(result, moved, paths));
+        paths.Remove(XxHash64.HashToUInt64(Encoding.UTF8.GetBytes(movedPath)));
+        Assert.Throws<InvalidDataException>(() => SkinPackBuilder.RemapLinks(raw, moved, paths));
     }
 
     [Fact]

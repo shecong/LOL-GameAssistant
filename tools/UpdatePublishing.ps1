@@ -84,14 +84,44 @@ function Assert-UpdateUpdaterEntry {
 }
 
 function New-UpdateIndexJson {
-    param([Parameter(Mandatory)][string]$Version, [string]$ReleaseNotesFile)
+    param(
+        [Parameter(Mandatory)][string]$Version,
+        [string]$ReleaseNotesFile,
+        [string]$NotesDirectory = (Join-Path $PSScriptRoot '../build/release-notes')
+    )
     $index = [ordered]@{ schemaVersion = 1; version = $Version }
-    if ($ReleaseNotesFile) {
-        $index.releaseNotes = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $ReleaseNotesFile).Path, [Text.Encoding]::UTF8)
+    $files = @{}
+    if (Test-Path -LiteralPath $NotesDirectory -PathType Container) {
+        foreach ($file in Get-ChildItem -LiteralPath $NotesDirectory -File -Filter '*.txt') {
+            $v = $file.BaseName -as [version]
+            if ($v -and $v.Build -ge 0 -and $v.Revision -eq -1 -and
+                $v.ToString() -eq $file.BaseName -and $v -le [version]$Version) {
+                $files[$file.BaseName] = $file.FullName
+            }
+        }
     }
-    $json = $index | ConvertTo-Json
-    if ([Text.Encoding]::UTF8.GetByteCount($json) -gt 65536) {
-        throw '更新索引超过客户端的 64 KB 限制，请缩短更新说明。'
+    if ($ReleaseNotesFile) {
+        $files[$Version] = (Resolve-Path -LiteralPath $ReleaseNotesFile -ErrorAction Stop).Path
+    }
+
+    # 旧客户端读取当前版字符串，新客户端读取完整列表。
+    if ($files.ContainsKey($Version)) {
+        $index.releaseNotes = [IO.File]::ReadAllText($files[$Version], [Text.Encoding]::UTF8).Trim()
+    }
+    $index.releaseHistory = @()
+    $json = $index | ConvertTo-Json -Depth 4
+    foreach ($key in $files.Keys | Sort-Object { [version]$_ } -Descending) {
+        $notes = if ($key -eq $Version) { $index.releaseNotes }
+                 else { [IO.File]::ReadAllText($files[$key], [Text.Encoding]::UTF8).Trim() }
+        if (!$notes) { continue }
+        $index.releaseHistory += [ordered]@{ version = $key; notes = $notes }
+        $candidate = $index | ConvertTo-Json -Depth 4
+        if ([Text.Encoding]::UTF8.GetByteCount($candidate) -gt 65536) {
+            if ($key -eq $Version) { throw '更新索引超过客户端的 64 KB 限制，请缩短当前版本说明。' }
+            Write-Warning "更新索引达到 64 KB 限制，未收录 v$key 及更早的说明。"
+            break
+        }
+        $json = $candidate
     }
     return $json
 }

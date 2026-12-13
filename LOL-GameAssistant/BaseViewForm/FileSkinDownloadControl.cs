@@ -13,7 +13,7 @@ internal sealed class FileSkinDownloadControl : UserControl, IThemeAware
     private readonly DownloadLocationControl _downloadLocation = new("FileSkinDownloadLocation", "资源下载地址");
     private readonly DownloadLocationControl _installLocation = new("FileSkinInstallLocation", "资源安装目录", directory: true);
     private readonly DownloadLocationControl _packLocation = new("FileSkinPackLocation", "皮肤包保存目录", directory: true);
-    private readonly AntdUI.Button _uninstall = new() { Name = "FileSkinUninstall", Text = "卸载资源", AutoSize = true, Height = 38, Enabled = false, Type = AntdUI.TTypeMini.Error };
+    private readonly AntdUI.Button _uninstall = new() { Name = "FileSkinUninstall", Text = "卸载皮肤包", AutoSize = true, Height = 38, Enabled = false, Type = AntdUI.TTypeMini.Error };
     private IReadOnlyList<string> _urls = [];
     private bool _uninstalling;
     private readonly UiRequestScope _lifetime = new();
@@ -52,7 +52,7 @@ internal sealed class FileSkinDownloadControl : UserControl, IThemeAware
         _source.SelectedIndex = 0;
         _update.Text = "检查独立换肤资源的版本，或导入已下载的 ZIP。";
         var sourceLabel = new AntdUI.Label { Text = "下载源", Width = 56, Height = 38, ForeColor = Color.DimGray };
-        var maintenanceHint = new AntdUI.Label { Text = "生成皮肤包或清理历史文件。卸载资源不会修改游戏文件。", Height = 32, TextMultiLine = true, ForeColor = Color.DimGray };
+        var maintenanceHint = new AntdUI.Label { Text = "卸载只移除皮肤包和生成缓存，保留工具和索引，可直接重新生成。", Height = 32, TextMultiLine = true, ForeColor = Color.DimGray };
         _secondaryLabels.AddRange([_update, sourceLabel, maintenanceHint]);
         var actions = DownloadCenterForm.Actions(sourceLabel, _source, _download, _import, _check);
         var packTools = DownloadCenterForm.Actions(_generatePacks, _cleanupHistory, _uninstall);
@@ -116,7 +116,7 @@ internal sealed class FileSkinDownloadControl : UserControl, IThemeAware
     {
         var card = new TableLayoutPanel
         {
-            Name = name, Dock = DockStyle.Top, AutoSize = false,
+            Name = name, Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 1, Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 14)
         };
         card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -133,70 +133,35 @@ internal sealed class FileSkinDownloadControl : UserControl, IThemeAware
             card.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             card.Controls.Add(control, 0, card.RowCount++);
         }
-        var minimumHeights = card.Controls.Cast<Control>().ToDictionary(control => control, control => control.Height);
-        bool layingOut = false;
-        void LayoutSection()
+        // Let the table measure the actual wrapped action rows. A separate fixed card
+        // height can clip them when a hidden page is shown or the DPI changes.
+        foreach (var flow in controls.OfType<FlowLayoutPanel>())
         {
-            if (layingOut || card.IsDisposed) return;
-            layingOut = true;
-            card.SuspendLayout();
-            try
+            flow.AutoSize = false;
+            void FitActions()
             {
-                int width = Math.Max(1, card.ClientSize.Width - card.Padding.Horizontal);
-                int height = card.Padding.Vertical;
-                foreach (Control control in card.Controls)
-                {
-                    int row = card.GetRow(control);
-                    int rowHeight = 0;
-                    if (control.Visible)
-                    {
-                        int controlHeight = minimumHeights[control];
-                        if (control is FlowLayoutPanel flow)
-                        {
-                            int used = 0, line = 0, total = 0;
-                            foreach (Control item in flow.Controls)
-                            {
-                                if (!item.Visible) continue;
-                                int itemWidth = item.Width + item.Margin.Horizontal;
-                                if (used > 0 && used + itemWidth > width)
-                                {
-                                    total += line;
-                                    used = line = 0;
-                                }
-                                used += itemWidth;
-                                line = Math.Max(line, item.Height + item.Margin.Vertical);
-                            }
-                            controlHeight = Math.Max(flow.MinimumSize.Height, total + line + flow.Padding.Vertical);
-                        }
-                        else if (control is AntdUI.Label { TextMultiLine: true } label)
-                        {
-                            var measured = TextRenderer.MeasureText(label.Text, label.Font, new Size(width, int.MaxValue),
-                                TextFormatFlags.WordBreak | TextFormatFlags.NoPadding | TextFormatFlags.TextBoxControl);
-                            controlHeight = Math.Max(controlHeight, measured.Height + 6);
-                        }
-                        control.Height = controlHeight;
-                        rowHeight = controlHeight + control.Margin.Vertical;
-                    }
-                    card.RowStyles[row].SizeType = SizeType.Absolute;
-                    card.RowStyles[row].Height = rowHeight;
-                    height += rowHeight;
-                }
-                card.Height = height;
+                if (flow.IsDisposed || flow.ClientSize.Width <= 1 || !flow.Visible) return;
+                int height = flow.GetPreferredSize(new Size(flow.ClientSize.Width, 0)).Height;
+                flow.Height = Math.Max(flow.MinimumSize.Height, height);
             }
-            finally { card.ResumeLayout(true); layingOut = false; }
+            flow.Layout += (_, _) => FitActions();
+            flow.VisibleChanged += (_, _) => FitActions();
         }
-        foreach (Control control in card.Controls)
+        foreach (var label in controls.OfType<AntdUI.Label>().Where(label => label.TextMultiLine))
         {
-            control.VisibleChanged += (_, _) => LayoutSection();
-            control.TextChanged += (_, _) => LayoutSection();
-            if (control is FlowLayoutPanel flow)
+            int minimum = label.Height;
+            void Measure()
             {
-                flow.AutoSize = false;
-                flow.Layout += (_, _) => LayoutSection();
+                if (label.IsDisposed || label.Width <= 1) return;
+                var size = TextRenderer.MeasureText(label.Text, label.Font, new Size(label.Width, int.MaxValue),
+                    TextFormatFlags.WordBreak | TextFormatFlags.NoPadding | TextFormatFlags.TextBoxControl);
+                label.Height = Math.Max(minimum, size.Height + 6);
             }
+            label.TextChanged += (_, _) => Measure();
+            label.SizeChanged += (_, _) => Measure();
+            label.FontChanged += (_, _) => Measure();
+            label.VisibleChanged += (_, _) => Measure();
         }
-        card.SizeChanged += (_, _) => LayoutSection();
-        card.VisibleChanged += (_, _) => LayoutSection();
         content.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         content.Controls.Add(card, 0, content.RowCount++);
     }
@@ -295,20 +260,42 @@ internal sealed class FileSkinDownloadControl : UserControl, IThemeAware
     private async Task UninstallAsync()
     {
         if (_local == null || !_uninstall.Enabled ||
-            !DownloadLocationControl.Confirm(this, "卸载换肤资源", "删除通过下载中心安装的所有资源版本？游戏文件和随助手附带的资源会保留。")) return;
+            !DownloadLocationControl.Confirm(this, "卸载皮肤包", "删除下载中心安装的皮肤包、本地生成的所有版本及生成缓存？删除后无法回滚。保留哈希表、索引、工具和游戏文件，可直接重新生成。")) return;
         _uninstalling = true;
         UpdateButtons();
-        _status.Text = "正在卸载换肤资源…";
+        _status.Text = "正在卸载皮肤包…";
         try
         {
-            await Task.Run(() => _local.UninstallResourcesAsync(_lifetime.Token), _lifetime.Token);
+            _taskProgress.Value = 0;
+            _taskProgress.Visible = _taskStatus.Visible = true;
+            _taskStatus.Text = "正在扫描皮肤包…";
+            DateTime? started = null;
+            var progress = new Progress<PackRemovalProgress>(value =>
+            {
+                if (IsDisposed || !_uninstalling) return;
+                if (value.Total == 0)
+                {
+                    _taskStatus.Text = $"正在扫描，已找到 {value.Completed:N0} 个文件…";
+                    return;
+                }
+                started ??= DateTime.UtcNow;
+                _taskProgress.Value = (float)value.Completed / value.Total;
+                _taskStatus.Text = $"{value.Stage} · {_taskProgress.Value:P0} · 剩余 {value.Total - value.Completed:N0} 项 · {FormatEta(started.Value, value.Completed, value.Total)}";
+            });
+            await Task.Run(() => _local.UninstallResourcesAsync(_lifetime.Token, progress), _lifetime.Token);
             if (IsDisposed) return;
             _progress.Value = 0;
             _progressText.Text = "";
-            _status.Text = "已卸载独立安装的换肤资源。";
+            _generation = null;
+            _taskProgress.Value = 1;
+            _taskStatus.Text = "卸载完成，生成工具和索引已保留。";
+            _skinSummary.Text = "皮肤包已卸载";
+            _chromaSummary.Text = "可直接点击「生成 / 更新皮肤包」";
+            _packLocation.SetLocation(SkinPackTooling.LocalPacksDirectory);
+            _status.Text = "已卸载皮肤包，保留生成组件，可直接重新生成。";
         }
         catch (OperationCanceledException) when (_lifetime.Token.IsCancellationRequested) { }
-        catch (Exception ex) { if (!IsDisposed) _status.Text = "卸载未完成：" + ex.Message; }
+        catch (Exception ex) { if (!IsDisposed) _taskStatus.Text = _status.Text = "卸载未完成：" + ex.Message; }
         finally
         {
             _uninstalling = false;
@@ -333,7 +320,7 @@ internal sealed class FileSkinDownloadControl : UserControl, IThemeAware
         UpdateButtons();
         _taskProgress.Value = 0;
         _taskProgress.Visible = true;
-        _taskStatus.Text = "正在生成皮肤包，可继续游戏；进度会显示在本行…";
+        _taskStatus.Text = "正在核对当前客户端目录与资源…";
         try
         {
             _taskStart = DateTime.UtcNow;
@@ -370,11 +357,11 @@ internal sealed class FileSkinDownloadControl : UserControl, IThemeAware
                 _taskStatus.Text = code != 0 ? $"生成中止（退出码 {code}），已完成的皮肤包已保留。"
                     : _generation is { SkinFailed: > 0 } or { ChromaFailed: > 0 }
                         ? "生成结束，部分皮肤包生成失败，请查看上方统计。"
-                        : "皮肤包生成完成，生成与复用数量见上方统计。";
+                        : "离线生成完成，待实测。隔离项见目录内 review.tsv。";
                 _packLocation.SetLocation(_generation?.OutputDirectory ?? SkinPackTooling.LocalPacksDirectory);
             }
         }
-        catch (System.ComponentModel.Win32Exception) { if (!IsDisposed) _taskStatus.Text = "找不到 python，请安装 Python 3.10+ 后再试"; }
+        catch (System.ComponentModel.Win32Exception) { if (!IsDisposed) _taskStatus.Text = "无法启动本地资源工具，请检查 mod-tools.exe"; }
         catch (OperationCanceledException) { if (!IsDisposed) { _taskProgress.Visible = false; _taskStatus.Text = "已取消生成，已完成的皮肤包已保留。"; } }
         catch (Exception error) { if (!IsDisposed) _taskStatus.Text = "生成失败：" + error.Message; }
         finally { _maintaining = false; if (!IsDisposed) UpdateButtons(); }
@@ -383,10 +370,10 @@ internal sealed class FileSkinDownloadControl : UserControl, IThemeAware
     internal void ShowGenerationProgress(SkinPackGenerationProgress value)
     {
         _generation = value;
-        _skinSummary.Text = $"皮肤：已就绪 {value.SkinGenerated + value.SkinExisting:N0} / {value.SkinTotal:N0} · 已处理 {value.SkinsProcessed:N0}\n"
-            + $"新生成 {value.SkinGenerated:N0} · 复用已有 {value.SkinExisting:N0} · 缺失/不适配 {value.SkinSkipped:N0} · 失败 {value.SkinFailed:N0}";
-        _chromaSummary.Text = $"炫彩：已就绪 {value.ChromaGenerated + value.ChromaExisting:N0} / {value.ChromaTotal:N0} · 已处理 {value.ChromasProcessed:N0}\n"
-            + $"新生成 {value.ChromaGenerated:N0} · 复用已有 {value.ChromaExisting:N0} · 缺失/不适配 {value.ChromaSkipped:N0} · 失败 {value.ChromaFailed:N0}";
+        _skinSummary.Text = $"皮肤：已就绪 {value.SkinGenerated + value.SkinExisting + value.Native:N0} / {value.SkinTotal:N0} · 已处理 {value.SkinsProcessed:N0} · 原生 {value.Native:N0} · 另列炫彩 {value.Aliases:N0}\n"
+            + $"新生成 {value.SkinGenerated:N0} · 复用已有 {value.SkinExisting:N0} · 缺失/不适配 {value.SkinSkipped - value.Native - value.Aliases:N0} · 失败 {value.SkinFailed:N0}";
+        _chromaSummary.Text = $"炫彩：已就绪 {value.ChromaGenerated + value.ChromaExisting:N0} / {value.ChromaTotal:N0} · 已处理 {value.ChromasProcessed:N0} · 旧形态未映射 {value.Variants:N0}\n"
+            + $"新生成 {value.ChromaGenerated:N0} · 复用已有 {value.ChromaExisting:N0} · 缺失/不适配 {value.ChromaSkipped - value.Variants:N0} · 失败 {value.ChromaFailed:N0}";
         _packLocation.SetLocation(value.OutputDirectory, SkinPackTooling.LocalPacksDirectory);
         _taskProgress.Visible = true;
         _taskProgress.Value = value.Total > 0 ? (float)value.Processed / value.Total : value.Stage == "completed" ? 1 : 0;

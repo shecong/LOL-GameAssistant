@@ -475,6 +475,7 @@ public sealed partial class LcuClientFeatureService : IClientFeatureService
         JObject? group = grant["rewardGroup"] as JObject;
         string title = grant.SelectToken("localizations.title")?.Value<string>()
             ?? grant.SelectToken("info.title")?.Value<string>()
+            ?? grant.SelectToken("rewardGroup.localizations.title")?.Value<string>()
             ?? "未命名奖励";
         int choices = group?.SelectToken("selectionStrategyConfig.maxSelectionsAllowed")?.Value<int?>()
             ?? group?.Value<int?>("selectionLimit")

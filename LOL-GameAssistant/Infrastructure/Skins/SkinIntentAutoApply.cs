@@ -513,7 +513,9 @@ public sealed class SkinIntentAutoApply : IDisposable
                 _lastAppliedKey = intentKey;
                 _lastAppliedSelection = intent.SelectionKey;
                 _lastAppliedAt = DateTime.UtcNow;
-                SetStatus($"已应用 {entry.DisplayName}（{(usedBase ? "基座" : "覆盖 skin" + sourceSlot)}）");
+                SetStatus(result.ResourceReview is { } review
+                    ? $"已准备 {entry.DisplayName}（覆盖 skin{sourceSlot}）：{review.Summary}"
+                    : $"已应用 {entry.DisplayName}（{(usedBase ? "基座" : "覆盖 skin" + sourceSlot)}）");
             }
             else
             {

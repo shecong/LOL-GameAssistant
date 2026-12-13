@@ -85,12 +85,12 @@ namespace LOL_GameAssistant.BaseViewForm
             Text = "提示"
         };
 
-        private const int PlayerCardHeight = 440;
+        private const int PlayerCardHeight = LivePlayerForm.ClassicHeight;
         private const int PlayerCardPreferredWidth = 560;
         private const int PlayerCardSingleColumnMaxWidth = 640;
         private const int PlayerCardMinimumWidth = 300;
-        private const int PlayerCardHorizontalMargin = 10;
-        private const int PlayerCardVerticalMargin = 10;
+        private const int PlayerCardHorizontalMargin = 8;
+        private const int PlayerCardVerticalMargin = 8;
 
         /// <summary>初始化 LiveGameForm 的实例状态。</summary>
         public LiveGameForm() : this(
@@ -117,20 +117,20 @@ namespace LOL_GameAssistant.BaseViewForm
             _championSelectService = championSelectService;
             _matchHistoryService = matchHistoryService ?? AppCompositionRoot.MatchHistoryService;
             InitializeComponent();
+            ((MatchFlowPanel)panelTeam1).InstallViewport();
+            ((MatchFlowPanel)panelTeam2).InstallViewport();
             rootGrid.Padding = new Padding(6);
             rootGrid.RowStyles[0].Height = 48;
             infoBar.Margin = new Padding(3, 0, 3, 4);
-            headerTeam1.Height = headerTeam2.Height = 38;
+            headerTeam1.Height = headerTeam2.Height = 32;
             infoBar.CornerRadius = headerTeam1.CornerRadius = headerTeam2.CornerRadius = 12;
             infoBar.DrawBorder = headerTeam1.DrawBorder = headerTeam2.DrawBorder = true;
             lblGameInfo.Font = new Font(UiMetrics.FontFamily, 10F, FontStyle.Bold);
             lblTeamTitle1.Font = lblTeamTitle2.Font = new Font(UiMetrics.FontFamily, 10.5F, FontStyle.Bold);
-            var backToTop = new AntdUI.Button { Text = "回到顶部", Dock = DockStyle.Right, Width = 80 };
-            backToTop.Click += (_, _) =>
+            _backToTop.Click += (_, _) =>
             {
                 panelTeam1.AutoScrollPosition = Point.Empty;
                 panelTeam2.AutoScrollPosition = Point.Empty;
-                _layoutWorkspace?.ScrollToTop();
                 foreach (LivePlayerForm card in panelTeam1.Controls.OfType<LivePlayerForm>()
                     .Concat(panelTeam2.Controls.OfType<LivePlayerForm>())) card.ScrollMatchesToTop();
             };
@@ -138,8 +138,8 @@ namespace LOL_GameAssistant.BaseViewForm
             lblGameInfo.Dock = DockStyle.Fill;
             lblGameInfo.TextAlign = ContentAlignment.MiddleLeft;
             lblGameInfo.Padding = new Padding(30, 0, 0, 0);
-            infoBar.Controls.Add(backToTop);
-            backToTop.BringToFront();
+            infoBar.Controls.Add(_backToTop);
+            _backToTop.BringToFront();
             var fetch = new AntdUI.Button { Name = "fetchAllPlayers", Text = "获取数据", Dock = DockStyle.Right, Width = 90, Type = AntdUI.TTypeMini.Primary };
             fetch.Click += async (_, _) =>
             {
@@ -149,11 +149,10 @@ namespace LOL_GameAssistant.BaseViewForm
             };
             infoBar.Controls.Add(fetch);
             fetch.BringToFront();
+            infoBar.Controls.Add(_teamRates);
             infoBar.Controls.Add(_dataFetchNotice);
             _teamQueueTip.SetToolTip(_dataFetchNotice, "近期晚间因官方对 AI 获取数据的管控，晚上 9 点后可能出现对局数据获取失败。可点击获取数据重试。");
-            _dataFetchNotice.BringToFront();
-            // Fill 控件最后分配剩余空间，给右侧说明和操作按钮留出宽度。
-            lblGameInfo.BringToFront();
+            OrderInfoBar();
             lblTeamTitle1.AutoSize = lblTeamTitle2.AutoSize = false;
             panelTeam1.SizeChanged += (_, _) => LayoutPlayerCards();
             panelTeam2.SizeChanged += (_, _) => LayoutPlayerCards();
@@ -206,7 +205,14 @@ namespace LOL_GameAssistant.BaseViewForm
             _gameSubtitle.AutoEllipsis = true;
             infoBar.Controls.Add(holder);
             holder.BringToFront();
+            OrderInfoBar();
+        }
+
+        private void OrderInfoBar()
+        {
+            // 右停靠按逆序分配，最终从左到右：队列、双方统计、提示、布局和设置、获取数据。
             _dataFetchNotice.BringToFront();
+            _teamRates.BringToFront();
             lblGameInfo.BringToFront();
         }
 
@@ -251,7 +257,7 @@ namespace LOL_GameAssistant.BaseViewForm
             headerTeam2.BorderColor = Color.FromArgb(120, palette.RedHeader);
             lblTeamTitle1.ForeColor = Color.White;
             lblTeamTitle2.ForeColor = Color.White;
-            lblGameInfo.ForeColor = palette.TextPrimary;
+            _teamRates.ForeColor = lblGameInfo.ForeColor = palette.TextPrimary;
             _dataFetchNotice.ForeColor = palette.IsDark
                 ? Color.FromArgb(255, 213, 128)
                 : Color.FromArgb(148, 96, 0);
@@ -286,7 +292,7 @@ namespace LOL_GameAssistant.BaseViewForm
 
             int width = Math.Clamp(TextRenderer.MeasureText(tag.Text, tag.Font).Width + 16, 48, 132);
             tag.Size = new Size(width, 22);
-            tag.Location = new Point(Math.Max(4, header.ClientSize.Width - width - 10), 8);
+            tag.Location = new Point(Math.Max(4, header.ClientSize.Width - width - 10), 5);
             title.Padding = Padding.Empty;
         }
 
@@ -302,7 +308,7 @@ namespace LOL_GameAssistant.BaseViewForm
                 "未知" => (palette.IsDark ? Color.FromArgb(83, 58, 22) : Color.FromArgb(255, 243, 224), palette.IsDark ? Color.FromArgb(255, 204, 128) : Color.FromArgb(191, 104, 0)),
                 _ => (palette.IsDark ? Color.FromArgb(84, 65, 17) : Color.FromArgb(255, 236, 179), palette.IsDark ? Color.FromArgb(255, 213, 79) : Color.FromArgb(148, 96, 0))
             };
-            tag.Visible = true;
+            tag.Visible = status != "未知";
             _teamQueueTip.SetToolTip(tag, $"{status}：{detail}");
             LayoutTeamQueueTags();
         }
@@ -492,9 +498,16 @@ namespace LOL_GameAssistant.BaseViewForm
                         ? gameInfo.GameMode : flow?.GameMode ?? "选人阶段";
                     int queueId = gameInfo?.QueueId is > 0 ? gameInfo.QueueId : flow?.QueueId ?? 0;
                     SetGameInfo(mode, queueId);
+                    // Champ select gives allies first, not necessarily blue first.
+                    var allies = MapSelectionMembers(selection.MyTeam, flow, gameInfo);
+                    var enemies = MapSelectionMembers(selection.TheirTeam, flow, gameInfo);
+                    bool redSide = !string.IsNullOrWhiteSpace(selectionMyPuuid) &&
+                        (flow?.TeamTwo.Any(p => p.Puuid == selectionMyPuuid) == true ||
+                         (flow?.TeamOne.Any(p => p.Puuid == selectionMyPuuid) != true &&
+                          gameInfo?.Team200.Any(p => p.Puuid == selectionMyPuuid) == true));
                     RenderTeams(
-                        MapSelectionMembers(selection.MyTeam, flow, gameInfo),
-                        MapSelectionMembers(selection.TheirTeam, flow, gameInfo),
+                        redSide ? enemies : allies,
+                        redSide ? allies : enemies,
                         force,
                         selectionMyPuuid,
                         queueId,
@@ -956,7 +969,7 @@ namespace LOL_GameAssistant.BaseViewForm
         /// <summary>计算玩家卡片在当前容器中的目标宽度。</summary>
         private static int CalculatePlayerCardWidth(FlowLayoutPanel panel, int cardCount)
         {
-            int contentWidth = panel.ClientSize.Width - panel.Padding.Horizontal;
+            int contentWidth = Math.Min(panel.ClientSize.Width, panel.Parent?.ClientSize.Width ?? panel.ClientSize.Width) - panel.Padding.Horizontal;
             if (contentWidth <= 0) return PlayerCardMinimumWidth;
 
             int margin = panel.Controls.OfType<LivePlayerForm>().Select(card => card.Margin.Horizontal)

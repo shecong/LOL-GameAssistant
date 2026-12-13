@@ -15,6 +15,10 @@ public sealed record SkinPackGenerationProgress
     public int SkinGenerated { get; init; }
     public int SkinExisting { get; init; }
     public int SkinSkipped { get; init; }
+    // Subsets of skipped rows, never additional processed items.
+    public int Native { get; init; }
+    public int Aliases { get; init; }
+    public int Variants { get; init; }
     public int SkinFailed { get; init; }
     public int ChromaTotal { get; init; }
     public int ChromaGenerated { get; init; }
@@ -34,9 +38,10 @@ public sealed record SkinPackGenerationProgress
             var value = JsonSerializer.Deserialize<SkinPackGenerationProgress>(line[Prefix.Length..],
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
             if (value == null || new[] { value.ChampionsCompleted, value.ChampionsTotal, value.SkinTotal,
-                value.SkinGenerated, value.SkinExisting, value.SkinSkipped, value.SkinFailed, value.ChromaTotal,
+                value.Native, value.Aliases, value.Variants, value.SkinGenerated, value.SkinExisting, value.SkinSkipped, value.SkinFailed, value.ChromaTotal,
                 value.ChromaGenerated, value.ChromaExisting, value.ChromaSkipped, value.ChromaFailed }.Any(n => n < 0)) return null;
-            if ((long)value.SkinGenerated + value.SkinExisting + value.SkinSkipped + value.SkinFailed > value.SkinTotal ||
+            if ((long)value.Native + value.Aliases > value.SkinSkipped || value.Variants > value.ChromaSkipped ||
+                (long)value.SkinGenerated + value.SkinExisting + value.SkinSkipped + value.SkinFailed > value.SkinTotal ||
                 (long)value.ChromaGenerated + value.ChromaExisting + value.ChromaSkipped + value.ChromaFailed > value.ChromaTotal ||
                 (long)value.SkinTotal + value.ChromaTotal > int.MaxValue || value.ChampionsCompleted > value.ChampionsTotal) return null;
             return value;

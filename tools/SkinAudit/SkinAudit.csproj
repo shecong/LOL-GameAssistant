@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net11.0</TargetFramework><OutputType>Exe</OutputType><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="System.IO.Hashing" Version="10.0.0" />
+    <PackageReference Include="ZstdSharp.Port" Version="0.9.1" />
+    <Compile Include="../../LOL-GameAssistant/Infrastructure/Skins/Wad/WadFile.cs" />
+  <Compile Include="../../LOL-GameAssistant/Infrastructure/Skins/Wad/WadPatcher.cs;../../LOL-GameAssistant/Infrastructure/Skins/PackAudit.cs;../../LOL-GameAssistant/Infrastructure/Skins/SkinPackKeys.cs;../../LOL-GameAssistant/Infrastructure/Skins/SkinPackGenerationProgress.cs" />
+  </ItemGroup>
+</Project>
+

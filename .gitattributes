@@ -8,6 +8,7 @@
 # 一旦被当成文本做换行转换，内嵌字节就会变，补丁哈希随之失配，必须保持原样。
 ###############################################################################
 LOL-GameAssistant/Assets/ClientUnlock/*.js -text
+LOL-GameAssistant/Assets/ClientUnlock/*.zst -text
 
 ###############################################################################
 # Set default behavior for command prompt diff.

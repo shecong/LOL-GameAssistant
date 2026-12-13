@@ -1,8 +1,13 @@
-﻿# 恢复/应用「选人界面皮肤与炫彩解锁」的客户端 WAD 补丁。
+# 恢复/应用「选人界面皮肤与炫彩解锁」的客户端 WAD 补丁。
 # 用法：
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\apply-champ-select-unlock.ps1
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\apply-champ-select-unlock.ps1 -Restore
 # 客户端运行期间插件包被占用，必须先完全退出客户端（LeagueClient / LeagueClientUx / UxRender）。
+#
+# 已知问题（2026-12-12 实测）：国服启动器会校验客户端目录（TinyDL depot：size → 分块
+# xxhash/md5 → infohash → 清单签名），补丁版 assets.wad 会被判定为文件异常（1400015）并拒绝
+# 拉起客户端。产品里「下载中心 → 选人页解锁」开关走的就是这条通道：开=写入，关=还原官方；
+# 本脚本等价于手动开关，遇到拦截时用 -Restore 或把那个开关关掉。
 param(
     [switch]$Restore,
     [string]$GameClient = 'E:\WeGameApps\英雄联盟（含经典模式）\LeagueClient'

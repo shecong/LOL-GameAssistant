@@ -7,35 +7,46 @@ namespace LOL_GameAssistant.UiTests;
 [Collection("Window theme")]
 public sealed class ClientUnlockPageTests
 {
-    [Theory]
-    [InlineData(false, true)]  // Apply succeeded.
-    [InlineData(false, false)] // Apply was incomplete.
-    [InlineData(true, false)]  // Restore succeeded.
-    [InlineData(false, false, true)] // Explicit restore works even with the switch off.
-    public void SlowUnlockTasksKeepTheUiResponsiveAndUseTheVerifiedState(bool initiallyPatched, bool patchedAfterToggle,
-        bool explicitRestore = false) =>
+    [Fact]
+    public void PackageStatesDescribeTheOnDiskPatch()
+    {
+        Assert.Contains("补丁版", DownloadCenterForm.DescribePackageState("patched"));
+        Assert.Equal("官方原版", DownloadCenterForm.DescribePackageState("original"));
+        Assert.Contains("缺失", DownloadCenterForm.DescribePackageState("missing"));
+        Assert.Contains("不匹配", DownloadCenterForm.DescribePackageState("other"));
+    }
+
+    /// <summary>
+    /// 开关就是磁盘状态：开启写入补丁包，关闭写回官方原版。
+    /// 检查/写入都在后台线程跑，进行中重复点击不排队。
+    /// </summary>
+    [Fact]
+    public void ToggleWritesThePatchAndCloseRestoresTheOfficialPackage() =>
         MatchListScrollingTests.OnUiThread(() =>
         {
             int uiThread = Environment.CurrentManagedThreadId;
-            int checks = 0, toggles = 0;
+            int checks = 0, writes = 0, restores = 0;
             var allowCheck = new TaskCompletionSource();
-            var allowToggle = new TaskCompletionSource();
-            string initialStatus = initiallyPatched ? "已解锁" : "原版";
-            bool restoring = initiallyPatched || explicitRestore;
-            string result = restoring ? "已还原原版" : patchedAfterToggle ? "已写入补丁" : "有插件包未能写入";
+            var allowWrite = new TaskCompletionSource();
+            var allowRestore = new TaskCompletionSource();
             using var page = DownloadCenterForm.CreateClientUnlockPage(() =>
             {
                 Assert.NotEqual(uiThread, Environment.CurrentManagedThreadId);
                 Interlocked.Increment(ref checks);
                 allowCheck.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
-                return new(initiallyPatched, true, initialStatus);
+                return new(false, true, "初始状态");
             }, target =>
             {
                 Assert.NotEqual(uiThread, Environment.CurrentManagedThreadId);
-                Assert.Equal(!restoring, target);
-                Interlocked.Increment(ref toggles);
-                allowToggle.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
-                return new(patchedAfterToggle, true, result);
+                if (target)
+                {
+                    Interlocked.Increment(ref writes);
+                    allowWrite.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+                    return new(true, true, "补丁已写入，重启客户端后生效。");
+                }
+                Interlocked.Increment(ref restores);
+                allowRestore.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+                return new(false, true, "已写回官方原版，可以重新启动客户端。");
             });
             using var host = new Form { ClientSize = new Size(1000, 650), ShowInTaskbar = false };
             host.Controls.Add(page);
@@ -47,11 +58,10 @@ public sealed class ClientUnlockPageTests
             {
                 page.Show();
                 var toggle = Assert.IsType<AntdUI.Switch>(Assert.Single(page.Controls.Find("ClientUnlockSwitch", true)));
-                var restore = Assert.IsType<AntdUI.Button>(Assert.Single(page.Controls.Find("ClientUnlockRestore", true)));
                 var status = Assert.IsType<AntdUI.Label>(Assert.Single(page.Controls.Find("ClientUnlockStatus", true)));
                 PumpUntil(() => Volatile.Read(ref checks) == 1);
                 Assert.False(toggle.Enabled);
-                // While the check is blocked, navigation still runs and must not start a second check.
+                // 检查进行中切页不排队第二次检查。
                 page.Hide();
                 page.Show();
                 bool uiDispatched = false;
@@ -60,35 +70,40 @@ public sealed class ClientUnlockPageTests
                 Assert.Equal(1, Volatile.Read(ref checks));
                 allowCheck.SetResult();
                 PumpUntil(() => toggle.Enabled);
-                Assert.Equal(initiallyPatched, toggle.Checked);
-                Assert.Equal(initialStatus, status.Text);
-                Assert.Equal(0, Volatile.Read(ref toggles));
+                Assert.False(toggle.Checked);
+                Assert.Equal("初始状态", status.Text);
 
-                void ClickAction()
-                {
-                    if (explicitRestore) restore.PerformClick();
-                    else typeof(AntdUI.Switch).GetMethod("OnClick", System.Reflection.BindingFlags.Instance |
-                        System.Reflection.BindingFlags.NonPublic)!.Invoke(toggle, [EventArgs.Empty]);
-                }
-                ClickAction();
-                PumpUntil(() => Volatile.Read(ref toggles) == 1);
+                void ClickSwitch() => typeof(AntdUI.Switch).GetMethod("OnClick", System.Reflection.BindingFlags.Instance |
+                    System.Reflection.BindingFlags.NonPublic)!.Invoke(toggle, [EventArgs.Empty]);
+
+                ClickSwitch();
+                PumpUntil(() => Volatile.Read(ref writes) == 1);
                 Assert.False(toggle.Enabled);
-                Assert.False(restore.Enabled);
-                Assert.Equal(initiallyPatched, toggle.Checked);
-                ClickAction();
+                // 写入进行中重复点击、切页都不会再发一次操作。
+                ClickSwitch();
                 page.Hide();
                 page.Show();
-                allowToggle.SetResult();
+                allowWrite.SetResult();
                 PumpUntil(() => toggle.Enabled);
-                Assert.Equal(patchedAfterToggle, toggle.Checked);
-                Assert.Equal(result, status.Text);
+                Assert.Equal(1, Volatile.Read(ref writes));
                 Assert.Equal(1, Volatile.Read(ref checks));
-                Assert.Equal(1, Volatile.Read(ref toggles));
+                Assert.True(toggle.Checked);
+                Assert.Equal("补丁已写入，重启客户端后生效。", status.Text);
+
+                ClickSwitch();
+                PumpUntil(() => Volatile.Read(ref restores) == 1);
+                Assert.False(toggle.Enabled);
+                allowRestore.SetResult();
+                PumpUntil(() => toggle.Enabled);
+                Assert.Equal(1, Volatile.Read(ref restores));
+                Assert.False(toggle.Checked);
+                Assert.Equal("已写回官方原版，可以重新启动客户端。", status.Text);
             }
             finally
             {
                 allowCheck.TrySetResult();
-                allowToggle.TrySetResult();
+                allowWrite.TrySetResult();
+                allowRestore.TrySetResult();
             }
         });
 }

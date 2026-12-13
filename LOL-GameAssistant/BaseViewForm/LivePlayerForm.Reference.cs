@@ -12,7 +12,9 @@ public partial class LivePlayerForm
 
     internal event EventHandler? OverviewChanged;
 
-    private AntdUI.Label? _historyHeading;
+    private const int HeaderHeight = 66;
+    internal const int ClassicHeight = HeaderHeight + LiveHistorySelection.Limit * RecentMatchRow.ClassicRowHeight + 4;
+
     internal IReadOnlyList<MatchHistoryGame>? RecentEncounterHistory { get; private set; }
     internal bool RecentEncounterUnavailable { get; private set; }
 
@@ -29,7 +31,7 @@ public partial class LivePlayerForm
     private readonly AntdUI.Label _encounterLabel = new()
     {
         Name = "lblRecentEncounter",
-        Text = "遇见检测中",
+        Visible = false,
         AutoSize = false,
         AutoEllipsis = true,
         TextAlign = ContentAlignment.MiddleRight,
@@ -40,6 +42,7 @@ public partial class LivePlayerForm
     internal void SetRecentEncounterHistory(MatchHistoryResponse history)
     {
         RecentEncounterHistory = SelectEncounterHistory(history);
+        UpdateLayoutStats();
         RecentEncounterUnavailable = false;
         OverviewChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -50,8 +53,8 @@ public partial class LivePlayerForm
 
     internal void UpdateRecentEncounter(string? myPuuid, IReadOnlyList<MatchHistoryGame>? ownHistory, bool ownUnavailable = false)
     {
-        _encounterLabel.Visible = !_isBot && _playerPuuid != myPuuid;
-        if (!_encounterLabel.Visible) return;
+        _encounterLabel.Visible = false;
+        if (_isBot || _playerPuuid == myPuuid) return;
         var ownIds = ownHistory?.Select(game => game.GameId).ToHashSet();
         var shared = ownIds == null ? [] : RecentEncounterHistory?.Where(game => ownIds.Contains(game.GameId)).ToArray() ?? [];
         bool historyLoading = RecentEncounterHistory == null && !RecentEncounterUnavailable;
@@ -60,6 +63,7 @@ public partial class LivePlayerForm
             : ownHistory == null ? ownUnavailable ? "本人战绩暂不可用" : "等待读取本人战绩"
             : RecentEncounterHistory == null ? RecentEncounterUnavailable ? "玩家战绩暂不可用" : "等待读取玩家战绩"
             : shared.Length > 0 ? $"近期遇到 {shared.Length} 次" : "近期未遇到";
+        _encounterLabel.Visible = shared.Length > 0;
         _encounterLabel.ForeColor = shared.Length > 0 ? UiTheme.Palette.Accent : UiTheme.Palette.TextSecondary;
         _performanceTip.SetToolTip(_encounterLabel,
             "比对你和该玩家各自最近50场非自定义有效对局，不限日期；仅统计相同对局 ID。" +
@@ -69,8 +73,9 @@ public partial class LivePlayerForm
 
     internal void ShowRecentAssessment(RecentModePerformanceAssessment assessment)
     {
+        string rate = assessment.HasWinRate ? $" · 胜率 {assessment.WinRate:0}%" : "";
         _kdaLabel.Text = assessment.SampleSize > 0
-            ? $"KDA {assessment.Kda:F2} · {assessment.SampleSize}场 · {(assessment.UsesAllModes ? "各模式" : "同模式")}" : $"KDA — · {assessment.NoKdaSampleReason ?? "无有效KDA样本"}";
+            ? $"KDA {assessment.Kda:F2} · {assessment.SampleSize}场{rate}{(assessment.UsesAllModes ? " · 各模式" : "")}" : $"KDA — · {assessment.NoKdaSampleReason ?? "无有效KDA样本"}";
         _kdaLabel.ForeColor = UiTheme.Palette.TextPrimary;
         _performanceTip.SetToolTip(_kdaLabel, $"{_historySnapshot?.ScopeText}\n{assessment.Detail}");
     }
@@ -87,45 +92,39 @@ public partial class LivePlayerForm
         return true;
     }
 
-    private void LayoutReferenceHeader()
+    private void ConfigureClassicCard()
     {
-        if (_historyHeading == null)
-        {
-            _historyHeading = new AntdUI.Label
-            {
-                AutoSize = false,
-                AutoEllipsis = true,
-                Name = "recentHistoryHeading",
-                BackColor = Color.Transparent,
-                Font = new Font(UiMetrics.FontFamily, 9F, FontStyle.Bold)
-            };
-            headerPanel.Controls.Add(_historyHeading);
-            headerPanel.Controls.Add(_kdaLabel);
-            headerPanel.Controls.Add(_encounterLabel);
-        }
-        _historyHeading.Text = $"分路：{LayoutPosition}";
-        headerPanel.Height = 108;
-        int right = Math.Max(220, ClientSize.Width - 12);
-        picProfile.SetBounds(10, 6, 36, 36);
-        lblName.Font = new Font(UiMetrics.FontFamily, 10F, FontStyle.Bold);
-        int rankWidth = !string.IsNullOrWhiteSpace(_rankLabel.Text) ? Math.Max(60, TextRenderer.MeasureText(_rankLabel.Text, _rankLabel.Font).Width + 10) : 0;
-        lblName.SetBounds(54, 4, Math.Max(60, right - 62 - rankWidth), 22);
-        lblSummary.Visible = true;
+        headerPanel.Height = HeaderHeight;
+        headerPanel.Controls.Add(_kdaLabel);
+        headerPanel.Controls.Add(_encounterLabel);
         lblSummary.AutoEllipsis = true;
         lblSummary.Font = new Font(UiMetrics.FontFamily, 8F);
-        lblSummary.SetBounds(right - 76, 26, 76, 18);
-        _rankLabel.SetBounds(right - rankWidth, 4, rankWidth, 22);
-        lblTeamTag.SetBounds(right - 40, 48, 40, 20);
-        lblSub.SetBounds(54, 26, Math.Max(60, right - 138), 18);
-        picCurrent.SetBounds(10, 46, 36, 36);
-        lblChampionNow.Visible = !string.IsNullOrEmpty(lblChampionNow.Text);
-        lblChampionNow.SetBounds(54, 46, Math.Max(60, right - 194), 20);
-        lblPremadeTag.SetBounds(right - 132, 48, 86, 20);
-        int encounterWidth = Math.Min(120, (right - 24) / 2);
-        _kdaLabel.SetBounds(54, 68, Math.Max(80, right - encounterWidth - 62), 18);
-        _encounterLabel.SetBounds(right - encounterWidth, 68, encounterWidth, 18);
-        _historyHeading.SetBounds(10, 88, right - 10, 20);
-        _historyHeading.ForeColor = UiTheme.Palette.TextPrimary;
-        panelMatches.Padding = new Padding(6, 2, 6, 4);
+        panelMatches.BringToFront();
+    }
+
+    private void LayoutReferenceHeader()
+    {
+        int right = Math.Max(220, headerPanel.ClientSize.Width - 8);
+        bool champion = _championId > 0;
+        picProfile.SetBounds(8, 6, 32, 32);
+        picCurrent.SetBounds(44, 4, 36, 36);
+        int left = champion ? 86 : 48;
+        int rankWidth = string.IsNullOrWhiteSpace(_rankLabel.Text) ? 0 :
+            TextRenderer.MeasureText(_rankLabel.Text, _rankLabel.Font).Width + 8;
+        lblSummary.SetBounds(right - 58, 2, 58, 21);
+        _rankLabel.SetBounds(right - 62 - rankWidth, 2, rankWidth, 21);
+        lblName.SetBounds(left, 2, Math.Max(1, _rankLabel.Left - left - 4), 21);
+
+        int groupWidth = LayoutGroup.Length == 0 ? 0 : LayoutGroup.Length > 3 ? 68 : 44;
+        lblPremadeTag.SetBounds(right - groupWidth, 24, groupWidth, 19);
+        int available = right - groupWidth - left;
+        int championWidth = champion ? Math.Clamp(available - 104, 0, 116) : 0;
+        // 窄卡片保留英雄图标，不挤掉玩家编号或开黑标签。
+        if (championWidth < 86) championWidth = 0;
+        lblChampionNow.Visible = championWidth > 0;
+        lblChampionNow.SetBounds(left + available - championWidth, 24, championWidth, 19);
+        lblSub.SetBounds(left, 24, Math.Max(1, available - championWidth - 3), 19);
+        _kdaLabel.SetBounds(8, 44, right - 94, 20);
+        _encounterLabel.SetBounds(right - 84, 44, 84, 20);
     }
 }

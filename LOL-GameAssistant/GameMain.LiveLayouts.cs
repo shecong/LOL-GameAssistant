@@ -16,16 +16,17 @@ public partial class GameMain
         Font = new Font(UiMetrics.FontFamily, 9)
     };
 
+    private static readonly LiveGameLayout[] LayoutOptions = [LiveGameLayout.Classic, LiveGameLayout.PanoramicCards];
     private bool _restoringLiveLayout;
 
     private void ConfigureLiveLayoutSelector()
     {
         _liveLayoutSelector.Items.AddRange(new object[] {
-            "布局：经典卡片", "布局：双队总览", "布局：位置对位", "布局：详情工作台", "布局：紧凑卡片"
+            "布局：经典卡片", "布局：双排全景"
         });
         var stored = _settingsStore.Load().LiveGameLayout;
-        _liveLayoutSelector.SelectedIndex = (int)(Enum.IsDefined(stored) ? stored : LiveGameLayout.Classic);
-        liveGameForm.SetDisplayLayout((LiveGameLayout)_liveLayoutSelector.SelectedIndex);
+        _liveLayoutSelector.SelectedIndex = Array.IndexOf(LayoutOptions, Enum.IsDefined(stored) ? stored : LiveGameLayout.PanoramicCards);
+        liveGameForm.SetDisplayLayout(LayoutOptions[_liveLayoutSelector.SelectedIndex]);
         var settingsButton = new AntdUI.Button
         {
             Name = "liveGameSettings",
@@ -52,13 +53,13 @@ public partial class GameMain
             var previous = liveGameForm.DisplayLayout;
             try
             {
-                var latest = _settingsStore.Update(settings => settings.LiveGameLayout = (LiveGameLayout)_liveLayoutSelector.SelectedIndex);
+                var latest = _settingsStore.Update(settings => settings.LiveGameLayout = LayoutOptions[_liveLayoutSelector.SelectedIndex]);
                 liveGameForm.SetDisplayLayout(latest.LiveGameLayout);
             }
             catch (Exception error)
             {
                 _restoringLiveLayout = true;
-                try { _liveLayoutSelector.SelectedIndex = (int)previous; }
+                try { _liveLayoutSelector.SelectedIndex = Array.IndexOf(LayoutOptions, previous); }
                 finally { _restoringLiveLayout = false; }
                 RuntimeDiagnostics.WriteException(error);
                 UiMessage.error(this, $"布局切换失败：{error.Message}");

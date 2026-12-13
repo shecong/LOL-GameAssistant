@@ -1,5 +1,67 @@
 # 更新说明
 
+## 2026-12-13 · 领取奖励：商城精粹与好运魄罗不再依赖 RPCS 拿账号
+
+- 现场：`商城每日精粹箱` 与 `好运魄罗` 两个来源会一起"扫描未完成"、页面里没有可领取条目。
+  两者共同的前置是 `GetMallSession` 用 RPCS 身份取 QQ 号；RPCS 握手在选人、对局期间偶发超时
+  （原来每个候选端口 650 ms），失败后商城来源直接报错、魄罗退化成无账号的月表预览。
+- 改法：新增 `TryReadLcuIdentityAsync`，直接解 LCU `/lol-login/v1/session` 的 idToken
+  （`lol[0].ptrid` = QQ 号、`lol[0].cpid` 推 zone，本机实测 `1|2395547393|257`），
+  商城会话与魄罗扫描都优先用它；idToken 拿不到时才回退 RPCS，领取签名仍然强制走 RPCS。
+- RPCS 连接：记住的端口给 1500 ms 握手预算，其余候选 700 ms（原全部 650 ms）。
+- 诊断：奖励扫描的每个来源、每次领取结果写进 `diagnostics.log`（`客户端奖励` / `领取奖励`），
+  以后"无效"能直接看到是哪个来源、什么原因。
+- 待选奖励标题补 `rewardGroup.localizations.title` 回退，不再显示"未命名奖励"。
+- 实测（本机 16.24）：走服务链领取商城每日免费箱 1 次（10 蓝色精萃，`userLeft` 1→0）；
+  好运魄罗 12 天礼包领取成功并核对完成；扫描结果 `IDENTITY lcu=1|2395547393|257`。
+
+## 2026-12-13 · 选人页解锁：开关内自动适配新版客户端
+
+- 开关不再依赖手工更新常量：客户端更新后 `ClientPluginUnlock` 会自动完成
+  「解包 → 按锚点打补丁 → 重新压缩 → 同尺寸重建」。
+- 目标条目按 asset hash 定位（`0x3e2f7f1cfed3f682` / `0x63b1c7e55bed3614`，跨版本稳定），
+  用 ZstdSharp 解出原版 JS，按 7 组 champ-select 锚点 + 1 组 jade 锚点替换（每个锚点必须恰好命中一次），
+  再压回 zstd，重复区块去重后补零到官方长度。
+- 已知版本仍走内嵌 `.zst` 快路径，输出字节确定（现有安装的 `DBE362DC…` / `E83D1EBC…` 不变）；
+  自动构建的结果哈希写进 `%LOCALAPPDATA%\LOL-GameAssistant\ClientUnlock\state.json`，
+  `Inspect` / `Restore` 靠它识别，关闭开关后条目自动清除。
+- 兜底：锚点找不到或命中多次、目标条目不是 zstd、重建后比官方包大，都会明确拒绝写入并保留原包。
+- 验证：运行时锚点重打官方 JS，结果与 `Assets/ClientUnlock/*.js` 逐字节一致（1,723,384 / 1,040,016）；
+  把官方包改 1 字节模拟新版本后跑 apply，自动生成 71,533,306 字节的补丁包，376 条 chunk 校验全过，
+  目标 chunk 解出同样的补丁 JS。
+- 只有锚点漂移（客户端重写了这几段代码）时才需要人工更新锚点字符串，其余步骤保持自动。
+
+## 2026-12-13 · 选人页解锁：同尺寸补丁包绕过启动器校验
+
+- 现场：旧补丁包比官方大 1,345,041 字节，TinyDL 的 depot 快检先比 size，直接判破损、拒绝拉起客户端
+  （1400015），补丁在位期间一份客户端日志都没有。
+- 反推 TinyDL 的三段校验：`DepotSync::FastCheckFile`（size + mtime）、`DepotSync::CheckFile`（md5）、
+  `FileSync::VerifyFile`（分块 xxhash/md5）。快检命中时不会算 md5，所以只要**字节数与官方完全一致、
+  mtime 保持官方值**，启动器就放行。
+- 重建方式：目标条目改存 zstd（type 3，与官方一致），重复区块只写一次，其余条目逐字节拷贝，
+  末尾补零到官方文件长度；写入后把 mtime 回填成替换前的官方时间。补丁载荷以
+  `Assets/ClientUnlock/*.zst` 内嵌，`Apply` 不再在运行时压缩。
+- 实测：同尺寸 champ-select 在位时，13:07:38 TinyDL 跑完校验、13:07:54 `LeagueClient` 正常启动；
+  客户端日志 `Mounted all WadFiles in 19.010 milliseconds`、`rcp-fe-lol-champ-select` 初始化完成，
+  没有 `WadFile chunk verification failed`。安装后的两个包：champ-select `DBE362DC…`（71,533,306 字节）、
+  jade `E83D1EBC…`（104,030,506 字节），与 `Targets` 里的新 `PatchedSha256` 逐字节一致。
+- `Inspect` 按新哈希识别补丁版；开关仍然开=写入、关=还原。`.gitattributes` 给 `*.zst` 标 `-text`。
+- 注意：WeGame 的“游戏修复”仍会下载官方包覆盖，别在补丁在位时点修复。
+
+## 2026-12-13 · 选人页解锁：开=替换补丁包，关=还原官方原版
+
+- 开关语义保持不变：打开写入两个插件包（`rcp-fe-lol-champ-select`、`rcp-fe-lol-jade`）的补丁版，
+  关闭写回官方原版；不做启动时自动还原——文件只由用户开关决定。去掉了额外的“还原官方插件包”按钮，
+  避免出现“开关还开着、文件已经变回官方”的状态。
+- 页面状态写成磁盘实况：每个包是「补丁版（已替换）」还是「官方原版」，并提示客户端运行中不能切换。
+- 12-12 现场记录补进代码注释和文档：启动器会在拉起客户端前校验客户端目录（TinyDL 的 depot 校验：
+  先比文件大小，再比分块 xxhash/md5 和 depot infohash，清单本身还带签名），补丁版可能报 1400015；
+  遇到时把开关关掉即可写回官方文件，或使用 WeGame 的游戏修复。补丁包与原版只差目标条目，
+  重建后 `assets.wad` 比官方包大 1,345,041 字节。
+- 视觉插件的插件层解锁（设置 → 客户端视觉插件，`unlockLockedSkins`）仍是独立通道，两者可分别开关。
+- 文档：`docs/选人页解锁.md` 记录两条通道、开关语义和启动器校验机制；`docs/玩家使用指南.md`
+  的 1400015 条目改为“把开关关掉”。
+
 ## 2026-12-12 · 客户端奖励：按 16.24 令牌登录重新抓取
 
 - 现场：`/lol-rewards/v1/grants`、`/lol-event-hub/v1/events`、`/help` 都正常返回，但「商城每日精粹箱」扫描失败，紧接着「掌盟活动目录」「好运魄罗」一起报未完成。根因在 `lol-tencent-cookie-relay/v1/tft-cookies`：16.24 把 `https://apps.game.qq.com` 的 `uin/skey` 换成 `https://lol.qq.com` 的 `access_token/openid/appid/acctype`，`GetMallSession` 取不到 skey 就整体抛「登录态未确认」。

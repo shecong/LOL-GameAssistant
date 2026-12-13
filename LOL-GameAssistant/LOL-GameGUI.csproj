@@ -157,5 +157,6 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Assets\ClientUnlock\*.js" />
+    <EmbeddedResource Include="Assets\ClientUnlock\*.zst" />
   </ItemGroup>
 </Project>

@@ -14,7 +14,7 @@ internal sealed class WallpaperPosterPickerForm : BorderlessAntdWindow, IThemeAw
     private readonly IReadOnlyList<ChampionReference> _catalog;
     private readonly UiRequestScope _requests = new();
     private readonly Dictionary<ChampionReference, FileSkinArtTile> _tiles = [];
-    private readonly ToolTip _toolTip = new();
+    private readonly UiToolTip _toolTip = new() { AutoPopDelay = 16000, InitialDelay = 320, ReshowDelay = 120, ShowAlways = true };
     private readonly CslolChampionSearch _championSearch = new();
     private readonly AntdUI.Input _search = new() { Dock = DockStyle.Fill, PlaceholderText = "搜索英雄" };
     private readonly AntdUI.Select _laneFilter = new()

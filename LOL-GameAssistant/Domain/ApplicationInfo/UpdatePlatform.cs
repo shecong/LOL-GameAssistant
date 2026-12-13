@@ -29,4 +29,7 @@ internal static class UpdatePlatform
     }
 }
 
-public sealed record UpdateIndex(int SchemaVersion, string Version, string? ReleaseNotes = null);
+public sealed record UpdateIndex(int SchemaVersion, string Version, string? ReleaseNotes = null,
+    List<UpdateHistoryEntry?>? ReleaseHistory = null);
+
+public sealed record UpdateHistoryEntry(string Version, string Notes);

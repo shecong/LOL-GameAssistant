@@ -18,7 +18,9 @@ public sealed partial class LcuClientFeatureService
     private async Task<PoroScan> ScanPoroRewardsAsync(CancellationToken token, MallSession? currentSession = null)
     {
         var session = currentSession ?? await GetMallSession(token).ConfigureAwait(false);
-        var identity = await _poroRpc.GetIdentityAsync(token).ConfigureAwait(false);
+        // 扫描阶段只需要账号身份（选人/对局期间 RPCS 可能握手超时）；签名时才强制走 RPCS。
+        var identity = await TryReadLcuIdentityAsync(token).ConfigureAwait(false)
+            ?? await _poroRpc.GetIdentityAsync(token).ConfigureAwait(false);
         ValidatePoroIdentity(session, identity);
         string month = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(8)).ToString("yyyyMM", CultureInfo.InvariantCulture);
         var config = await GetPoroActivityAsync("510196", token).ConfigureAwait(false);
@@ -85,9 +87,7 @@ public sealed partial class LcuClientFeatureService
 
     private static void ValidatePoroIdentity(MallSession session, TencentClientIdentity identity)
     {
-        int zone = session.Platform switch { "EDU1" => 65539, "BGP1" => 261, "BGP2" => 517, _ => 0 };
-        if (zone == 0 && session.Platform.Length > 2 && int.TryParse(session.Platform[2..], out int number))
-            zone = session.Platform[..2] switch { "HN" => number * 256 + 1, "WT" => number * 256 + 2, _ => 0 };
+        int zone = ZoneOf(session.Platform);
         if (identity.AccountType != "1" || identity.Uin != session.Uin || zone == 0 || identity.ZoneId != zone)
             throw new InvalidOperationException("魄罗签名账号与当前商城账号或区服不一致");
     }

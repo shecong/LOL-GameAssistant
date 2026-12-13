@@ -25,6 +25,7 @@ internal sealed class RewardSelectionForm : BorderlessAntdWindow, IThemeAware
             catch (OperationCanceledException) { }
             catch (Exception e) { message = e.Message; }
             finally { _busy = false; if (!claimAll.IsDisposed) claimAll.Enabled = true; }
+            RuntimeDiagnostics.Report("领取奖励", "全部", message);
             if (!IsDisposed) { await RefreshAsync(); if (!IsDisposed) _status.Text = message; }
         };
         var shop = new AntdUI.Button { Text = "魄罗商店 · 勾选多个物品兑换", Dock = DockStyle.Top, Height = 45 };
@@ -62,9 +63,14 @@ internal sealed class RewardSelectionForm : BorderlessAntdWindow, IThemeAware
                 claim.Click += async (_, _) =>
                 {
                     if (_busy) return; _busy = true; claim.Enabled = false;
-                    try { var result = await _features.ClaimRewardAsync(grant.GrantId, grant.RequiresSelection ? checks.Where(c => c.Box.Checked).Select(c => c.Id).ToArray() : grant.RewardIds, _requests.Token); if (!IsDisposed) _status.Text = result.Message; }
+                    try
+                    {
+                        var result = await _features.ClaimRewardAsync(grant.GrantId, grant.RequiresSelection ? checks.Where(c => c.Box.Checked).Select(c => c.Id).ToArray() : grant.RewardIds, _requests.Token);
+                        if (!IsDisposed) _status.Text = result.Message;
+                        RuntimeDiagnostics.Report("领取奖励", grant.GrantId, result.Message);
+                    }
                     catch (OperationCanceledException) { }
-                    catch (Exception e) { if (!IsDisposed) _status.Text = e.Message; }
+                    catch (Exception e) { if (!IsDisposed) _status.Text = e.Message; RuntimeDiagnostics.Report("领取奖励", grant.GrantId, "异常：" + e.Message); }
                     finally { _busy = false; if (!claim.IsDisposed) claim.Enabled = true; }
                     if (!IsDisposed) { string previous = _status.Text ?? ""; await RefreshAsync(); if (!IsDisposed) _status.Text = previous; }
                 };

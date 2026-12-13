@@ -46,9 +46,7 @@
             HeadContent = new AntdUI.PageHeader();
             dj_refresh = new AntdUI.Button();
             btn_theme_toggle = new AntdUI.Button();
-            panel_main = new AntdUI.Panel();
             gameFlowPhaseName = new AntdUI.Label();
-            grid_main = new AntdUI.GridPanel();
             tabs1.SuspendLayout();
             tabPage1.SuspendLayout();
             tabPageFriends.SuspendLayout();
@@ -56,13 +54,11 @@
             tabPage4.SuspendLayout();
             tabPage6.SuspendLayout();
             HeadContent.SuspendLayout();
-            panel_main.SuspendLayout();
-            grid_main.SuspendLayout();
             SuspendLayout();
             // 
             // tabs1
             // 
-            tabs1.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            tabs1.Dock = DockStyle.Fill;
             tabs1.Controls.Add(tabPage1);
             tabs1.Controls.Add(tabPageFriends);
             tabs1.Controls.Add(tabPage2);
@@ -70,7 +66,6 @@
             tabs1.Controls.Add(tabPage4);
             tabs1.Controls.Add(tabPage5);
             tabs1.Controls.Add(tabPage6);
-            grid_main.SetIndex(tabs1, 1);
             tabs1.Location = new Point(3, 3);
             tabs1.Name = "tabs1";
             tabs1.Pages.Add(tabPage1);
@@ -203,6 +198,7 @@
             // 
             // HeadContent
             // 
+            HeadContent.Controls.Add(gameFlowPhaseName);
             HeadContent.Controls.Add(dj_refresh);
             HeadContent.Controls.Add(btn_theme_toggle);
             HeadContent.Dock = DockStyle.Top;
@@ -235,40 +231,19 @@
             btn_theme_toggle.Text = "";
             btn_theme_toggle.Click += btn_theme_toggle_Click;
             //
-            // panel_main
-            // 
-            panel_main.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-            panel_main.BackColor = SystemColors.Control;
-            panel_main.Controls.Add(gameFlowPhaseName);
-            grid_main.SetIndex(panel_main, 2);
-            panel_main.Location = new Point(3, 820);
-            panel_main.Name = "panel_main";
-            panel_main.Size = new Size(1510, 37);
-            panel_main.TabIndex = 3;
-            panel_main.Text = "panel1";
-            // 
             // gameFlowPhaseName
             // 
+            gameFlowPhaseName.BackColor = Color.Transparent;
             gameFlowPhaseName.ColorExtend = "135,#FF0000,#00FF00";
             gameFlowPhaseName.Dock = DockStyle.Right;
             gameFlowPhaseName.Location = new Point(1204, 0);
             gameFlowPhaseName.Name = "gameFlowPhaseName";
             gameFlowPhaseName.Prefix = "游戏状态：";
-            gameFlowPhaseName.Size = new Size(306, 37);
+            gameFlowPhaseName.Size = new Size(230, 29);
+            gameFlowPhaseName.TextAlign = ContentAlignment.MiddleRight;
+            gameFlowPhaseName.Padding = new Padding(0, 0, 12, 0);
             gameFlowPhaseName.TabIndex = 2;
             gameFlowPhaseName.Text = "";
-            // 
-            // grid_main
-            // 
-            grid_main.Controls.Add(tabs1);
-            grid_main.Controls.Add(panel_main);
-            grid_main.Dock = DockStyle.Fill;
-            grid_main.Location = new Point(0, 29);
-            grid_main.Name = "grid_main";
-            grid_main.Size = new Size(1516, 860);
-            grid_main.Span = "100%; 100%;-95% 5%";
-            grid_main.TabIndex = 4;
-            grid_main.Text = "gridPanel1";
             // 
             // GameMain
             // 
@@ -276,7 +251,7 @@
             AutoScaleMode = AutoScaleMode.Dpi;
             AutoScroll = true;
             ClientSize = new Size(1516, 889);
-            Controls.Add(grid_main);
+            Controls.Add(tabs1);
             Controls.Add(HeadContent);
             HelpButton = true;
             Name = "GameMain";
@@ -291,8 +266,6 @@
             tabPage4.ResumeLayout(false);
             tabPage6.ResumeLayout(false);
             HeadContent.ResumeLayout(false);
-            panel_main.ResumeLayout(false);
-            grid_main.ResumeLayout(false);
             ResumeLayout(false);
         }
 
@@ -314,8 +287,6 @@
         private Panel tab4_grid1;
         private AntdUI.Button dj_refresh;
         private AntdUI.Button btn_theme_toggle;
-        private AntdUI.Panel panel_main;
-        private AntdUI.GridPanel grid_main;
         private AntdUI.Label gameFlowPhaseName;
     }
 }

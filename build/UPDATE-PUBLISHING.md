@@ -2,6 +2,12 @@
 
 入口仍为仓库根目录 `publish-update.bat`，需 PowerShell 7。版本号统一读取 `build/Version.props`。
 
+## 多版本更新说明
+
+每次发布在 `build/release-notes/` 新增与版本号同名的 UTF-8 文件（例如 `26.1212.1.txt`），保留旧文件。两种发布脚本都会把不高于发布版本的说明按版本号从新到旧写入根索引的 `releaseHistory` 数组，每项包含 `version` 和 `notes`。旧客户端通过 `releaseNotes` 读取当前版本说明，新客户端优先展示列表。空文件跳过；没有本版说明时仍显示历史。无需下载旧索引。
+
+`-ReleaseNotesFile` 仅覆盖本次发布的当前版本说明。要在以后保留该说明，请将它存入上述目录。索引超过 64 KB 时从最旧版本开始整段舍弃；当前版本单独超限则停止发布。
+
 ```powershell
 # 检查构建环境和现成更新器，不生成发布包
 .\publish-update.bat x64 -Mode Build -CheckOnly

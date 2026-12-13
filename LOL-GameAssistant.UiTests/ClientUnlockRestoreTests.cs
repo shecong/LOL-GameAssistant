@@ -29,7 +29,7 @@ public sealed class ClientUnlockRestoreTests
             if (legacy != null) File.WriteAllText(legacyBackup, legacy);
             File.WriteAllText(legacyTemp, "old staging file");
 
-            var target = new ClientPluginUnlock.Target("test", "test", 0, Sha("original"), Sha("patched"), "");
+            var target = new ClientPluginUnlock.Target("test", "test", 0, Sha("original"), Sha("patched"), "", 0, []);
             var result = ClientPluginUnlock.RestoreTarget(path, externalBackup, target);
 
             Assert.Equal(expectedOk, result.Ok);

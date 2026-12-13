@@ -1,3 +1,5 @@
+using LOL_GameAssistant.Domain.MatchAnalysis;
+using LOL_GameAssistant.Domain.Ranked;
 using LOL_GameAssistant.Domain.Matches;
 
 namespace LOL_GameAssistant.BaseViewForm;
@@ -7,27 +9,77 @@ public partial class LivePlayerForm
     // Alternate layouts read the existing card; they never own its images or start a history request.
     internal string LayoutName => lblName.Text ?? "读取玩家中";
 
-    internal string LayoutPosition => string.IsNullOrWhiteSpace(_position) ? "位置待确认" : GetPositionText(_position);
-    internal string LayoutRank => string.IsNullOrWhiteSpace(_rankLabel.Text) ? "段位待获取" : _rankLabel.Text;
-    internal string LayoutAssessment => lblSummary.Text ?? "";
-    internal string LayoutKda => _cachedAssessment is { SampleSize: > 0 } value ? value.Kda.ToString("F2") : "—";
-    internal double? LayoutKdaValue => _cachedAssessment is { SampleSize: > 0 } value ? value.Kda : null;
-    internal string LayoutWinRate => RecentSampleSize > 0 ? $"{100.0 * RecentWins / RecentSampleSize:0}%" : "—";
-    internal Image? LayoutPortrait => picProfile.Image;
-
-    internal Image? LayoutRankEmblem
+    internal string? QueryIdentity => _isBot || string.IsNullOrWhiteSpace(Puuid) ? null : Puuid;
+    internal string LayoutPosition => GetPositionText(_position.Trim()) switch
     {
-        get
+        var role and ("上路" or "打野" or "中路" or "下路" or "辅助" or "补位") => role,
+        _ => ""
+    };
+    internal string LayoutRank => string.IsNullOrWhiteSpace(_rankLabel.Text) ? "段位待获取" : _rankLabel.Text;
+    internal RecentPerformanceLabel LayoutGrade => _cachedAssessment?.Label ?? RecentPerformanceLabel.InsufficientData;
+    internal string LayoutAssessment => lblSummary.Text ?? "";
+    internal int LayoutSamples { get; private set; }
+    internal double? LayoutKdaValue { get; private set; }
+    internal double? LayoutRate { get; private set; }
+    internal int LayoutStreak { get; private set; }
+    internal string LayoutKda => LayoutKdaValue?.ToString("F2") ?? "—";
+    internal string LayoutWinRate => LayoutRate is double rate ? $"{rate:0}%" : "—";
+
+    // The icon strip is limited to ten games. Both metrics use the same valid sample, not the strip.
+    private void UpdateLayoutStats()
+    {
+        int wins = 0, killsAndAssists = 0, deaths = 0;
+        LayoutSamples = LayoutStreak = 0;
+        bool running = true;
+        foreach (var game in RecentEncounterHistory ?? [])
         {
-            string rank = LayoutRank.ToLowerInvariant();
-            (string Chinese, string Key, string Resource)[] tiers = [("王者", "challenger", "09"), ("宗师", "grandmaster", "08"),
-                ("大师", "master", "07"), ("钻石", "diamond", "05"), ("翡翠", "emerald", "06"), ("铂金", "platinum", "platinum"),
-                ("黄金", "gold", "04"), ("白银", "silver", "03"), ("青铜", "bronze", "02"), ("黑铁", "iron", "01")];
-            foreach (var tier in tiers)
-                if (rank.Contains(tier.Chinese) || rank.Contains(tier.Key))
-                    return Properties.Resources.ResourceManager.GetObject(tier.Resource) as Image;
-            return Properties.Resources.ResourceManager.GetObject("unranked") as Image;
+            if (HistoryFilter == LiveHistoryFilter.CurrentMode &&
+                !MatchModeComparer.IsSameMode(_currentQueueId, _currentGameMode, game)) continue;
+            if (game.GetParticipant(Puuid)?.stats is not { HasWinResult: true, HasKdaResult: true } stats)
+            {
+                running = false;
+                continue;
+            }
+            LayoutSamples++;
+            if (stats.Win) wins++;
+            killsAndAssists += stats.kills + stats.assists;
+            deaths += stats.deaths;
+            int sign = stats.Win ? 1 : -1;
+            if (running && LayoutStreak * sign >= 0) LayoutStreak += sign;
+            else running = false;
         }
+        LayoutRate = LayoutSamples == 0 ? null : wins * 100d / LayoutSamples;
+        LayoutKdaValue = LayoutSamples == 0 ? null : killsAndAssists / (double)Math.Max(1, deaths);
+    }
+
+    internal Image? LayoutPortrait => _ownedChampionImage ?? picProfile.Image;
+    internal Image? LayoutPortraitInset => _ownedChampionImage == null ? null : _ownedProfileImage;
+    internal string LayoutChampionName => _championId > 0 ? GetChampionDisplayName(_championId) : "";
+    internal string LayoutIdentity => lblSub.Text ?? "";
+    internal string LayoutTag { get; private set; } = "";
+    internal string LayoutGroup => _layoutPremadeNote;
+    internal bool LayoutEncounter => _encounterLabel.Text?.StartsWith("近期遇到", StringComparison.Ordinal) == true;
+    internal RecentMatchRow? LayoutRow(int index) =>
+        index < panelMatches.Controls.Count ? panelMatches.Controls[index] as RecentMatchRow : null;
+    internal Image? LayoutIcon(int index) => LayoutRow(index)?.ChampionIcon;
+
+    internal RankedOverview? LayoutRanks { get; private set; }
+    internal RankedQueue? SoloRank => LayoutRanks?.GetQueue(RankedQueues.Solo5x5);
+    internal RankedQueue? FlexRank => LayoutRanks?.GetQueue(RankedQueues.Flex5x5);
+    internal string RankText(RankedQueue? rank) => RankedDisplayRules.HasRank(rank)
+        ? $"{RankedDisplayFormatter.FormatCompact(rank, false)} {rank!.LeaguePoints}"
+        : LayoutRanks != null ? "未定级" : "—";
+    internal Image? LayoutRankEmblem => EmblemFor(RankedDisplayRules.HasRank(SoloRank) ? SoloRank : FlexRank);
+
+    internal static Image? EmblemFor(RankedQueue? queue)
+    {
+        string key = queue?.Tier?.ToUpperInvariant() switch
+        {
+            "CHALLENGER" => "09", "GRANDMASTER" => "08", "MASTER" => "07",
+            "DIAMOND" => "05", "EMERALD" => "06", "PLATINUM" => "platinum",
+            "GOLD" => "04", "SILVER" => "03", "BRONZE" => "02", "IRON" => "01", _ => "unranked"
+        };
+        return Properties.Resources.ResourceManager.GetObject(key) as Image;
     }
 
     private string _layoutPremadeNote = "";
@@ -41,6 +93,7 @@ public partial class LivePlayerForm
     {
         if (HistoryFilter == filter) return;
         HistoryFilter = filter;
+        UpdateLayoutStats();
         _layoutHistorySource = null;
         if (_historySnapshot?.Data is { } history) RenderVisibleHistory(history);
     }
@@ -64,13 +117,4 @@ public partial class LivePlayerForm
 
     internal string LayoutHistoryStatus => _isBot ? "机器人无玩家战绩" : _historySnapshot?.DataWarning is { Length: > 0 } warning
         ? warning : _historySnapshot?.Available == true ? (HistoryFilter == LiveHistoryFilter.CurrentMode ? "已获取摘要中暂无当前模式战绩" : "暂无战绩") : RecentEncounterUnavailable ? "战绩暂不可用，请点击获取数据重试" : "正在加载战绩…";
-
-    internal RecentMatchRow CreateLayoutHistoryRow(MatchHistoryGame summary)
-    {
-        var row = new RecentMatchRow(_gameAssetService, _matchHistoryService);
-        row.UseWorkspaceLayout();
-        _ = row.SetSummaryAsync(summary, _playerPuuid ?? "");
-        row.EnableAutomaticHonors();
-        return row;
-    }
 }

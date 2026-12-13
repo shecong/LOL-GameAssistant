@@ -100,7 +100,7 @@ namespace LOL_GameAssistant.BaseViewForm
             {
                 // 荣誉与模式并排，无荣誉时不显示占位文字。
                 _honorBadges.Visible = Honors.Labels.Count > 0;
-                _honorBadges.SetBounds(ClientSize.Width - 132, 26, 112, 20);
+                _honorBadges.SetBounds(ClientSize.Width - 132, 21, 112, 20);
             }
             else
             {
@@ -188,6 +188,8 @@ namespace LOL_GameAssistant.BaseViewForm
         }
 
         /// <summary>列表只绑定查询者本人的摘要；完整十人详情留到用户打开时获取。</summary>
+        internal Image? ChampionIcon => _ownedChampionImage;
+
         public async Task SetSummaryAsync(MatchHistoryGame summary, string puuid)
         {
             long revision = ++_honorRevision;
@@ -335,6 +337,15 @@ namespace LOL_GameAssistant.BaseViewForm
             base.OnPaint(e);
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
+
+            if (_referenceLayout && !_workspaceLayout)
+            {
+                using var separator = new Pen(Color.FromArgb(70, UiTheme.Palette.Border));
+                using var stripe = new SolidBrush(_accent);
+                g.DrawLine(separator, 8, Height - 1, Width - 8, Height - 1);
+                g.FillRectangle(stripe, 1, 6, 3, Height - 12);
+                return;
+            }
 
             var rect = new Rectangle(1, 1, Width - 3, Height - 3);
             using var path = GradientPanel.RoundedRect(rect, 8);

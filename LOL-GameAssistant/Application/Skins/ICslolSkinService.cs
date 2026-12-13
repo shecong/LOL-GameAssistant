@@ -107,10 +107,28 @@ public sealed record CslolSkinEntry
 
 public sealed record CslolApplyResult
 {
+    public SlotResourceReview? ResourceReview { get; init; }
     public bool Ok { get; init; }
     public string Stage { get; init; } = "";
     public string Message { get; init; } = "";
     public int ImportedMods { get; init; }
     public string OverlayPath { get; init; } = "";
     public int? RunoverlayPid { get; init; }
+}
+
+/// <summary>Differences in the champion WAD, not proof of an in-game effect.</summary>
+public sealed record SlotResourceReview(int Slot, bool? DefinitionChanged, bool? AnimationChanged,
+    int OtherChanged, int Unconfirmed, int Removed)
+{
+    public string? EffectNote { get; init; }
+    public string Summary => EffectNote == null ? Changes : $"{Changes}；{EffectNote}";
+    private string Changes => DefinitionChanged switch
+    {
+        null => "无法核对主定义，特效未验证",
+        false => "主定义未变化，未确认覆盖生效",
+        _ when Removed > 0 => $"覆盖层缺少 {Removed} 项原始资源，特效未验证",
+        _ when Unconfirmed > 0 || AnimationChanged is null => "资源差异未完全核实，特效未验证",
+        _ when AnimationChanged == false && OtherChanged == 0 => "仅主定义变化，动画未单独替换，特效可能不完整",
+        _ => $"主定义已变化，动画{(AnimationChanged.Value ? "已变化" : "未单独替换")}，其他变化 {OtherChanged} 项，特效待实测"
+    };
 }

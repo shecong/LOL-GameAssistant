@@ -3,7 +3,14 @@ using LOL_GameAssistant.Infrastructure.Skins;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
-/// <summary>下载中心 · 客户端解锁页：一个开关完成 WAD 补丁的写入与还原。</summary>
+/// <summary>
+/// 下载中心 · 选人页解锁页：一个开关完成补丁包的写入与还原。
+/// 开启 = 把两个插件包替换成补丁版；关闭 = 还原官方原版。
+///
+/// 注意：国服启动器会校验客户端目录，补丁版可能被判定为文件异常（1400015）而拒绝启动客户端。
+/// 真遇到这种情况，把开关关掉就会写回官方文件（也可以用 WeGame 的游戏修复）。
+/// 详细机制见 docs/选人页解锁.md。
+/// </summary>
 internal sealed partial class DownloadCenterForm
 {
     internal sealed record ClientUnlockPageState(bool Patched, bool CanToggle, string Message);
@@ -23,7 +30,7 @@ internal sealed partial class DownloadCenterForm
         var card = new AntdUI.Panel
         {
             Dock = DockStyle.Top,
-            Height = 372,
+            Height = 340,
             Radius = 14,
             Padding = new Padding(22),
             BorderWidth = 1
@@ -32,7 +39,7 @@ internal sealed partial class DownloadCenterForm
         {
             Name = "ClientUnlockStatus",
             Dock = DockStyle.Top,
-            Height = 140,
+            Height = 150,
             TextMultiLine = true,
             Text = "正在检查客户端插件包…"
         };
@@ -59,15 +66,6 @@ internal sealed partial class DownloadCenterForm
             Height = 34
         });
         row.Controls.Add(unlockSwitch);
-        var restore = new AntdUI.Button
-        {
-            Name = "ClientUnlockRestore",
-            Text = "还原原版",
-            Width = 112,
-            Height = 34,
-            Enabled = false
-        };
-        row.Controls.Add(restore);
         card.Controls.Add(status);
         card.Controls.Add(row);
         card.Controls.Add(new AntdUI.Label
@@ -75,12 +73,12 @@ internal sealed partial class DownloadCenterForm
             Dock = DockStyle.Top,
             Height = 88,
             TextMultiLine = true,
-            Text = "关闭开关或点击“还原原版”可检查并还原选人页和 Jade 插件包。请先完全退出客户端。"
-                + "若 WeGame 仍提示损坏，请使用 WeGame 的游戏修复功能。"
+            Text = "开启：把选人页插件包替换成补丁版，未拥有皮肤不再显示锁。"
+                + "关闭：写回官方原版。客户端运行时不能切换，请先完全退出 LeagueClient / LeagueClientUx / UxRender。"
         });
         card.Controls.Add(new AntdUI.Label
         {
-            Text = "客户端解锁",
+            Text = "选人页解锁",
             Dock = DockStyle.Top,
             Height = 46,
             Font = new Font(UiMetrics.FontFamily, 15, FontStyle.Bold)
@@ -89,22 +87,17 @@ internal sealed partial class DownloadCenterForm
         bool busy = false;
         bool checkedState = false;
 
-        async Task RunAsync(bool? target)
+        async Task RunAsync(Func<ClientUnlockPageState> operation, string pending)
         {
             // 快速切页和重复输入共用当前检查/操作，不排队重复读取 WAD。
             if (busy || page.IsDisposed || page.Disposing) return;
             busy = true;
-            unlockSwitch.Enabled = restore.Enabled = false;
-            status.Text = target switch
-            {
-                true => "正在写入补丁…",
-                false => "正在还原原版…",
-                null => "正在检查客户端插件包…"
-            };
             bool canToggle = false;
+            unlockSwitch.Enabled = false;
+            status.Text = pending;
             try
             {
-                var state = await Task.Run(() => target is bool value ? toggle(value) : inspect());
+                var state = await Task.Run(operation);
                 checkedState = state.Patched;
                 canToggle = state.CanToggle;
                 if (!page.IsDisposed && !page.Disposing) status.Text = state.Message;
@@ -112,7 +105,7 @@ internal sealed partial class DownloadCenterForm
             catch (Exception error)
             {
                 if (!page.IsDisposed && !page.Disposing)
-                    status.Text = (target is null ? "检查失败：" : "操作失败：") + error.Message;
+                    status.Text = "操作失败：" + error.Message;
                 RuntimeDiagnostics.WriteException(error);
             }
             finally
@@ -121,7 +114,7 @@ internal sealed partial class DownloadCenterForm
                 if (!page.IsDisposed && !page.Disposing)
                 {
                     unlockSwitch.Checked = checkedState;
-                    unlockSwitch.Enabled = restore.Enabled = canToggle;
+                    unlockSwitch.Enabled = canToggle;
                 }
             }
         }
@@ -129,15 +122,12 @@ internal sealed partial class DownloadCenterForm
         // 只响应实际点击，开关始终显示上一次已确认的磁盘状态。
         unlockSwitch.Click += (_, _) =>
         {
-            if (page.Visible && unlockSwitch.Enabled) _ = RunAsync(!checkedState);
-        };
-        restore.Click += (_, _) =>
-        {
-            if (page.Visible && restore.Enabled) _ = RunAsync(false);
+            if (page.Visible && unlockSwitch.Enabled) _ = RunAsync(() => toggle(!checkedState),
+                checkedState ? "正在还原官方原版…" : "正在写入补丁…");
         };
         page.VisibleChanged += (_, _) =>
         {
-            if (page.Visible) _ = RunAsync(null);
+            if (page.Visible) _ = RunAsync(inspect, "正在检查客户端插件包…");
         };
         return page;
     }
@@ -158,21 +148,20 @@ internal sealed partial class DownloadCenterForm
     {
         var states = ClientPluginUnlock.Inspect(directory);
         bool patched = states.Any(item => item.State == "patched");
-        string running = ClientPluginUnlock.IsClientRunning() ? "客户端运行中：操作前请完全退出。" : "客户端未运行：可以直接切换。";
-        var lines = new List<string> { $"路径：{directory}" };
-        foreach (var item in states)
-        {
-            lines.Add($"{item.Target.Title}：{DescribeClientUnlockState(item.State)}");
-        }
-        lines.Add(running);
-        if (patched && states.Any(item => item.State != "patched")) lines.Add("检测到部分解锁，可直接还原原版。");
+        var lines = new List<string>();
+        foreach (var item in states) lines.Add($"{item.Target.Title}：{DescribePackageState(item.State)}");
+        lines.Add(ClientPluginUnlock.IsClientRunning()
+            ? "客户端正在运行：切换前请完全退出客户端。"
+            : "客户端未运行：可以直接切换。");
+        if (patched && states.Any(item => item.State != "patched")) lines.Add("两个插件包状态不一致，关闭再开启可重新写入。");
+        if (patched) lines.Add("补丁版在位：启动器若提示 1400015，关闭本开关即可写回官方原版。");
         return new(patched, true, string.Join("\n", lines));
     }
 
-    private static string DescribeClientUnlockState(string state) => state switch
+    internal static string DescribePackageState(string state) => state switch
     {
-        "patched" => "已解锁（补丁版）",
-        "original" => "原版",
+        "patched" => "补丁版（已替换）",
+        "original" => "官方原版",
         "missing" => "插件包缺失",
         _ => "版本不匹配"
     };
@@ -182,30 +171,28 @@ internal sealed partial class DownloadCenterForm
         string? directory = ClientUnlockDirectory();
         if (directory is null) return MissingClientDirectory();
 
-        string message;
+        bool current = ClientPluginUnlock.Inspect(directory).Any(item => item.State == "patched");
         if (ClientPluginUnlock.IsClientRunning())
-        {
-            message = "客户端正在运行。请完全退出 LeagueClient / LeagueClientUx / UxRender 后再切换。";
-        }
+            return new(current, true, "客户端正在运行。请完全退出 LeagueClient / LeagueClientUx / UxRender 后再切换。");
+
+        var outcomes = target ? ClientPluginUnlock.Apply(directory) : ClientPluginUnlock.Restore(directory);
+        var lines = outcomes.Select(item => $"{item.Title}：{item.Message}").ToList();
+        bool ok = outcomes.All(item => item.Ok);
+        if (target)
+            lines.Add(ok ? "补丁已写入，重启客户端后生效。" : "写入未完成，请查看以上原因。");
         else
-        {
-            var outcomes = target ? ClientPluginUnlock.Apply(directory) : ClientPluginUnlock.Restore(directory);
-            var lines = outcomes.Select(item => $"{item.Title}：{item.Message}").ToList();
-            bool ok = outcomes.All(item => item.Ok);
-            if (ok && target) lines.Add("已完成：重启客户端后生效。");
-            if (!target) lines.Add(ok ? "两个插件包均为原版；若 WeGame 仍报损坏，请执行游戏修复。" : "还原未完成，请查看以上原因。");
-            message = string.Join("\n", lines);
-            RuntimeDiagnostics.Report("客户端解锁", target ? "写入补丁" : "还原原版", string.Join("；", lines));
-        }
+            lines.Add(ok ? "已写回官方原版，可以重新启动客户端。" : "还原未完成：若启动器仍报 1400015，请使用 WeGame 的游戏修复。");
+        RuntimeDiagnostics.Report("选人页解锁", target ? "写入替换包" : "还原官方包", string.Join("；", lines));
+
         // 重新核对磁盘状态（包含部分成功的情形），但保留本次操作结果，不用状态刷新覆盖它。
         try
         {
-            return new(ClientPluginUnlock.Inspect(directory).Any(item => item.State == "patched"), true, message);
+            return new(ClientPluginUnlock.Inspect(directory).Any(item => item.State == "patched"), true, string.Join("\n", lines));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             RuntimeDiagnostics.WriteException(error);
-            return new(false, false, message + "\n无法重新检查插件包，请重新打开此页：" + error.Message);
+            return new(current, false, string.Join("\n", lines) + "\n无法重新检查插件包，请重新打开此页：" + error.Message);
         }
     }
 }

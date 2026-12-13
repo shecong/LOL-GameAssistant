@@ -101,8 +101,7 @@ public sealed class UiRedesignTests
                         Assert.True(cards[i].Left >= cards[i - 1].Right);
                     }
                 }
-                var heading = Field<Control>(cards[0], "_historyHeading");
-                typeof(Control).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(heading, [EventArgs.Empty]);
+                Assert.Empty(cards[0].Controls.Find("historyToggle", true));
                 Assert.True(Field<Control>(cards[0], "panelMatches").Visible);
                 // 模拟自动刷新重挂控件后的 DPI 外边距变化，不改变窗口宽度。
                 foreach (var card in cards) card.Margin = new Padding(0, 0, 18, 12);
@@ -116,8 +115,7 @@ public sealed class UiRedesignTests
                 first.AutoScrollPosition = second.AutoScrollPosition = Point.Empty;
                 host.ClientSize = new Size(1440, 850);
                 System.Windows.Forms.Application.DoEvents();
-                Assert.Equal(440, cards[0].Height);
-                Assert.Equal("分路：上路", heading.Text);
+                Assert.Equal(LivePlayerForm.ClassicHeight, cards[0].Height);
                 Assert.True(Field<Control>(cards[0], "panelMatches").Visible);
                 host.Controls.Remove(live);
                 typeof(LiveGameForm).GetMethod("UpdateTeamOverview", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(live, null);

@@ -5,15 +5,31 @@ namespace LOL_GameAssistant.BaseViewForm;
 
 public partial class LiveGameForm
 {
+    private readonly AntdUI.Button _backToTop = new() { Text = "回到顶部", Dock = DockStyle.Right, Width = 80 };
+    private readonly AntdUI.Label _teamRates = new()
+    {
+        Name = "panoramaTeamRates", Dock = DockStyle.Right, Width = 300, Visible = false,
+        TextAlign = ContentAlignment.MiddleCenter, AutoEllipsis = true
+    };
+
+    private static string PanoramaTeam(string team, LivePlayerForm[] players)
+    {
+        double? rate = players.Average(p => p.LayoutRate);
+        double? kda = players.Average(p => p.LayoutKdaValue);
+        return rate == null ? $"{team} —" : $"{team} {rate:0}%  KDA {kda:F2}";
+    }
+
     private LiveGameWorkspace? _layoutWorkspace;
     private TableLayoutPanel? _classicLayout;
     public LiveGameLayout DisplayLayout { get; private set; } = LiveGameLayout.Classic;
 
     public void SetDisplayLayout(LiveGameLayout layout)
     {
-        if (!Enum.IsDefined(layout)) layout = LiveGameLayout.Classic;
+        if (!Enum.IsDefined(layout)) layout = LiveGameLayout.PanoramicCards;
         if (DisplayLayout == layout && (layout == LiveGameLayout.Classic || _layoutWorkspace != null)) return;
         DisplayLayout = layout;
+        _teamRates.Visible = false;
+        _backToTop.Visible = layout == LiveGameLayout.Classic;
         if (layout != LiveGameLayout.Classic && _layoutWorkspace == null)
         {
             // A single cell host prevents TableLayoutPanel from moving controls out of occupied cells.
@@ -51,7 +67,10 @@ public partial class LiveGameForm
     private void SyncDisplayLayout()
     {
         if (_layoutWorkspace == null || DisplayLayout == LiveGameLayout.Classic) return;
-        _layoutWorkspace.SetPlayers(panelTeam1.Controls.OfType<LivePlayerForm>().ToArray(),
-            panelTeam2.Controls.OfType<LivePlayerForm>().ToArray(), lblTeamTitle1.Text ?? "蓝方", lblTeamTitle2.Text ?? "红方");
+        var blue = panelTeam1.Controls.OfType<LivePlayerForm>().ToArray();
+        var red = panelTeam2.Controls.OfType<LivePlayerForm>().ToArray();
+        _layoutWorkspace.SetPlayers(blue, red, _encounterSelfPuuid ?? _myPuuid);
+        _teamRates.Text = $"{PanoramaTeam("蓝", blue)}    |    {PanoramaTeam("红", red)}";
+        _teamRates.Visible = blue.Length + red.Length > 0;
     }
 }
