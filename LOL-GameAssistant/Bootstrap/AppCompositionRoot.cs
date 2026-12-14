@@ -53,8 +53,18 @@ public static class AppCompositionRoot
         new Infrastructure.Pengu.PenguClientOptionsService(() => Path.Combine(Path.GetDirectoryName(loader.CorePath)!, "config"))
             .Save(Infrastructure.Pengu.PenguFirstRunSetup.ClientDefaults, developerTools: true);
         PenguPlugin.SetEnabled(true);
-        PenguLocalLoader.SetActivated(true);
+        // 国服/外服区域 Loader 有启用会话时，加载入口归区域 Loader 管；
+        // 这里再调全局视觉 Loader 会把 IFEO 抢回去，导致国服/外服解锁突然失效。
+        if (!Infrastructure.Pengu.PenguRegionalLoaders.TryRestoreSessions(out _)) PenguLocalLoader.SetActivated(true);
+        else _ = RestartLeagueClientWhenSafeAsync();
     }
+
+    /// <summary>
+    /// 让客户端重启以加载插件，但只在安全相位做（条件见 <see cref="Infrastructure.Skins.ClientRestartPolicy"/>）。
+    /// </summary>
+    private static Task<bool> RestartLeagueClientWhenSafeAsync() =>
+        Infrastructure.Skins.ClientRestartPolicy.RestartWhenSafeAsync(
+            LcuRequestSender, Infrastructure.Skins.CslolSkinService.IsGameRunning);
 
     public static IPenguLocalLoaderService PenguLocalLoader { get; } = new Infrastructure.Pengu.PenguLocalLoaderService(
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "pengu-loader-local.json"));
@@ -71,7 +81,11 @@ public static class AppCompositionRoot
         System.Windows.Forms.Application.ApplicationExit += (_, _) => RankBorderLoading.Dispose();
         System.Windows.Forms.Application.ApplicationExit += (_, _) => (CslolSkins as IDisposable)?.Dispose();
         System.Windows.Forms.Application.ApplicationExit += (_, _) => SkinIntentAutoApply.Dispose();
+        System.Windows.Forms.Application.ApplicationExit += (_, _) => SkinPatch.Dispose();
+        System.Windows.Forms.Application.ApplicationExit += (_, _) => (ForeignSkins as IDisposable)?.Dispose();
+        System.Windows.Forms.Application.ApplicationExit += (_, _) => ReleaseRegionalLoaders();
         RankBorderLoading.Changed += update => LOL_GameAssistant.Helper.RuntimeDiagnostics.Report("加载边框", update.Status, update.Message);
+        SkinPatch.RestoreOnStartup();
         MatchAnalysisSettings.Policy = () =>
         {
             var settings = ApplicationSettingsStore.Load();
@@ -83,6 +97,23 @@ public static class AppCompositionRoot
             LOL_GameAssistant.Helper.RuntimeDiagnostics.Report("战绩请求队列", "读取", detail);
         Automation.Changed += step => LOL_GameAssistant.Helper.RuntimeDiagnostics.Report("自动化 · " + step.Name, step.State, step.Detail);
         if (LcuRequestSender is LcuHttpRequestSender requests) requests.RequestCompleted += ClientCapabilities.Observe;
+    }
+
+    /// <summary>退出时只还原自己启用的区域 Loader，别的 Loader 占着入口就不动。</summary>
+    private static void ReleaseRegionalLoaders()
+    {
+        foreach (var loader in new[] { Infrastructure.Pengu.PenguRegionalLoaders.China, Infrastructure.Pengu.PenguRegionalLoaders.International })
+        {
+            try
+            {
+                if (loader.ReadSession() is null) continue;
+                loader.TryDeactivate(out _);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                LOL_GameAssistant.Helper.RuntimeDiagnostics.WriteException(error);
+            }
+        }
     }
 
     public static LOL_GameAssistant.Application.Skins.ISkinCoreService SkinCoreService { get; } =
@@ -99,11 +130,6 @@ public static class AppCompositionRoot
                 or LOL_GameAssistant.Domain.Skins.SkinEngineMode.Foreign) && CslolSkins?.IsRunning != true);
 
     /// <summary>外服换肤：与内存换肤共用内核，但固定内核中继并独立管理外服安装目录。</summary>
-    public static IForeignSkinService ForeignSkins { get; } =
-        new LOL_GameAssistant.Infrastructure.Skins.ForeignSkinService(
-            SkinCoreService, ApplicationSettingsStore,
-            LOL_GameAssistant.Infrastructure.Skins.CslolSkinService.IsGameRunning);
-
     public static ICslolSkinService CslolSkins { get; } = new LOL_GameAssistant.Infrastructure.Skins.OptionalCslolSkinService(
         AppContext.BaseDirectory,
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "FileSkinResources"),
@@ -113,12 +139,46 @@ public static class AppCompositionRoot
 
     private static readonly ILcuRequestSender LcuRequestSender = new LcuHttpRequestSender();
 
-    public static ISkinEngineCoordinator SkinEngines { get; } = new SkinEngineCoordinator(SkinCoreService, CslolSkins,
-        ApplicationSettingsStore, LOL_GameAssistant.Infrastructure.Skins.CslolSkinService.IsGameRunning, ForeignSkins);
+    /// <summary>LCU 皮肤目录缓存 + 选择解析（Rose 的 ChampionSkinCache / chroma_id_map）。</summary>
+    public static Infrastructure.Skins.SkinSelectionResolver SkinSelections { get; } = new(new Infrastructure.Skins.LcuSkinCache(LcuRequestSender));
 
-    /// <summary>选人页皮肤点击意图 → 游戏外 CSLOL 预挂载 / 局内内存换肤。</summary>
+    /// <summary>按 Rose 的做法，通过 LCU 重启 League 客户端（加载/卸载 Pengu 插件后需要）。</summary>
+    public static Task<bool> RestartLeagueClientAsync() =>
+        LcuRequestSender.PostAsync("/riotclient/kill-and-restart-ux", "{}");
+
+    /// <summary>外服换肤：与国服共用落盘引擎，目录单独指向外服安装。</summary>
+    public static IForeignSkinService ForeignSkins { get; } =
+        new LOL_GameAssistant.Infrastructure.Skins.ForeignSkinPatchService(
+            ApplicationSettingsStore, LcuRequestSender,
+            LOL_GameAssistant.Infrastructure.Skins.CslolSkinService.IsGameRunning);
+
+    /// <summary>只使用客户端自带皮肤的落盘换肤：写入目标英雄 WAD 的 skin0.bin，游戏退出后还原。</summary>
+    public static Infrastructure.Skins.Wad.SkinPatchEngine SkinPatch { get; } = new(
+        new Infrastructure.Skins.Wad.SkinPatchStore(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "SkinPatch")),
+        ResolveSelectedGameDirectory,
+        Infrastructure.Skins.CslolSkinService.IsGameRunning,
+        (championId, token) => Infrastructure.Skins.Wad.SkinPatchEngine.ReadChampionAliasAsync(LcuRequestSender, championId, token),
+        SkinSelections.ResolveSlotAsync);
+
+    public static ISkinEngineCoordinator SkinEngines { get; } = new SkinEngineCoordinator(SkinCoreService, CslolSkins,
+        ApplicationSettingsStore, LOL_GameAssistant.Infrastructure.Skins.CslolSkinService.IsGameRunning, ForeignSkins,
+        stopPatch: () => SkinPatch.Restore("关闭落盘换肤"));
+
+    /// <summary>选人页皮肤点击意图 → 落盘 WAD 补丁 / 局内内存换肤。</summary>
     public static LOL_GameAssistant.Infrastructure.Skins.SkinIntentAutoApply SkinIntentAutoApply { get; } =
-        new(CslolSkins, SkinCoreService, ApplicationSettingsStore, () => PenguPlugin.PluginsDirectory, LcuRequestSender);
+        new(CslolSkins, SkinCoreService, ApplicationSettingsStore, () => Infrastructure.Pengu.PenguRegionalLoaders.ActivePluginsDirectory() ?? PenguPlugin.PluginsDirectory, LcuRequestSender,
+            SkinPatch, ForeignSkins);
+
+    /// <summary>当前设置下解析出来的 Game 目录；换肤、物品集和客户端操作共用。</summary>
+    private static string? ResolveSelectedGameDirectory()
+    {
+        var settings = ApplicationSettingsStore.Load();
+        return Infrastructure.Skins.CslolSkinService.ResolveGameDirectory(settings.GameClientPath)
+            ?? Infrastructure.Skins.CslolSkinService.ResolveGameDirectory(settings.CslolGamePath)
+            ?? Infrastructure.Skins.CslolSkinService.ResolveGameDirectory(
+                LocalGameClientLauncher.ResolveExecutable(settings.GameClientPath) ?? "");
+    }
 
     public static IFileSkinPreferencesStore FileSkinPreferences { get; } = new LOL_GameAssistant.Infrastructure.Skins.FileSkinPreferencesStore(
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "Cslol", "browser.json"));
@@ -269,14 +329,7 @@ public static class AppCompositionRoot
 
     private static IOpggBuildApplyService CreateBuildApplyService()
     {
-        var itemSetCache = new GameItemSetCache(LcuRequestSender, () =>
-        {
-            var settings = ApplicationSettingsStore.Load();
-            return Infrastructure.Skins.CslolSkinService.ResolveGameDirectory(settings.GameClientPath)
-                ?? Infrastructure.Skins.CslolSkinService.ResolveGameDirectory(settings.CslolGamePath)
-                ?? Infrastructure.Skins.CslolSkinService.ResolveGameDirectory(
-                    LocalGameClientLauncher.ResolveExecutable(settings.GameClientPath) ?? "");
-        });
+        var itemSetCache = new GameItemSetCache(LcuRequestSender, ResolveSelectedGameDirectory);
         var apply = new OpggBuildApplyService(LcuRequestSender, ChampionCatalog, RememberAppliedRune, itemSetCache);
         return new VerifiedBuildApplyService(new CachedOpggBuildApplyService(apply,
             () => LOL_GameAssistant.LoLApi.Game_Api.gameversion), LcuRequestSender, itemSetCache: itemSetCache);

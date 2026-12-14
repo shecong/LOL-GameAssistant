@@ -45,7 +45,6 @@
     <Compile Include="..\LOL-GameAssistant\Application\Skins\ISkinCoreService.cs" Link="Application\Skins\ISkinCoreService.cs" />
     <Compile Include="..\LOL-GameAssistant\Application\Skins\ForeignSkinModels.cs" Link="Application\Skins\ForeignSkinModels.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\ForeignSkinLocator.cs" Link="Infrastructure\Skins\ForeignSkinLocator.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\ForeignSkinRelayPolicy.cs" Link="Infrastructure\Skins\ForeignSkinRelayPolicy.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\NativeSkinCoreService.cs" Link="Infrastructure\Skins\NativeSkinCoreService.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\NativeSkinCoreService.Camera.cs" Link="Infrastructure\Skins\NativeSkinCoreService.Camera.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\NativeSkinCoreService.RankBorder.cs" Link="Infrastructure\Skins\NativeSkinCoreService.RankBorder.cs" />

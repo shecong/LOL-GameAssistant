@@ -1,5 +1,105 @@
 # 更新说明
 
+## 2026-12-14 · 大外壳走 Global 借位（修复「换第二个皮肤失效」）
+
+- 现场：同一局选人里先点 110060/110069 正常，再点 110053 时日志报
+  `外壳 BIN 压缩后放不进槽位（csz=3729，usz=15325，budget=3584）`，最终没写盘、游戏里还是基础皮肤。
+- 原因：Varus skin0 槽位只有 3729 字节压缩预算；官方 Skin53.bin 重键成外壳后压缩到 3911 字节，
+  英雄自己的槽位放不下。Rose 对此的处理是：外壳放进 `Global.wad.client` 的空闲槽位，
+  英雄 skin0 槽位只写一个 PROP stub（依赖 = 借用的 Global 路径）。
+- 实现：`SkinBinSource` 增加 Global 借位；`PropBin` 增加 `BuildSkinShell`/`PadExact`/`Split`/`BuildStub`
+  （对应 Rose 的 `build_skin_payload` 拆件与 stub）；`GameWad` 增加只读打开；
+  journal 改为多槽位记录（可同时记录英雄 WAD 和 Global.wad.client 的原始字节），
+  写入中途失败会逐槽回滚，还原时按记录逐个写回。
+- 验证：Varus 53（借位路径）在真实 WAD 副本上 apply/restore 成功，Varus.wad.client 与
+  Global.wad.client 还原后都与原版逐字节相同；Varus 60（直塞路径）回归通过。
+
+## 2026-12-14 · 落盘写盘改为 Rose 式原地槽位（修复 WadFileMountError 崩溃）
+
+- 现场：补丁写进去、游戏也起了，但几秒后掉线、换肤无效。客户端日志（LeagueClient.log）两次都报
+  `WadFileMountError / corruption_wadfile=DATA/FINAL/Champions/Varus.wad.client / reason=Corrupted`，
+  随后 `Install failed to verify due to 0 missing files, 1 inconsistent files`；游戏在 GameStart 后约 3.5 秒崩溃
+  （`Logs/GameCrashes` 转储 16:58:44、17:13:35），客户端重连后读的是官方文件。没打补丁的两局没有 Reconnect。
+- 根因：以前的写法是追加 chunk + 改 TOC 条目 + 重算头校验，头部那 256 字节 ECDSA 签名覆盖 TOC，改了就失效，
+  游戏/客户端判为损坏。Rose 的整套 wadalign 就是为了不改 TOC。
+- 移植 Rose 的写法：新增 `Wad/Xxh3Align.cs`（xxh3_align.py 的闭式解，把槽位最后 32 字节解到原 XXH3-64）、
+  `Wad/PropBin.cs`（PROP v3 读写 + `build_skin_payload`：SkinN 路径哈希改 Skin0、依赖官方 SkinN.bin、
+  只留 root/Resources 对象、description 空格填到槽位 usz）；C# 输出与 Rose Python 逐字节一致。
+- `SkinBinSource` 改为生成外壳 BIN + zstd 帧 + skippable 帧对齐到槽位 csz/usz/xxh3；
+  `GameWad` 增加 `WriteStoredAt/ReadStoredAt` 原地写，不追加、不改 TOC、不重算头校验；
+  `SkinPatchEngine` 写入前后校验槽位与 TOC 未变，journal 记录 `AppliedChunkSha256`，还原按原 chunk 写回；
+  旧版追加式 journal 仍按旧逻辑还原。
+- 验证：在 Varus.wad.client 的副本上应用 → 槽位 3729/15325、TOC/头部不变、解压内容含 Skins/Skin60 路径；
+  还原后整文件与原版逐字节相同。
+
+## 2026-12-14 · 修复「选人正常、进游戏没有皮肤」
+
+- 追加：**重连时补丁被还原**。`WatchTick` 见到游戏进程消失就立刻还原，但重连会换一个游戏进程
+  （日志实测：GameStart → InProgress → 4 秒后 Reconnect → 进程空档 9 秒 → 新 GameStart），
+  补丁在重连回来之前就被写回官方文件。现在进程消失后要连续 20 秒都没有新进程才还原
+  （Rose 的 `_restore_after_exit` 重新枚举进程、对 None 给 180 秒宽限）。
+- 追加：**插件意图目录定位**。区域 Loader 没有 `session.json` 时 `ActivePluginsDirectory()` 返回 null，
+  助手回退到全局插件目录，读不到区域插件写的 `runtime.json`。新增 `PluginBridgeLocator`，按 `runtime.json`
+  最新时间在 插件目录候选（primary / session / 国际区 / 国服）里选；日志 `皮肤意图 | 插件目录` 可确认。
+- 追加：**倒计时跳变**。客户端会把 FINALIZATION 剩余几秒直接跳成 `GAME_STARTING / left=0`
+  （实测从 4.2s 跳走）。距阈值 4 秒内唤醒和轮询加密到 100ms；从 FINALIZATION 跳到 GAME_STARTING / left<=0
+  时视为到点、立刻放行一次写盘。采样日志补 `projected` / `rawLeft`。
+
+- 现场：日志里补丁确实写了，但游戏里看不到。三条时间线指向三个独立缺陷。
+- **根因 1：客户端瞬时相位把补丁还原了。** 16:36 那局 `GameStart → InProgress → Reconnect → None`，
+  原来的 `SetPhase(None)` 立刻还原，补丁在游戏加载途中被写回官方文件，重连后自然是基础皮肤。
+  现在 `None` / `TerminatedInError` 不再触发还原（Rose 对 `None` 要连续 3 次才认，对局中还有 180 秒宽限）；
+  只在 `Lobby` / `WaitingForStats` / `EndOfGame` 还原，且游戏进程还在跑时一律不动文件。
+- **根因 2：倒计时只读一次，deadline 会漂。** 16:14 那局补丁写于 `GameStart` 之后 17ms；16:32 那局一直等到
+  `GameStart` 才发现游戏已经跑起来。现在每 0.2s 重新用 `adjustedTimeLeftInPhase` 校准，且 deadline 只许提前不许延后，
+  对齐 Rose 的 `loadout_ticker`；离开选人时还会 `Reset()`，不会把上一局的过期 deadline 带进新一局
+  （16:33:11、16:36:05 那种「选人刚开始就写盘」也不会再出现）。
+- **根因 3：写盘预算。** 我们的链路比 Rose 长（基础皮肤回写 150ms + 写盘 ~100ms），默认阈值从 500ms 提到 750ms
+  （仍可在 0.35–2.0s 之间调）；另加一条 `写盘时机` 诊断日志，下次直接能看到 remaining / phase / threshold。
+
+## 2026-12-14 · 外服选人页解锁并入「外服换肤」开关
+
+- 外服不再单独替换客户端插件包：解锁改由国际区 Pengu Loader 的插件层完成（改写 `skin-carousel-skins` 响应 +
+  拦截锁定皮肤按钮 + 上报选肤意图），`unlockLockedSkins` 默认即为开。
+- 打开「外服换肤」时自动执行 `EnsurePrepared` → `TryActivate`（IFEO）→ `SetUnlock(true)`；
+  客户端在跑且相位为 `None` / `Lobby` / `EndOfGame` 时请求一次安全重启，选人 / 对局中一律延后。
+- 下载中心「选人页解锁」删掉外服卡片，换成说明；打开页面时后台把历史上替换过的外服插件包还原成官方原版。
+- 国服保持原样：下载中心的同尺寸 WAD 替换通道仍然可用，与外服互不影响。
+
+## 2026-12-14 · 外服换肤对齐 Rose：阈值写盘、基础皮肤回写、先记录后写盘
+
+- 写盘时机：改成 FINALIZATION 后、倒计时剩 `SkinWriteThresholdMs`（默认 500ms，可配 350–2000ms；外服页新增「写盘阈值」下拉）才写。
+  之前是英雄一锁定就写，游戏文件处于「已修改」状态的窗口被拉到 20–35 秒。阈值之后本次选人的后续改选一律忽略。
+- 基础皮肤回写：写盘前先把 `selectedSkinId` 写回 `championId*1000`（pick action 优先、`my-selection` 兜底、150ms 后回读校验）。
+  补丁写的是 `skin0.bin`，玩家当前挂着已拥有的非 0 皮肤时，不回写基础皮肤就等于白改。
+- 写盘顺序：`journal.json` 先落盘再改 WAD；`Commit` 失败自动把文件截回原长度，写入自检失败立即回滚并清记录。
+  启动恢复时若当前条目还是原始字节，按「补丁没落盘」静默清记录，不再误报「游戏文件被修改」。
+- 写入自检：新增 `GameWad.VerifyEntry`，写完立刻复读条目、校验和并解压比对。
+- 启动恢复：游戏进程还在跑时不改正在被游戏读的 WAD，改为登记「已应用」并用 2 秒轮询等进程退出后还原。
+- 客户端重启：只在 `None` / `Lobby` / `EndOfGame` 相位、且游戏未运行、客户端确实在跑时才 `kill-and-restart-ux`。
+- 设置持久化：随机 / 历史皮肤开关补进 `settings.json`（之前只存在内存里，重启即丢），新增 `SkinWriteThresholdMs`。
+
+## 2026-12-14 · 选人页解锁改为 Pengu 插件方案（不再改客户端文件）
+
+- 放弃同尺寸替换客户端插件包的做法：客户端会校验 WAD 头部，重建包被 `Could not mount WadFile` 拒绝，导致客户端卡在「载入中」。
+- 打开解锁页时会自动把历史遗留的补丁包还原成官方原版（国服、外服各自判断），不再让旧补丁继续卡客户端。
+- 开关现在改为：注册 Pengu Loader 全局加载入口（`Image File Execution Options\LeagueClientUx.exe` 的 `Debugger`），并把插件设置里的 `unlockLockedSkins` 打开/关闭。
+- 插件在运行时改写 `skin-carousel-skins` 数据，选人页的锁定皮肤不再显示锁；国服/外服分离只影响目录检测和旧补丁还原。
+- 启用 Pengu 需要管理员权限；失败时页面会明确提示以管理员身份运行助手。
+
+## 2026-12-14 · 外服换肤改用落盘 WAD 引擎
+
+- 外服换肤不再走内存内核 / 内核中继注入：与国服共用 `SkinPatchEngine`，把客户端自带皮肤重键成基础皮肤，
+  写进外服 `Game/DATA/FINAL/Champions/<英雄>.wad.client`，对局结束、关闭开关或助手重启时按 journal 还原。
+- 新增 `ForeignSkinPatchService` 取代旧 `ForeignSkinService`：保留外服目录检测（`ForeignSkinGamePath`），
+  去掉注入通道、驱动预检和 Vanguard 判定；目录、状态、皮肤目录全部来自 LCU 与客户端自带皮肤。
+- 外服页重写：目录选择 / 自动检测、启用开关、读取当前选人英雄与皮肤、应用与还原；不再有通道下拉框。
+- 选人意图链路：`SkinEngineMode.Foreign` 直接写外服补丁；国服 `Patch` / 旧 `File` 仍走国服落盘引擎。
+- 删除 `ForeignSkinService`、`ForeignSkinGuard`、`ForeignSkinRelayPolicy` 及相关测试；外服页测试改为目录/目录读取/应用路径。
+- 外服补丁有独立的 journal 目录（`SkinPatchForeign`），与国服互不影响。
+- 国服「游戏外换肤」（CSLOL overlay）保持原样：`File` 模式、皮肤资源包、下载中心分类和 `Tools/Cslol` 都不动；
+  落盘引擎是新增的独立 `Patch` 模式，目前没有界面入口。
+
 ## 2026-12-13 · 领取奖励：商城精粹与好运魄罗不再依赖 RPCS 拿账号
 
 - 现场：`商城每日精粹箱` 与 `好运魄罗` 两个来源会一起"扫描未完成"、页面里没有可领取条目。

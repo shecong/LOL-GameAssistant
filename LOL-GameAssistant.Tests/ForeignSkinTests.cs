@@ -56,30 +56,15 @@ public sealed class ForeignSkinTests
     [Fact]
     public void PersistedEnumValues_StayStableForSettingsMigration()
     {
-        // 这些数值会写进 settings.json；历史值 2 是已移除的资源包引擎。
+        // 这些数值会写进 settings.json；2 现在是落盘 WAD 补丁引擎。
         Assert.Equal(0, (int)SkinEngineMode.Memory);
         Assert.Equal(1, (int)SkinEngineMode.File);
+        Assert.Equal(2, (int)SkinEngineMode.Patch);
         Assert.Equal(3, (int)SkinEngineMode.None);
         Assert.Equal(4, (int)SkinEngineMode.Foreign);
         Assert.Equal(0, (int)SkinInjectionChannel.Classic);
         Assert.Equal(1, (int)SkinInjectionChannel.KernelRelay);
         Assert.Equal(2, (int)SkinInjectionChannel.KernelCallbackTable);
-    }
-
-    [Fact]
-    public void RelayPolicy_FallsBackOnlyForTransportAndDriverFailures()
-    {
-        Assert.True(ForeignSkinRelayPolicy.ShouldFallBack("kernel_driver_unavailable"));
-        Assert.True(ForeignSkinRelayPolicy.ShouldFallBack("driver_status_not_supported"));
-        Assert.True(ForeignSkinRelayPolicy.ShouldFallBack("hybrid_files_missing"));
-        Assert.True(ForeignSkinRelayPolicy.ShouldFallBack("host_response_timeout"));
-
-        // 请求类错误不能触发后端回退，否则会掩盖真实失败或重放写入。
-        Assert.False(ForeignSkinRelayPolicy.ShouldFallBack("invalid_catalog"));
-        Assert.False(ForeignSkinRelayPolicy.ShouldFallBack("request_outcome_unknown"));
-        Assert.False(ForeignSkinRelayPolicy.ShouldFallBack("game_window_not_found"));
-        Assert.False(ForeignSkinRelayPolicy.ShouldFallBack(""));
-        Assert.False(ForeignSkinRelayPolicy.ShouldFallBack(null));
     }
 
     private sealed class TempFolder : IDisposable

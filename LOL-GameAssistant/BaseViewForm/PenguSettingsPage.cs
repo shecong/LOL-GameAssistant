@@ -70,7 +70,7 @@ internal sealed class PenguSettingsPage : UserControl, IThemeAware
         _tip.SetToolTip(optimized, "调整客户端浏览器的后台调度，关闭部分统计、组件更新等后台功能。实际效果因设备而异。\n自动保存，重启 LOL 客户端后生效。");
         _tip.SetToolTip(lowSpec, "减少客户端界面过渡动画，关闭平滑滚动，并开启客户端低配设置，适合希望减少界面特效的设备。\n自动保存，重启 LOL 客户端后生效。");
         _tip.SetToolTip(silent, "抑制客户端自动激活和置顶，减少窗口抢占焦点；对局结束后可能需要手动切回客户端。此选项用于窗口行为，不控制音量。\n自动保存，重启 LOL 客户端后生效。");
-        _tip.SetToolTip(unlock, "插件层解锁：改写皮肤列表响应、拦截锁按钮点击并上报选肤意图。\n下载中心「选人页解锁」是另一条 WAD 补丁通道，两者可分别开关；只关这里的解锁，换肤意图仍来自会话与日志通道。\n自动保存：点击拦截立即生效，皮肤列表改写从下次进入选人页起生效。");
+        _tip.SetToolTip(unlock, "插件层解锁：改写皮肤列表响应、拦截锁按钮点击并上报选肤意图。\n外服这条解锁由「外服换肤」开关自动打开；国服仍可在下载中心「选人页解锁」用 WAD 通道单独开关。关掉这里后，换肤意图仍来自会话与日志通道。\n自动保存：点击拦截立即生效，皮肤列表改写从下次进入选人页起生效。");
         bool loadingSettings = true;
         bool updatingImage = false;
         var saveDelay = new System.Windows.Forms.Timer { Interval = 600 };

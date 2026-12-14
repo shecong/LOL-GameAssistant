@@ -51,6 +51,83 @@ public sealed record PenguLoaderActivation(bool? Activated, string Message)
     internal static bool MatchesDebugger(string? value, string core) =>
         string.Equals(value?.Trim(), $"rundll32 \"{core}\", #6000", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>读取全局加载入口（IFEO Debugger 原始值）。</summary>
+    internal static string? ReadDebugger()
+    {
+        try
+        {
+            using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+            using var key = machine.OpenSubKey(
+                @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\LeagueClientUx.exe");
+            return key?.GetValue("Debugger") as string;
+        }
+        catch (Exception error) when (error is UnauthorizedAccessException or System.Security.SecurityException
+            or IOException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>写入/清除全局加载入口；需要管理员权限。</summary>
+    internal static bool TryWriteDebugger(string? value, out string message)
+    {
+        try
+        {
+            using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+            using var key = machine.CreateSubKey(
+                @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\LeagueClientUx.exe",
+                writable: true);
+            if (string.IsNullOrWhiteSpace(value)) key.DeleteValue("Debugger", false);
+            else key.SetValue("Debugger", value, RegistryValueKind.String);
+            message = "加载入口已更新";
+            return true;
+        }
+        catch (Exception error) when (error is UnauthorizedAccessException or System.Security.SecurityException
+            or IOException or ArgumentException)
+        {
+            message = "写入加载入口需要管理员权限：" + error.Message;
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 按 Pengu Loader 官方做法注册全局加载入口：
+    /// HKLM\...\Image File Execution Options\LeagueClientUx.exe 的 Debugger = rundll32 "core.dll", #6000。
+    /// 需要管理员权限；客户端下次启动时生效。
+    /// </summary>
+    internal static bool TryActivate(string loaderDirectory, out string message)
+    {
+        if (string.IsNullOrWhiteSpace(loaderDirectory))
+        {
+            message = "尚未选择 Pengu Loader 目录";
+            return false;
+        }
+        string core = Path.Combine(loaderDirectory, "core.dll");
+        if (!File.Exists(core))
+        {
+            message = "缺少 core.dll，无法启用 Pengu Loader";
+            return false;
+        }
+        try
+        {
+            using (var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+            using (var key = machine.CreateSubKey(
+                @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\LeagueClientUx.exe",
+                writable: true))
+            {
+                key.SetValue("Debugger", $"rundll32 \"{core}\", #6000", RegistryValueKind.String);
+            }
+            message = "已启用 Pengu Loader，重启客户端后生效";
+            return true;
+        }
+        catch (Exception error) when (error is UnauthorizedAccessException or System.Security.SecurityException
+            or IOException or ArgumentException)
+        {
+            message = "启用 Pengu Loader 需要管理员权限，请以管理员身份运行助手：" + error.Message;
+            return false;
+        }
+    }
+
     internal static string? GetRegisteredCorePath(string? debugger)
     {
         string command = debugger?.Trim() ?? "";

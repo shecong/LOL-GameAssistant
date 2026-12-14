@@ -28,6 +28,8 @@ let lastIntentSkinId = '';
 let lastIntentAt = 0;
 let skinIntent = null;
 let hookState = { phase: 'idle' };
+let skinModes = { random: false, historic: false };
+let modeHotkeysInstalled = false;
 
 /**
  * Champion-select skin clicks end up as a PATCH on my-selection with selectedSkinId.
@@ -41,6 +43,7 @@ const INTENT_REPEAT_MS = 800;
 let intentMatches = 0;
 let intentRejected = 0;
 let intentLastMatch = 0;
+let lastNonBaseIntentAt = 0;
 
 function captureIntentBody(body) {
   if (!body) return;
@@ -54,6 +57,7 @@ function captureIntentBody(body) {
   if (skinId > 0) {
     intentMatches++;
     intentLastMatch = Date.now();
+    if (skinId % 1000 !== 0) lastNonBaseIntentAt = Date.now();
     writeSkinIntent(skinId, chromaId);
   } else {
     intentRejected++;
@@ -61,7 +65,7 @@ function captureIntentBody(body) {
 }
 
 function writeHookState(extra) {
-  hookState = Object.assign({ at: Date.now(), version: VERSION }, extra);
+  hookState = Object.assign({}, hookState, { at: Date.now(), version: VERSION }, extra);
   try { void reportRuntime(); } catch { /* ignore */ }
 }
 
@@ -220,6 +224,70 @@ function scanIntentWindows(win, depth, prefix, results) {
   }
 }
 
+/**
+ * Rose 的做法：在 champ-select 插件初始化后包住它的 socket。
+ * 1) skin-carousel-skins 事件里把皮肤标记为已解锁；
+ * 2) 选中未拥有皮肤后 5 秒内，跳过把 skin-selector-info 拉回基础皮肤的事件。
+ */
+let rcpHookState = 'pending';
+let rcpPatched = 0;
+
+function installChampSelectSocketHook() {
+  if (rcpHookState === 'ok' || rcpHookState === 'registered') return rcpHookState;
+  try {
+    if (!window.rcp || typeof window.rcp.postInit !== 'function') {
+      rcpHookState = 'waiting';
+      setTimeout(installChampSelectSocketHook, 500);
+      return rcpHookState;
+    }
+    window.rcp.postInit('rcp-fe-lol-champ-select', (api) => {
+      try {
+        const socket = api && api.champSelectBinding && api.champSelectBinding.socket
+          && api.champSelectBinding.socket._websocket;
+        if (!socket || typeof socket.onmessage !== 'function') {
+          rcpHookState = 'no-socket';
+          writeHookState({ rcp: rcpHookState });
+          return;
+        }
+        const parent = socket.onmessage;
+        socket.onmessage = function (event) {
+          try {
+            const text = event && typeof event.data === 'string' ? event.data : '';
+            if (text && text.indexOf('/lol-champ-select/v1/') >= 0) {
+              const payload = JSON.parse(text);
+              const body = Array.isArray(payload) ? payload[2] : null;
+              const uri = body && String(body.uri || '');
+              if (body && body.data && uri.indexOf('/skin-carousel-skins') >= 0 &&
+                  readConfig().unlockLockedSkins) {
+                unlockCarouselPayload(body.data);
+                rcpPatched++;
+                writeHookState({ rcp: 'ok', rcpPatched: rcpPatched });
+                return parent.call(this, { data: JSON.stringify(payload) });
+              }
+              if (body && body.data && uri.indexOf('/skin-selector-info') >= 0 &&
+                  Number(body.data.selectedSkinId || 0) % 1000 === 0 &&
+                  Date.now() - lastNonBaseIntentAt < 5000) {
+                return;
+              }
+            }
+          } catch { /* ignore */ }
+          return parent.call(this, event);
+        };
+        rcpHookState = 'ok';
+        writeHookState({ rcp: 'ok', rcpPatched: rcpPatched });
+      } catch {
+        rcpHookState = 'error';
+        writeHookState({ rcp: rcpHookState });
+      }
+    });
+    rcpHookState = 'registered';
+    writeHookState({ rcp: rcpHookState });
+    return rcpHookState;
+  } catch {
+    rcpHookState = 'blocked';
+    return rcpHookState;
+  }
+}
 function installSkinIntentHook() {
   writeHookState({ phase: 'enter' });
   const scan = () => {
@@ -316,6 +384,10 @@ function writeSkinIntent(skinId, chromaId) {
   lastIntentSkinId = intentKey;
   lastIntentAt = intentAt;
   skinIntent = { skinId, chromaId: chromaId || 0, championId: Math.floor(skinId / 1000), at: intentAt };
+  if (context?.fs?.write) {
+    try { void context.fs.write('skin-intent.json', JSON.stringify({ skinIntent })); } catch { /* ignore */ }
+  }
+  try { void reportRuntime(); } catch { /* ignore */ }
   try { localStorage.setItem('lol-game-assistant.skin-intent.v1', JSON.stringify(skinIntent)); } catch { /* ignore */ }
   writeHookState({
     phase: 'intent', skinId, chromaId: chromaId || 0,
@@ -1117,6 +1189,9 @@ export function load() {
   lifecycle++;
   writeHookState({ phase: 'load-start', frames: (() => { try { return window.frames.length; } catch { return -1; } })() });
   if (context?.visualControl) {
+    if (context?.fs?.write) {
+      try { void context.fs.write('runtime.json', JSON.stringify(runtimeSnapshot())); } catch { /* ignore */ }
+    }
     pollManagedConfig();
     configTimer = window.setInterval(pollManagedConfig, 1000);
   } else mountPanel();
@@ -1145,6 +1220,8 @@ export function load() {
   startPlayerStats();
   // 炫彩 UI 全部交还客户端，插件不再绘制。
   installSkinIntentHook();
+  installChampSelectSocketHook();
+  installModeHotkeys();
   document.addEventListener('click', onUnlockSkinClick, true);
   void detectMode();
   refreshTimer = window.setInterval(() => {
@@ -1479,8 +1556,26 @@ function updateStatus() {
   if (output.textContent !== text) output.textContent = text;
 }
 
+function writeSkinModes() {
+  if (!context?.fs?.write) return;
+  try { void context.fs.write('modes.json', JSON.stringify(skinModes)); } catch { /* ignore */ }
+}
+
+function installModeHotkeys() {
+  if (modeHotkeysInstalled) return;
+  modeHotkeysInstalled = true;
+  document.addEventListener('keydown', (event) => {
+    if (!event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === 'r' || event.key === 'R') { skinModes.random = !skinModes.random; writeSkinModes(); }
+    else if (event.key === 'h' || event.key === 'H') { skinModes.historic = !skinModes.historic; writeSkinModes(); }
+  }, true);
+}
+
 function reportRuntime() {
   if (context?.visualControl) {
+    if (context?.fs?.write) {
+      try { void context.fs.write('runtime.json', JSON.stringify(runtimeSnapshot())); } catch { /* ignore */ }
+    }
     try { heartbeatError = context.visualControl.reportStatus(JSON.stringify(runtimeSnapshot())) ? '' : '状态回传失败'; }
     catch { heartbeatError = '状态回传失败'; }
     return;

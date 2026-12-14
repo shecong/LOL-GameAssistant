@@ -5,7 +5,8 @@ namespace LOL_GameAssistant.Application.Skins;
 
 /// <summary>Skin pages share engine ownership, never catalog or selection state.</summary>
 public sealed class SkinEngineCoordinator(ISkinCoreService memory, ICslolSkinService files,
-    IApplicationSettingsStore settings, Func<bool> gameRunning, IForeignSkinService? foreign = null) : ISkinEngineCoordinator
+    IApplicationSettingsStore settings, Func<bool> gameRunning, IForeignSkinService? foreign = null,
+    Action? stopPatch = null) : ISkinEngineCoordinator
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
 
@@ -16,7 +17,10 @@ public sealed class SkinEngineCoordinator(ISkinCoreService memory, ICslolSkinSer
         SkinEngineMode.Memory => settings.Load().SkinEngineMode == SkinEngineMode.Memory && memory.Enabled,
         // 文件引擎的启停进程由 CSLOL 自己持有，这里只以保存的模式为准（保持原有语义）。
         SkinEngineMode.File => settings.Load().SkinEngineMode == SkinEngineMode.File,
-        SkinEngineMode.Foreign => foreign is not null && settings.Load().SkinEngineMode == SkinEngineMode.Foreign && foreign.Enabled,
+        // 落盘引擎没有常驻进程：开关状态就是保存的模式。
+        SkinEngineMode.Patch => settings.Load().SkinEngineMode == SkinEngineMode.Patch,
+        // 外服换肤同样走落盘引擎：开关状态由服务自己维护（模式 + 目录 + 标志）。
+        SkinEngineMode.Foreign => foreign?.Enabled == true,
         _ => false
     };
 
@@ -56,6 +60,7 @@ public sealed class SkinEngineCoordinator(ISkinCoreService memory, ICslolSkinSer
                 if (settings.Load().SkinEngineMode != mode) return;
                 // Stopping CSLOL only stops our overlay process; allow recovery even when the game has no window.
                 if (mode == SkinEngineMode.File) await StopFilesAsync().ConfigureAwait(false);
+                if (mode == SkinEngineMode.Patch) stopPatch?.Invoke();
                 if (mode == SkinEngineMode.Foreign && foreign is not null)
                     await foreign.SetEnabledAsync(false, token).ConfigureAwait(false);
                 await memory.SuspendAsync(token).ConfigureAwait(false);

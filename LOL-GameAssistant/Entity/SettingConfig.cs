@@ -38,6 +38,12 @@ namespace LOL_GameAssistant.Entity
         /// <summary>外服换肤开关与路径，独立于内存换肤。</summary>
         public bool ForeignSkinEnabled { get; set; }
         public string ForeignSkinGamePath { get; set; } = "";
+        /// <summary>随机皮肤：英雄锁定后从客户端自带皮肤里随机挑一套。</summary>
+        public bool RandomSkinEnabled { get; set; }
+        /// <summary>历史皮肤：优先使用该英雄上次应用成功的皮肤。</summary>
+        public bool HistoricSkinEnabled { get; set; }
+        /// <summary>落盘换肤的写盘阈值：倒计时剩多少毫秒写入（Rose 的 injection_threshold）。</summary>
+        public int SkinWriteThresholdMs { get; set; } = 750;
         public LOL_GameAssistant.Domain.Skins.SkinInjectionChannel ForeignSkinChannel { get; set; }
         public bool ForeignSkinKernelRelay { get; set; }
         public bool UnlimitedZoomEnabled { get; set; }
@@ -259,6 +265,7 @@ namespace LOL_GameAssistant.Entity
             else if (!Enum.IsDefined(SkinEngineMode)) SkinEngineMode = LOL_GameAssistant.Domain.Skins.SkinEngineMode.Memory;
             CslolGamePath ??= "";
             ForeignSkinGamePath ??= "";
+            SkinWriteThresholdMs = Math.Clamp(SkinWriteThresholdMs <= 0 ? 750 : SkinWriteThresholdMs, 350, 2000);
             if (SkinEngineMode != LOL_GameAssistant.Domain.Skins.SkinEngineMode.Memory) { SkinCoreEnabled = false; UnlimitedZoomEnabled = false; RankBorderAutoApplyEnabled = false; }
             if (SkinEngineMode != LOL_GameAssistant.Domain.Skins.SkinEngineMode.Foreign) ForeignSkinEnabled = false;
             if (!Enum.IsDefined(ForeignSkinChannel)) ForeignSkinChannel = LOL_GameAssistant.Domain.Skins.SkinInjectionChannel.Classic;

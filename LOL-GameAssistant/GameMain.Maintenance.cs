@@ -8,17 +8,45 @@ namespace LOL_GameAssistant;
 public partial class GameMain
 {
     private bool _shownForMaintenance, _appChecked;
+    private bool _startupUpdatePending, _updateSeen;
     private long _nextCatalogCheck;
 
     internal void ScheduleStartupMaintenance()
     {
+        if (!_shownForMaintenance) Activated += (_, _) => TryShowStartupUpdate();
         _shownForMaintenance = true;
         ScheduleMaintenance();
     }
 
+    internal void MarkUpdateSeen()
+    {
+        _updateSeen = true;
+        _startupUpdatePending = false;
+    }
+
+    internal void QueueStartupUpdate()
+    {
+        if (_updateSeen) return;
+        _startupUpdatePending = true;
+        TryShowStartupUpdate();
+    }
+
+    private bool CanRunMaintenance => _shownForMaintenance && !_connectionLost
+        && PerformanceManager.AllowMaintenance(gameFlowPhase);
+
+    private void TryShowStartupUpdate()
+    {
+        // 检查期间可能已进入对局或最小化到托盘，等阶段变化或窗口恢复后再提示。
+        if (!_startupUpdatePending || !CanRunMaintenance || IsDisposed || Disposing
+            || !Visible || WindowState == FormWindowState.Minimized || AppUpdateChecker.AvailableRelease == null) return;
+        MarkUpdateSeen();
+        AppUpdateChecker.ShowPrompt(this);
+    }
+
     private void ScheduleMaintenance()
     {
-        if (!_shownForMaintenance || _connectionLost || !PerformanceManager.AllowMaintenance(gameFlowPhase)) return;
+        if (!CanRunMaintenance) return;
+        TryShowStartupUpdate();
         _work.Start(GameWork.Catalog, PhaseToken, async token =>
         {
             await Task.Delay((int)Math.Clamp(_nextCatalogCheck - Environment.TickCount64, 4000, 300000), token);

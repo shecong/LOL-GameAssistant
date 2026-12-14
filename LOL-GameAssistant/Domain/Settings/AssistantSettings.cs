@@ -36,8 +36,17 @@ public sealed class AssistantSettings
 
     /// <summary>外服换肤是否启用（独立于内存换肤开关，二者共用同一内核但互斥）。</summary>
     public bool ForeignSkinEnabled { get; set; }
+    /// <summary>随机皮肤：英雄锁定后从客户端自带皮肤里随机挑一套（Rose 的 RandomSkin 行为）。</summary>
+    public bool RandomSkinEnabled { get; set; }
+    /// <summary>历史皮肤：优先使用该英雄上次应用成功的皮肤（Rose 的 HistoricMode 行为）。</summary>
+    public bool HistoricSkinEnabled { get; set; }
     /// <summary>外服 League of Legends 安装目录或 Game 目录；空表示自动检测。</summary>
     public string ForeignSkinGamePath { get; set; } = "";
+    /// <summary>
+    /// 落盘换肤的写盘阈值：选人倒计时剩多少毫秒把补丁写进 WAD（Rose 的 injection_threshold，0.35–2.0 秒）。
+    /// 写得太早会把游戏文件处于“已修改”状态的窗口拉长，默认 500ms。
+    /// </summary>
+    public int SkinWriteThresholdMs { get; set; } = 750;
     /// <summary>外服注入通道；Classic 为窗口钩子，另外两种需要已签名驱动。</summary>
     public LOL_GameAssistant.Domain.Skins.SkinInjectionChannel ForeignSkinChannel { get; set; }
     /// <summary>旧版布尔开关，仅用于迁移到 <see cref="ForeignSkinChannel"/>。</summary>
@@ -178,6 +187,7 @@ public sealed class AssistantSettings
         else if (!Enum.IsDefined(SkinEngineMode)) SkinEngineMode = LOL_GameAssistant.Domain.Skins.SkinEngineMode.Memory;
         CslolGamePath ??= "";
         ForeignSkinGamePath ??= "";
+        SkinWriteThresholdMs = Math.Clamp(SkinWriteThresholdMs <= 0 ? 750 : SkinWriteThresholdMs, 350, 2000);
         if (SkinEngineMode != LOL_GameAssistant.Domain.Skins.SkinEngineMode.Memory) { SkinCoreEnabled = false; UnlimitedZoomEnabled = false; RankBorderAutoApplyEnabled = false; }
         if (SkinEngineMode != LOL_GameAssistant.Domain.Skins.SkinEngineMode.Foreign) ForeignSkinEnabled = false;
         if (!Enum.IsDefined(ForeignSkinChannel)) ForeignSkinChannel = LOL_GameAssistant.Domain.Skins.SkinInjectionChannel.Classic;

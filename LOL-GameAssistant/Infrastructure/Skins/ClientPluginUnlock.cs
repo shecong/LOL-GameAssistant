@@ -29,7 +29,7 @@ public static class ClientPluginUnlock
 {
     public sealed record Target(string Plugin, string Title, ulong EntryHash,
         string KnownOriginalSha256, string KnownPatchedSha256, string EmbeddedResource,
-        int KnownPayloadLength, (string Old, string New)[] Anchors);
+        int KnownPayloadLength, (string Old, string New)[] Anchors, string? LegacyPatchedSha256 = null);
 
     public sealed record Outcome(string Plugin, string Title, bool Ok, string Message);
 
@@ -82,12 +82,14 @@ public static class ClientPluginUnlock
     [
         new("rcp-fe-lol-champ-select", "选人页插件包", 0x3e2f7f1cfed3f682,
             "C706025F4AE6303018A4AF080558B1D27A514B65169FB215162E00328C00C6A8",
-            "DBE362DC5F945BBED82D4A65D74AD17065276FEEACF011F532C1AEBC7D07D718",
-            "champ-select.zst", 1_723_384, ChampSelectAnchors),
+            "CF77B7EAFC921B86899F8343D532394BDFCE4B84D860DA3EB2E8CB401791C18F",
+            "champ-select.zst", 1_723_384, ChampSelectAnchors,
+            "DBE362DC5F945BBED82D4A65D74AD17065276FEEACF011F532C1AEBC7D07D718"),
         new("rcp-fe-lol-jade", "Jade 界面包", 0x63b1c7e55bed3614,
             "3441DA6E4B25FAE300D8E8B5A407809A358051C57E8026996908EE1348B7E18F",
-            "E83D1EBCBB562B0089289855237A736A1DD189D32CB5193B6273B9CA2573E26A",
-            "jade.zst", 1_040_016, JadeAnchors)
+            "64ED16CE2257361BFE96F63569D5CBFFF9C700D84FD10BC6756C7C923BA1580B",
+            "jade.zst", 1_040_016, JadeAnchors,
+            "E83D1EBCBB562B0089289855237A736A1DD189D32CB5193B6273B9CA2573E26A")
     ];
 
     private static readonly object StateGate = new();
@@ -95,16 +97,20 @@ public static class ClientPluginUnlock
     public static string? ResolveClientDirectory(string? gamePath)
     {
         if (string.IsNullOrWhiteSpace(gamePath)) return null;
-        string path = Path.GetFullPath(gamePath);
-        // 传进来的可能是游戏目录（…\Game）或客户端目录本身。
-        if (Directory.Exists(Path.Combine(path, "Plugins"))) return path;
-        string parent = Path.GetFullPath(Path.Combine(path, ".."));
-        string client = Path.Combine(parent, "LeagueClient");
-        if (Directory.Exists(Path.Combine(client, "Plugins"))) return client;
-        if (Directory.Exists(Path.Combine(path, "LeagueClient", "Plugins"))) return Path.Combine(path, "LeagueClient");
+        string current;
+        try { current = Path.GetFullPath(gamePath); }
+        catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException) { return null; }
+        if (File.Exists(current)) current = Path.GetDirectoryName(current) ?? "";
+        // 国服：安装根\LeagueClient\Plugins；外服：安装根\Plugins；也接受 Game 目录或 exe 路径。
+        for (int depth = 0; depth < 4 && !string.IsNullOrEmpty(current); depth++)
+        {
+            if (Directory.Exists(Path.Combine(current, "Plugins"))) return current;
+            string client = Path.Combine(current, "LeagueClient");
+            if (Directory.Exists(Path.Combine(client, "Plugins"))) return client;
+            current = Path.GetDirectoryName(current) ?? "";
+        }
         return null;
     }
-
     public static bool IsClientRunning()
     {
         foreach (string name in new[] { "LeagueClient", "LeagueClientUx", "LeagueClientUxRender" })
@@ -168,8 +174,10 @@ public static class ClientPluginUnlock
             }
             string sha = HashFile(path);
             state.TryGetValue(StateKey(clientDirectory, target), out BuildState? saved);
+            bool legacyPatched = target.LegacyPatchedSha256 is { } legacy && Matches(sha, legacy);
             string stateName =
-                Matches(sha, target.KnownPatchedSha256) || (saved != null && Matches(sha, saved.PatchedSha256)) ? "patched"
+                Matches(sha, target.KnownPatchedSha256) || legacyPatched
+                    || (saved != null && Matches(sha, saved.PatchedSha256)) ? "patched"
                 : Matches(sha, target.KnownOriginalSha256) || (saved != null && Matches(sha, saved.OfficialSha256)) ? "original"
                 : "unknown";
             result.Add((target, stateName, sha));
@@ -198,6 +206,18 @@ public static class ClientPluginUnlock
             byte[] source = File.ReadAllBytes(path);
             string sha = Convert.ToHexString(SHA256.HashData(source));
             state.TryGetValue(StateKey(clientDirectory, target), out BuildState? saved);
+            // 旧版补丁（头部校验没重算，客户端挂载会失败）：先按旧哈希还原成官方包，再重新构建。
+            if (target.LegacyPatchedSha256 is { } legacyPatched && Matches(sha, legacyPatched))
+            {
+                var restored = RestoreTarget(path, BackupPath(clientDirectory, target), target, null, legacyPatched);
+                if (!restored.Ok)
+                {
+                    outcomes.Add(restored);
+                    continue;
+                }
+                source = File.ReadAllBytes(path);
+                sha = Convert.ToHexString(SHA256.HashData(source));
+            }
             if (Matches(sha, target.KnownPatchedSha256) || (saved != null && Matches(sha, saved.PatchedSha256)))
             {
                 outcomes.Add(new Outcome(target.Plugin, target.Title, true, "已是最新补丁"));
@@ -265,6 +285,7 @@ public static class ClientPluginUnlock
                 outcomes.Add(new Outcome(target.Plugin, target.Title, false, error.Message));
             }
         }
+        if (outcomes.Any(item => item.Ok)) RecordApplied(clientDirectory);
         return outcomes;
     }
 
@@ -278,7 +299,7 @@ public static class ClientPluginUnlock
             string key = StateKey(clientDirectory, target);
             state.TryGetValue(key, out BuildState? saved);
             Outcome outcome = RestoreTarget(WadPath(clientDirectory, target), BackupPath(clientDirectory, target),
-                target, saved?.OfficialSha256, saved?.PatchedSha256);
+                target, saved?.OfficialSha256, saved?.PatchedSha256, target.LegacyPatchedSha256);
             outcomes.Add(outcome);
             if (outcome.Ok && saved != null)
             {
@@ -290,7 +311,7 @@ public static class ClientPluginUnlock
     }
 
     internal static Outcome RestoreTarget(string path, string backup, Target target,
-        string? expectedOriginalSha = null, string? expectedPatchedSha = null)
+        string? expectedOriginalSha = null, string? expectedPatchedSha = null, string? legacyPatchedSha = null)
     {
         string legacyBackup = path + ".sc-original";
         string legacyTemp = path + ".sc-temp";
@@ -305,7 +326,7 @@ public static class ClientPluginUnlock
             bool alreadyOriginal = Matches(current, original);
             if (!alreadyOriginal)
             {
-                if (!Matches(current, patched))
+                if (!Matches(current, patched) && (legacyPatchedSha is null || !Matches(current, legacyPatchedSha)))
                     return Result(false, "当前包不是已知补丁版，未覆盖；请在 WeGame 中修复游戏");
 
                 // 应用目录和客户端可能不在同一卷；校验同目录副本，再一次性替换目标。
@@ -323,7 +344,8 @@ public static class ClientPluginUnlock
                     }
                     if (!verified) return Result(false,
                         "原版备份对应旧客户端版本；请用 WeGame 修复游戏后重新解锁");
-                    if (!Matches(HashFile(path), patched))
+                    string after = HashFile(path);
+                    if (!Matches(after, patched) && (legacyPatchedSha is null || !Matches(after, legacyPatchedSha)))
                         return Result(false, "还原期间插件包发生变化，未覆盖；请重新检查");
                     File.Move(temp, path, overwrite: true);
                 }
@@ -524,6 +546,20 @@ public static class ClientPluginUnlock
         byte[] output = new byte[source.Length];
         Array.Copy(source, 0, output, 0, HeaderSize);
         Array.Copy(toc, 0, output, HeaderSize, toc.Length);
+        // 客户端挂载 WAD 时会校验头部校验和：按数据偏移升序拼接 32 字节条目后取 xxh64。
+        // 目标 chunk 的校验和变了，头部校验必须跟着重算，否则客户端直接 "Could not mount WadFile"。
+        var order = new int[count];
+        for (int index = 0; index < count; index++) order[index] = index;
+        Array.Sort(order, (left, right) =>
+        {
+            uint leftOffset = BitConverter.ToUInt32(toc, left * EntrySize + 8);
+            uint rightOffset = BitConverter.ToUInt32(toc, right * EntrySize + 8);
+            return leftOffset != rightOffset ? leftOffset.CompareTo(rightOffset) : left.CompareTo(right);
+        });
+        var orderedToc = new byte[count * EntrySize];
+        for (int index = 0; index < count; index++)
+            Array.Copy(toc, order[index] * EntrySize, orderedToc, index * EntrySize, EntrySize);
+        BitConverter.TryWriteBytes(output.AsSpan(260, 8), XxHash64.HashToUInt64(orderedToc));
         foreach (var (offset, sourceOffset, length) in writes)
             Array.Copy(source, sourceOffset, output, (int)offset, length);
         Array.Copy(compressed, 0, output, (int)targetOffset, compressed.Length);
@@ -548,6 +584,78 @@ public static class ClientPluginUnlock
                 return empty;
             }
         }
+    }
+
+    /// <summary>最近一次写入补丁的时间，用来判断运行中的客户端是不是在写入之前启动的。</summary>
+    public sealed record AppliedRecord(DateTimeOffset AppliedAt, string ClientDirectory);
+
+    public static void RecordApplied(string clientDirectory)
+    {
+        try
+        {
+            string file = Path.Combine(Path.GetDirectoryName(StateFile())!, "applied.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            string temp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllText(temp, JsonSerializer.Serialize(
+                    new AppliedRecord(DateTimeOffset.Now, Path.TrimEndingDirectorySeparator(Path.GetFullPath(clientDirectory))),
+                    new JsonSerializerOptions { WriteIndented = true }));
+                File.Move(temp, file, overwrite: true);
+            }
+            finally
+            {
+                if (File.Exists(temp)) File.Delete(temp);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+    }
+
+    public static DateTimeOffset? TryGetLastApplied(string clientDirectory)
+    {
+        try
+        {
+            string file = Path.Combine(Path.GetDirectoryName(StateFile())!, "applied.json");
+            if (!File.Exists(file)) return null;
+            var record = JsonSerializer.Deserialize<AppliedRecord>(File.ReadAllText(file));
+            if (record is null) return null;
+            string directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(clientDirectory));
+            return string.Equals(record.ClientDirectory, directory, StringComparison.OrdinalIgnoreCase)
+                ? record.AppliedAt
+                : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>正在运行的客户端里最早的那个进程启动时间（UTC）。</summary>
+    public static bool TryGetClientStartTime(out DateTime startUtc)
+    {
+        DateTime earliest = DateTime.MaxValue;
+        foreach (string name in new[] { "LeagueClient", "LeagueClientUx", "LeagueClientUxRender" })
+        {
+            var processes = System.Diagnostics.Process.GetProcessesByName(name);
+            try
+            {
+                foreach (var process in processes)
+                {
+                    try
+                    {
+                        DateTime start = process.StartTime.ToUniversalTime();
+                        if (start < earliest) earliest = start;
+                    }
+                    catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+                }
+            }
+            finally
+            {
+                foreach (var process in processes) process.Dispose();
+            }
+        }
+        startUtc = earliest;
+        return earliest != DateTime.MaxValue;
     }
 
     private static void SaveState(Dictionary<string, BuildState> state)

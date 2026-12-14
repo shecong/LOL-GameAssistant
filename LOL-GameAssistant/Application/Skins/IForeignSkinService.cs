@@ -1,47 +1,46 @@
-using LOL_GameAssistant.Domain.Skins;
+using LOL_GameAssistant.Application.ClientFeatures;
 
 namespace LOL_GameAssistant.Application.Skins;
 
+/// <summary>外服选人目录：当前选人阶段的英雄与客户端自带皮肤。</summary>
+public sealed record ForeignSkinCatalog(int ChampionId, string ChampionKey, string ChampionName,
+    IReadOnlyList<ForeignSkinCatalogEntry> Entries);
+
+public sealed record ForeignSkinCatalogEntry(int SkinId, int SkinNumber, string Name, bool IsBase,
+    bool IsChroma = false, int ParentSkinId = 0, bool Owned = false);
+
 /// <summary>
-/// 外服换肤引擎。与内存换肤共用 <see cref="ISkinCoreService"/> 内核，但强制走内核中继，
-/// 独立保存开关、目录与注入方式，便于外服（Vanguard）环境下单独启停。
+/// 外服换肤：与国服共用落盘 WAD 补丁引擎，只把游戏目录换成外服安装。
+/// 不再走内存内核或内核中继，因此也不需要注入通道。
 /// </summary>
 public interface IForeignSkinService
 {
     event Action? Changed;
 
+    /// <summary>已保存的模式是外服换肤且开关打开。</summary>
     bool Enabled { get; }
 
     bool Available { get; }
 
     ForeignSkinAvailability Availability { get; }
 
-    /// <summary>当前解析到的外服游戏目录（未检测到为空）。</summary>
     string GamePath { get; }
 
     ForeignSkinTarget Target { get; }
 
-    /// <summary>当前选择的注入通道。</summary>
-    SkinInjectionChannel Channel { get; }
-
-    /// <summary>Vanguard（vgc/vgk）是否运行中；为真时用户态注入必然被拒。</summary>
-    bool VanguardActive { get; }
-
-    /// <summary>面向界面的最近一次状态描述。</summary>
     string Status { get; }
 
-    /// <summary>写入并校验手动指定的安装目录或 Game 目录。</summary>
-    bool SetGamePath(string path);
+    string? LastError { get; }
 
-    void SetChannel(SkinInjectionChannel channel);
+    bool SetGamePath(string path);
 
     Task SetEnabledAsync(bool enabled, CancellationToken token = default);
 
-    Task<SkinCoreReply> GetCatalogAsync(CancellationToken token = default);
+    /// <summary>读取当前选人阶段的英雄与客户端自带皮肤；不在选人阶段返回 null。</summary>
+    Task<ForeignSkinCatalog?> ReadCatalogAsync(CancellationToken token = default);
 
-    Task<SkinCoreReply> ApplyAsync(string session, string entryId, CancellationToken token = default);
+    Task<ClientFeatureResult> ApplyAsync(int championId, int skinId, int chromaId,
+        CancellationToken token = default, bool allowWhileRunning = false);
 
-    Task<SkinCoreReply> RestoreAsync(string session, CancellationToken token = default);
-
-    void InvalidateSession();
+    ClientFeatureResult Restore(string reason);
 }

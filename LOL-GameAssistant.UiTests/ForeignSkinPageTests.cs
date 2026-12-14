@@ -1,4 +1,5 @@
-﻿using LOL_GameAssistant.Application.Settings;
+using LOL_GameAssistant.Application.ClientFeatures;
+using LOL_GameAssistant.Application.Settings;
 using LOL_GameAssistant.Application.Skins;
 using LOL_GameAssistant.BaseViewForm;
 using LOL_GameAssistant.Domain.Settings;
@@ -7,7 +8,7 @@ using Xunit;
 
 namespace LOL_GameAssistant.UiTests;
 
-/// <summary>外服换肤页：启用开关走协调器、失败时回退、通道与目录状态可读。</summary>
+/// <summary>外服换肤页：开关走协调器、失败回退、目录状态可读、目录来自客户端皮肤并写入所选皮肤。</summary>
 public sealed class ForeignSkinPageTests
 {
     [Fact]
@@ -15,9 +16,8 @@ public sealed class ForeignSkinPageTests
             {
                 var engines = new Engines();
                 var foreign = new Foreign();
-                var settings = new Settings();
                 using var host = new Form { ClientSize = new Size(1100, 820), ShowInTaskbar = false };
-                using var page = new ForeignSkinForm(foreign, engines, settings);
+                using var page = new ForeignSkinForm(foreign, engines, new Settings());
                 host.Controls.Add(page); host.Show();
 
                 var toggle = Find<AntdUI.Switch>(page, "ForeignSkinEnabled");
@@ -33,11 +33,9 @@ public sealed class ForeignSkinPageTests
     [Fact]
     public void FailedEnableRevertsSwitch() => MatchListScrollingTests.OnUiThread(() =>
             {
-                var engines = new Engines { FailWith = "foreign_skin_game_running" };
-                var foreign = new Foreign();
-                var settings = new Settings();
+                var engines = new Engines { FailWith = "请先退出对局，再启用外服换肤。" };
                 using var host = new Form { ClientSize = new Size(1100, 820), ShowInTaskbar = false };
-                using var page = new ForeignSkinForm(foreign, engines, settings);
+                using var page = new ForeignSkinForm(new Foreign(), engines, new Settings());
                 host.Controls.Add(page); host.Show();
 
                 var toggle = Find<AntdUI.Switch>(page, "ForeignSkinEnabled");
@@ -48,7 +46,7 @@ public sealed class ForeignSkinPageTests
             });
 
     [Fact]
-    public void PageShowsDetectedExecutableAndChannel() => MatchListScrollingTests.OnUiThread(() =>
+    public void PageShowsDetectedExecutable() => MatchListScrollingTests.OnUiThread(() =>
             {
                 var foreign = new Foreign { DetectedPath = @"E:\game\Riot Games\League of Legends\Game\League of Legends.exe" };
                 using var host = new Form { ClientSize = new Size(1100, 820), ShowInTaskbar = false };
@@ -56,21 +54,35 @@ public sealed class ForeignSkinPageTests
                 host.Controls.Add(page); host.Show();
 
                 Assert.Contains("League of Legends.exe", Find<AntdUI.Label>(page, "ForeignSkinStatus").Text);
-                Assert.Equal(0, Find<AntdUI.Select>(page, "ForeignSkinChannel").SelectedIndex);
                 Assert.Equal("外服换肤", Heading(page));
             });
 
     [Fact]
-    public void SelectingChannelPersistsThroughService() => MatchListScrollingTests.OnUiThread(() =>
+    public void CatalogComesFromClientAndAppliesSelectedSkin() => MatchListScrollingTests.OnUiThread(() =>
             {
-                var foreign = new Foreign();
+                var engines = new Engines();
+                engines.SelectAsync(SkinEngineMode.Foreign).GetAwaiter().GetResult();
+                var foreign = new Foreign
+                {
+                    DetectedPath = @"E:\game\Riot Games\League of Legends\Game\League of Legends.exe",
+                    Catalog = new ForeignSkinCatalog(875, "Sett", "瑟提",
+                    [
+                        new ForeignSkinCatalogEntry(875000, 0, "瑟提", true),
+                        new ForeignSkinCatalogEntry(875001, 1, "至尊 瑟提", false)
+                    ])
+                };
                 using var host = new Form { ClientSize = new Size(1100, 820), ShowInTaskbar = false };
-                using var page = new ForeignSkinForm(foreign, new Engines(), new Settings());
+                using var page = new ForeignSkinForm(foreign, engines, new Settings());
                 host.Controls.Add(page); host.Show();
 
-                Find<AntdUI.Select>(page, "ForeignSkinChannel").SelectedIndex = (int)SkinInjectionChannel.KernelCallbackTable;
+                Find<AntdUI.Button>(page, "ForeignSkinRefresh").PerformClick();
+                var skins = Find<AntdUI.Select>(page, "ForeignSkinCatalog");
+                Assert.Equal(2, skins.Items.Count);
 
-                Assert.Equal(SkinInjectionChannel.KernelCallbackTable, foreign.Channel);
+                skins.SelectedIndex = 1;
+                Find<AntdUI.Button>(page, "ForeignSkinApply").PerformClick();
+                Assert.Equal(875001, foreign.AppliedSkinId);
+                Assert.Equal(875, foreign.AppliedChampionId);
             });
 
     private static string Heading(Control page) =>
@@ -101,7 +113,7 @@ public sealed class ForeignSkinPageTests
 
         public Task SetEnabledAsync(SkinEngineMode mode, bool enabled, CancellationToken token = default)
         {
-            if (enabled && FailWith is { } code) throw new SkinCoreException(code);
+            if (enabled && FailWith is { } message) throw new InvalidOperationException(message);
             Last = mode;
             if (enabled) SwitchedTo = mode;
             _mode = enabled ? mode : SkinEngineMode.None;
@@ -120,33 +132,40 @@ public sealed class ForeignSkinPageTests
     private sealed class Foreign : IForeignSkinService
     {
         public string DetectedPath { get; init; } = "";
+        public ForeignSkinCatalog? Catalog { get; init; }
+        public int AppliedChampionId { get; private set; }
+        public int AppliedSkinId { get; private set; }
         public event Action? Changed;
         public bool Enabled { get; private set; }
         public bool Available => DetectedPath.Length > 0;
         public ForeignSkinAvailability Availability => Available ? ForeignSkinAvailability.Available : ForeignSkinAvailability.GamePathMissing;
         public string GamePath => DetectedPath.Length > 0 ? Path.GetDirectoryName(DetectedPath)! : "";
         public ForeignSkinTarget Target => DetectedPath.Length > 0
-            ? new ForeignSkinTarget(GamePath, DetectedPath, "16.23.1", true)
+            ? new ForeignSkinTarget(GamePath, DetectedPath, "16.24.1", true)
             : ForeignSkinTarget.Empty;
-        public SkinInjectionChannel Channel { get; private set; } = SkinInjectionChannel.Classic;
-        public bool VanguardActive => false;
         public string Status => Available ? "已识别外服客户端。" : "尚未检测到外服客户端。";
+        public string? LastError => null;
 
         public bool SetGamePath(string path) { Changed?.Invoke(); return Available; }
-        public void SetChannel(SkinInjectionChannel channel) { Channel = channel; Changed?.Invoke(); }
+
         public Task SetEnabledAsync(bool enabled, CancellationToken token = default)
         {
             Enabled = enabled;
             Changed?.Invoke();
             return Task.CompletedTask;
         }
-        public Task<SkinCoreReply> GetCatalogAsync(CancellationToken token = default) =>
-            Task.FromResult(new SkinCoreReply { Session = "fake", Model = "Ornn", Entries = [] });
-        public Task<SkinCoreReply> ApplyAsync(string session, string entryId, CancellationToken token = default) =>
-            Task.FromResult(new SkinCoreReply { Session = session, Ok = true, StateVerified = true });
-        public Task<SkinCoreReply> RestoreAsync(string session, CancellationToken token = default) =>
-            Task.FromResult(new SkinCoreReply { Session = session, Ok = true });
-        public void InvalidateSession() { }
+
+        public Task<ForeignSkinCatalog?> ReadCatalogAsync(CancellationToken token = default) => Task.FromResult(Catalog);
+
+        public Task<ClientFeatureResult> ApplyAsync(int championId, int skinId, int chromaId,
+            CancellationToken token = default, bool allowWhileRunning = false)
+        {
+            AppliedChampionId = championId;
+            AppliedSkinId = skinId;
+            return Task.FromResult(ClientFeatureResult.Success("已写入"));
+        }
+
+        public ClientFeatureResult Restore(string reason) => ClientFeatureResult.Success("已还原");
     }
 
     private sealed class Settings : IApplicationSettingsStore

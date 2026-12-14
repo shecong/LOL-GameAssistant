@@ -7,7 +7,8 @@ public enum SkinEngineMode
 {
     Memory = 0,
     File = 1,
-    // 2 是已移除的资源包引擎，Normalize 会把历史值 2 归零，外服换肤固定使用 4。
+    /// <summary>落盘 WAD 补丁：把客户端自带的皮肤定义重键成基础皮肤，游戏退出后还原。</summary>
+    Patch = 2,
     None = 3,
     Foreign = 4
 }
