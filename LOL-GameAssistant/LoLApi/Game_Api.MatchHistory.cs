@@ -23,7 +23,7 @@ namespace LOL_GameAssistant.LoLApi
         /// 获取指定召唤师的比赛记录（支持本地分页区间）。
         /// </summary>
         public static async Task<GameHeadModel.MatchHistoryResponse?> GetUserGame(string? puuid, string? begIndex = null, string? endIndex = null,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default, bool preferRosterPreview = false)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (string.IsNullOrEmpty(puuid)) return null;
@@ -31,7 +31,8 @@ namespace LOL_GameAssistant.LoLApi
                 end - (int.TryParse(begIndex, out int begin) ? begin : 0) + 1 >= 100;
             return await MatchHistoryRequestPolicy.Shared.ExecuteAsync(
                 token => ReadUserGamePageAsync(puuid, begIndex, endIndex, token), cancellationToken,
-                requestTimeout: largeBatch ? MatchDataPolicy.SummaryTimeout : null).ConfigureAwait(false);
+                requestTimeout: largeBatch ? MatchDataPolicy.SummaryTimeout : null,
+                preferRosterPreview: preferRosterPreview).ConfigureAwait(false);
         }
 
         private static async Task<GameHeadModel.MatchHistoryResponse?> ReadUserGamePageAsync(
@@ -41,13 +42,25 @@ namespace LOL_GameAssistant.LoLApi
             try
             {
                 HttpClientHelper client = new HttpClientHelper();
-                using Stream? responseStream = await client.GetRequiredAsync(
-                    $"/lol-match-history/v1/products/lol/{puuid}/matches?begIndex={begIndex ?? "0"}&endIndex={endIndex ?? "9999"}",
-                    cancellationToken: cancellationToken).ConfigureAwait(false);
+                long responseStarted = HistoryTiming.Start();
+                Stream? body;
+                try
+                {
+                    body = await client.GetRequiredAsync(
+                        $"/lol-match-history/v1/products/lol/{puuid}/matches?begIndex={begIndex ?? "0"}&endIndex={endIndex ?? "9999"}",
+                        cancellationToken: cancellationToken).ConfigureAwait(false);
+                }
+                finally { HistoryTiming.End(responseStarted, "lcu", "response"); }
+                using Stream? responseStream = body;
                 cancellationToken.ThrowIfCancellationRequested();
                 if (responseStream == null) return null;
-                return await responseStream.ReadAsJsonAsync<GameHeadModel.MatchHistoryResponse>(cancellationToken)
-                    .ConfigureAwait(false);
+                long parsing = HistoryTiming.Start();
+                try
+                {
+                    return await responseStream.ReadAsJsonAsync<GameHeadModel.MatchHistoryResponse>(cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                finally { HistoryTiming.End(parsing, "lcu", "read-and-parse"); }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {

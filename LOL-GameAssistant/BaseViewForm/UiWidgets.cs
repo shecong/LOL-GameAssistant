@@ -143,13 +143,10 @@ namespace LOL_GameAssistant.BaseViewForm
     }
 
     /// <summary>
-    /// 加载微光动画占位。
+    /// 静态骨架占位；加载期间不为每张卡片启动重绘计时器。
     /// </summary>
     public class ShimmerPanel : Control
     {
-        private readonly System.Windows.Forms.Timer _timer;
-        private float _offset;
-
         /// <summary>初始化 ShimmerPanel 的实例状态。</summary>
         public ShimmerPanel()
         {
@@ -157,15 +154,7 @@ namespace LOL_GameAssistant.BaseViewForm
                 ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             BackColor = Color.FromArgb(238, 240, 244);
-            _timer = new System.Windows.Forms.Timer { Interval = 30 };
-            _timer.Tick += (_, _) =>
-            {
-                _offset += 9f;
-                if (_offset > Width + 160) _offset = -160;
-                Invalidate();
-            };
-            _timer.Start();
-            Disposed += (_, _) => _timer.Dispose();
+            AccessibleName = "正在加载战绩";
         }
 
         /// <summary>绘制当前控件的自定义外观。</summary>
@@ -189,13 +178,6 @@ namespace LOL_GameAssistant.BaseViewForm
             using var baseBrush = new SolidBrush(Color.FromArgb(226, 229, 234));
             g.FillRectangle(baseBrush, 10, y, Math.Max(40f, width), height);
 
-            var rect = new Rectangle((int)_offset - 70, y, 140, height);
-            using var shine = new LinearGradientBrush(
-                rect,
-                Color.FromArgb(0, 255, 255, 255),
-                Color.FromArgb(170, 255, 255, 255),
-                LinearGradientMode.Horizontal);
-            g.FillRectangle(shine, rect);
         }
     }
 

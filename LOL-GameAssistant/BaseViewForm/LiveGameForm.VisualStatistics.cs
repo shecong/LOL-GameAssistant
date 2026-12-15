@@ -13,6 +13,9 @@ public partial class LiveGameForm
     private HashSet<string> _visualStatisticsPlayers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, PenguPlayerStatistic> _visualStatistics = new(StringComparer.Ordinal);
     private int _visualStatisticsQueue;
+    private readonly object _visualWriteGate = new();
+    private bool _visualWriterRunning, _visualWritePending;
+    private PenguPlayerStatistics? _queuedVisualStatistics;
 
     private bool PrepareVisualStatistics(
         IEnumerable<(string Puuid, string Name, int ChampionId, string Position, bool IsBot)> team1,
@@ -39,12 +42,36 @@ public partial class LiveGameForm
 
     private void PublishVisualStatistics()
     {
-        try
+        if (_services.PublishVisualStatistics == null) return;
+        PenguPlayerStatistics? snapshot = _visualStatisticsContext.Length == 0 ? null :
+            new(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), _visualStatisticsQueue, _visualStatisticsAllies,
+                new Dictionary<string, PenguPlayerStatistic>(_visualStatistics));
+        lock (_visualWriteGate)
         {
-            new PenguVisualSettingsService(() => _services.PenguPlugin.PluginsDirectory).PublishStatistics(
-                _visualStatisticsContext.Length == 0 ? null : new(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                    _visualStatisticsQueue, _visualStatisticsAllies, new Dictionary<string, PenguPlayerStatistic>(_visualStatistics)));
+            _queuedVisualStatistics = snapshot; // latest-only, including phase clears
+            _visualWritePending = true;
+            if (_visualWriterRunning) return;
+            _visualWriterRunning = true;
         }
-        catch (Exception error) { RuntimeDiagnostics.WriteException(error); }
+        _ = Task.Run(WriteVisualStatisticsAsync);
+    }
+
+    private async Task WriteVisualStatisticsAsync()
+    {
+        var publish = _services.PublishVisualStatistics;
+        if (publish == null) return;
+        while (true)
+        {
+            await Task.Delay(120).ConfigureAwait(false);
+            PenguPlayerStatistics? snapshot;
+            lock (_visualWriteGate)
+            {
+                if (!_visualWritePending) { _visualWriterRunning = false; return; }
+                snapshot = _queuedVisualStatistics;
+                _visualWritePending = false;
+            }
+            try { publish(snapshot); }
+            catch (Exception error) { RuntimeDiagnostics.WriteException(error); }
+        }
     }
 }

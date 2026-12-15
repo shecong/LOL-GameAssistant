@@ -22,14 +22,14 @@ internal sealed class BattleOverlayHistoryLoader(IMatchHistoryService history)
         DateTimeOffset AcquiredAt, bool FromCache)> LoadAsync(GameTeamMember member, ActiveGameSnapshot session, CancellationToken token)
     {
         int generation = Volatile.Read(ref _generation);
-        var snapshot = await _repository.GetBatchAsync(member.Puuid, token);
+        var snapshot = await _repository.GetBatchAsync(member.Puuid, token, limit: MatchDataPolicy.LiveSummaryLimit);
         // Retry unavailable or stale data; an empty but successful history is valid.
         for (int retry = 1; retry <= 2 && (!snapshot.Available || snapshot.IsStale); retry++)
         {
             if (generation != Volatile.Read(ref _generation)) break;
             await Task.Delay(TimeSpan.FromSeconds(retry), token);
             if (generation != Volatile.Read(ref _generation)) break;
-            snapshot = await _repository.GetBatchAsync(member.Puuid, token);
+            snapshot = await _repository.GetBatchAsync(member.Puuid, token, limit: MatchDataPolicy.LiveSummaryLimit);
         }
         var games = LOL_GameAssistant.Domain.LiveGame.BattleHistoryStatistics.SelectWindow(snapshot.Data?.Games?.Games ?? []);
         return (games, snapshot.Available, snapshot.Available && !snapshot.IsStale,

@@ -72,6 +72,9 @@ internal static class PerformanceManager
     public static bool NeedsRoster(RuntimeMode mode, bool announce) =>
         mode is RuntimeMode.Draft or RuntimeMode.Interactive || mode == RuntimeMode.Silent && announce;
 
+    public static bool HasRosterConsumer(GameFlowPhase phase, bool visible, bool gameKda, bool draftKda) =>
+        visible || phase == GameFlowPhase.InProgress && gameKda || phase == GameFlowPhase.ChampSelect && draftKda;
+
     public static bool AllowMaintenance(GameFlowPhase phase) => phase is
         GameFlowPhase.Closed or GameFlowPhase.None or GameFlowPhase.Lobby or GameFlowPhase.EndOfGame;
 }

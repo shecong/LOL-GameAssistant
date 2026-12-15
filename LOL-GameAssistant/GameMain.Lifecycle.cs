@@ -57,29 +57,17 @@ namespace LOL_GameAssistant
 
         private void StopPhaseDataLoad() => _work.Stop(GameWork.Roster);
 
-        private async Task LoadPhaseDataAsync(GameFlowPhase expectedPhase, CancellationToken cancellationToken)
+        private Task LoadPhaseDataAsync(GameFlowPhase expectedPhase, CancellationToken cancellationToken)
         {
-            try
+            bool playing = expectedPhase == GameFlowPhase.InProgress;
+            return _roster.RefreshUntilReadyAsync(playing, () =>
             {
-                bool playing = expectedPhase == GameFlowPhase.InProgress;
-                int[] delays = playing ? [1000, 2500, 6000, 12000, 24000, 45000, 60000] : [0, 1500, 4500];
-                foreach (int delay in delays)
-                {
-                    if (delay > 0) await Task.Delay(delay, cancellationToken);
-                    if (IsDisposed || cancellationToken.IsCancellationRequested || gameFlowPhase != expectedPhase) return;
-                    if (playing)
-                    {
-                        var settings = _settingsStore.ReadRuntime();
-                        if (!PerformanceManager.NeedsRoster(PerformanceManager.Mode(gameFlowPhase, IsLiveGamePageVisible), settings.GameKdaAnnouncementEnabled)) return;
-                        if (!liveGameForm.NeedsGameAssessmentRoster) return;
-                    }
-                    await liveGameForm.AddView(force: !playing);
-                }
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                // 正常阶段切换；不允许上一局的延迟加载覆盖新阵容。
-            }
+                if (IsDisposed || cancellationToken.IsCancellationRequested || gameFlowPhase != expectedPhase) return false;
+                var settings = _settingsStore.ReadRuntime();
+                return PerformanceManager.HasRosterConsumer(expectedPhase, IsLiveGamePageVisible,
+                    settings.GameKdaAnnouncementEnabled, settings.ChampSelectKdaAnnouncementEnabled) &&
+                    (!playing || liveGameForm.NeedsGameAssessmentRoster);
+            }, liveGameForm.AddView, cancellationToken);
         }
 
         /// <summary>
@@ -299,7 +287,7 @@ namespace LOL_GameAssistant
                     {
                         // Do not delay entering the game for the LCU roster.
                         await Task.Delay(1000, token);
-                        var data = await _lobbyService.GetCurrentSessionAsync(token);
+                        var data = await _roster.ReadSessionAsync(token);
                         if (data is { GameId: > 0 } && !token.IsCancellationRequested)
                             await TransitionAsync("InProgress", expected: revision, gameId: data.GameId);
                     });

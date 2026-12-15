@@ -1,5 +1,20 @@
 # 更新说明
 
+## 2026-12-15 · 换肤核心加载阶段不再因 game_window_not_ready 停读
+
+- 现场：用户截图「经典模式（原有核心）」页面，选人阶段显示 `Rumble · 英雄已锁定 · 32 个皮肤`，
+  进入游戏后日志报 `换肤核心 | 请求失败 / 游戏窗口仍在加载（尺寸未就绪）/ 错误码：game_window_not_ready`。
+  窗口识别为 `selected_by_process` + `RiotWindowClass`，但 `client_width=120, client_height=0, visible=false`，
+  即仍在加载界面，3 秒等待超时后返回。
+- 根因：classic skin core 的 `game_window_not_ready` 是在 26.1211.1 加入的加载门（3 秒等待），
+  `SkinToolsForm.RefreshAsync` 的自动重读名单和 `NativeSkinCoreTransport` 的加载态判定仍只有
+  `game_window_not_found`/超时等旧错误码，catalog 第一次失败后 `_retryCatalogRead=false`，不再重试，
+  于是面板直接报错、不会等到游戏窗口就绪后再读目录和应用上次皮肤。
+- 修复：把 `game_window_not_ready` 加入 `SkinToolsForm` 的 catalog 重试与加载中文案、
+  `NativeSkinCoreTransport` 的加载态瞬态判定、`RankBorderLoadingCoordinator` 的加载等待、
+  相机轮询的加载态判定，并补充 `ShowError` 映射。
+- 编译通过（0 警告 0 错误）。
+
 ## 2026-12-14 · 大外壳走 Global 借位（修复「换第二个皮肤失效」）
 
 - 现场：同一局选人里先点 110060/110069 正常，再点 110053 时日志报

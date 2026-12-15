@@ -367,10 +367,12 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
                 // A timeout during the loading screen is normal: the injected core is not
                 // pumping messages yet. Keep retrying instead of failing the panel.
                 bool loadingTimeout = ex is SkinCoreException { OutcomeUnknown: false } timeout &&
-                    timeout.Code is "core_response_timeout" or "request_expired" or "host_response_timeout";
+                    timeout.Code is "game_window_not_ready" or "core_response_timeout" or "request_expired"
+                        or "host_response_timeout";
                 _retryCatalogRead = !catalogRead && ex is SkinCoreException { OutcomeUnknown: false } error &&
-                    error.Code is "game_window_not_found" or "local_player_unavailable" or "profile_code_not_ready"
-                        or "core_response_timeout" or "request_expired" or "host_response_timeout";
+                    error.Code is "game_window_not_found" or "game_window_not_ready" or "local_player_unavailable"
+                        or "profile_code_not_ready" or "core_response_timeout" or "request_expired"
+                        or "host_response_timeout";
                 ResetSession();
                 if (loadingTimeout)
                 {
@@ -477,6 +479,7 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
                 "kernel_protocol_mismatch" => "驱动协议版本不匹配，请安装配套版本的驱动。",
                 "kernel_submit_failed" => "驱动未接受请求，本次未执行换肤。",
                 "game_window_not_found" => "未检测到游戏对局，请进入游戏后刷新。",
+                "game_window_not_ready" => "游戏窗口仍在加载（尺寸未就绪），进入对局画面后会自动重试读取。",
                 "independent_game_version_not_supported" => "当前游戏版本尚未适配，已停止调用。",
                 "profile_signature_missing" => "当前版本缺少可验证的定位特征。请查看诊断中的具体功能并更新定位规则。",
                 "profile_signature_ambiguous" => "当前版本的定位结果不唯一，已停止操作。请更新定位规则。",

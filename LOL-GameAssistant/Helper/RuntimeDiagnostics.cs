@@ -20,7 +20,25 @@ public static class RuntimeDiagnostics
     public static void SetEnabled(bool enabled) => Interlocked.Exchange(ref _enabled, enabled ? 1 : 0);
 
     private static readonly ConcurrentDictionary<string, DiagnosticEntry> Entries = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly object LogSync = new();
+    private static long _droppedLogs;
+    internal static long DroppedLogEntries => Interlocked.Read(ref _droppedLogs);
+    private static readonly System.Threading.Channels.Channel<(DateTimeOffset At, string Text)> LogQueue =
+        System.Threading.Channels.Channel.CreateBounded<(DateTimeOffset, string)>(
+            new System.Threading.Channels.BoundedChannelOptions(256) { SingleReader = true,
+                FullMode = System.Threading.Channels.BoundedChannelFullMode.DropOldest },
+            _ => Interlocked.Increment(ref _droppedLogs));
+    private static readonly Lazy<Task> LogWriter = new(() => Task.Run(async () =>
+    {
+        await foreach (var entry in LogQueue.Reader.ReadAllAsync().ConfigureAwait(false))
+            WriteLog(entry.At, entry.Text);
+    }));
+
+    internal static void FlushOnExit()
+    {
+        if (!LogWriter.IsValueCreated) return;
+        LogQueue.Writer.TryComplete();
+        try { LogWriter.Value.Wait(TimeSpan.FromMilliseconds(250)); } catch { }
+    }
 
     private static readonly string LogPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -144,20 +162,23 @@ public static class RuntimeDiagnostics
     /// <summary>将诊断文本追加到日志文件。</summary>
     private static void AppendLog(string value)
     {
+        if (!Enabled) return;
+        if (LogQueue.Writer.TryWrite((DateTimeOffset.Now, value))) _ = LogWriter.Value;
+    }
+
+    private static void WriteLog(DateTimeOffset at, string value)
+    {
         try
         {
             string safe = Regex.Replace(value,
                 @"(?i)(bearer\s+|basic\s+|api[_-]?key\s*[:=]\s*|token\s*[:=]\s*)[^\s&]+",
                 "$1[REDACTED]");
             if (safe.Length > 4000) safe = safe[..4000] + "…";
-            lock (LogSync)
-            {
-                if (!Enabled) return;
-                Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
-                if (File.Exists(LogPath) && new FileInfo(LogPath).Length > 1024 * 1024)
-                    File.Move(LogPath, LogPath + ".old", overwrite: true);
-                File.AppendAllText(LogPath, $"[{DateTimeOffset.Now:O}] {safe}{Environment.NewLine}");
-            }
+            if (!Enabled) return;
+            Directory.CreateDirectory(Path.GetDirectoryName(LogPath)!);
+            if (File.Exists(LogPath) && new FileInfo(LogPath).Length > 1024 * 1024)
+                File.Move(LogPath, LogPath + ".old", overwrite: true);
+            File.AppendAllText(LogPath, $"[{at:O}] {safe}{Environment.NewLine}");
         }
         catch { /* 诊断日志不能影响主流程。 */ }
     }

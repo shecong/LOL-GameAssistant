@@ -6,7 +6,7 @@ namespace LOL_GameAssistant.Application.Matches;
 internal sealed class MatchHistoryRequestPolicy
 {
     internal static MatchHistoryRequestPolicy Shared { get; } = new();
-    private readonly SemaphoreSlim _gate;
+    private readonly MatchReadPriorityGate _gate;
     private readonly TimeSpan _requestTimeout;
     private readonly Func<CancellationToken, Task> _backoff;
     internal Action<string>? Diagnostic { get; set; }
@@ -14,23 +14,26 @@ internal sealed class MatchHistoryRequestPolicy
     internal MatchHistoryRequestPolicy(int concurrency = MatchDataPolicy.SummaryConcurrency, TimeSpan? requestTimeout = null,
         Func<CancellationToken, Task>? backoff = null)
     {
-        _gate = new(concurrency, concurrency);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(concurrency);
+        _gate = new(concurrency);
         _requestTimeout = requestTimeout ?? MatchDataPolicy.SmallRequestTimeout;
         _backoff = backoff ?? (token => Task.Delay(TimeSpan.FromMilliseconds(350), token));
     }
 
     internal async Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> request, CancellationToken token,
-        TimeSpan? requestTimeout = null)
+        TimeSpan? requestTimeout = null, bool preferRosterPreview = false)
     {
         for (int attempt = 0; ; attempt++)
         {
             token.ThrowIfCancellationRequested();
             var elapsed = System.Diagnostics.Stopwatch.StartNew();
-            await _gate.WaitAsync(token).ConfigureAwait(false);
+            long queueStarted = HistoryTiming.Start();
+            await _gate.EnterAsync(preferRosterPreview && attempt == 0, token).ConfigureAwait(false);
             long queued = elapsed.ElapsedMilliseconds;
             bool retry = false;
             try
             {
+                HistoryTiming.End(queueStarted, "lcu", preferRosterPreview && attempt == 0 ? "preview-queue" : "queue");
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
                 timeout.CancelAfter(requestTimeout ?? _requestTimeout);
                 try
@@ -51,11 +54,17 @@ internal sealed class MatchHistoryRequestPolicy
             }
             finally
             {
-                _gate.Release();
+                _gate.Exit();
                 Diagnostic?.Invoke($"摘要尝试 {attempt + 1} · 排队 {queued}ms · 请求 {elapsed.ElapsedMilliseconds - queued}ms · 重试 {retry}");
             }
             // Release capacity while backing off so other players can load their lists.
-            if (retry) await _backoff(token).ConfigureAwait(false);
+            if (retry)
+            {
+                HistoryTiming.Retry("lcu", "backoff");
+                long backoffStarted = HistoryTiming.Start();
+                try { await _backoff(token).ConfigureAwait(false); }
+                finally { HistoryTiming.End(backoffStarted, "lcu", "backoff"); }
+            }
         }
     }
 

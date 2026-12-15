@@ -95,20 +95,39 @@ public partial class LivePlayerForm
         HistoryFilter = filter;
         UpdateLayoutStats();
         _layoutHistorySource = null;
-        if (_historySnapshot?.Data is { } history) RenderVisibleHistory(history);
+        if (DecodedHistory() is { } history) RenderVisibleHistory(history);
+        else if (_previewPage.Count != 0)
+        {
+            _previewRows = LiveHistorySelection.Select(_previewPage, filter, _currentQueueId, _currentGameMode);
+            if (_previewRows.Count > 0) RenderVisibleHistory(null, preview: true);
+            else { ShowShimmer(); OverviewChanged?.Invoke(this, EventArgs.Empty); }
+        }
     }
 
-    private Application.Matches.PlayerHistorySnapshot? _layoutHistorySource;
+    private Application.Matches.PlayerHistorySnapshot? _layoutHistorySource, _decodedFor;
+    private MatchHistoryResponse? _decodedHistory;
+
+    private MatchHistoryResponse? DecodedHistory()
+    {
+        if (!ReferenceEquals(_decodedFor, _historySnapshot))
+        {
+            _decodedFor = _historySnapshot;
+            _decodedHistory = _historySnapshot?.Data;
+        }
+        return _decodedHistory;
+    }
     private IReadOnlyList<MatchHistoryGame> _layoutHistory = [];
+    private IReadOnlyList<MatchHistoryGame> _previewPage = [], _previewRows = [];
 
     internal IReadOnlyList<MatchHistoryGame> LayoutHistory
     {
         get
         {
+            if (_historySnapshot == null) return _previewRows;
             if (_layoutHistorySource != _historySnapshot)
             {
                 _layoutHistorySource = _historySnapshot;
-                _layoutHistory = _historySnapshot?.Data?.Games is { } page
+                _layoutHistory = DecodedHistory()?.Games is { } page
                     ? LiveHistorySelection.Select(page.Games, HistoryFilter, _currentQueueId, _currentGameMode) : [];
             }
             return _layoutHistory;

@@ -92,7 +92,7 @@ public sealed class NativeSkinCoreTransport(string directory, bool kernelRelay =
         }
         // Reporting must never replace the original transport failure.
         bool loadingCommand = arguments.Count > 0 && arguments[0] is "rank-border-auto" or "camera-status" or "camera" or "camera-view" or "catalog" or "status";
-        bool transient = error.Code is "game_window_not_found" or "rank_border_not_ready" or "rank_border_loading_assets_unavailable"
+        bool transient = error.Code is "game_window_not_found" or "game_window_not_ready" or "rank_border_not_ready" or "rank_border_loading_assets_unavailable"
             or "camera_unavailable" or "camera_view_unavailable" or "core_response_timeout" or "request_expired";
         bool expectedLoadingWait = loadingCommand && !error.OutcomeUnknown && transient;
         try { if (!expectedLoadingWait) diagnostic?.Invoke(error); }

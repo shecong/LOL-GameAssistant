@@ -15,6 +15,9 @@ public partial class LiveGameForm
     private IReadOnlyList<MatchHistoryGame>? _ownEncounterHistory;
     private bool _ownEncounterUnavailable;
     private CancellationTokenSource? _encounterRead;
+    private IReadOnlyList<MatchHistoryGame>? _lastEncounterInput;
+    private string? _lastEncounterOwner;
+    private bool _lastEncounterUnavailable;
 
     private void ResetEncounterHistory()
     {
@@ -26,7 +29,9 @@ public partial class LiveGameForm
         _ownEncounterUnavailable = false;
     }
 
-    private void UpdateRecentEncounters()
+    private void UpdateRecentEncounters() => UpdateRecentEncountersFor(null);
+
+    private void UpdateRecentEncountersFor(HashSet<LivePlayerForm>? dirty)
     {
         if (IsDisposed) return;
         var cards = panelTeam1.Controls.OfType<LivePlayerForm>().Concat(panelTeam2.Controls.OfType<LivePlayerForm>()).ToArray();
@@ -41,7 +46,7 @@ public partial class LiveGameForm
         if (ownHistory == null && (_ownEncounterUnavailable || ownCard?.RecentEncounterUnavailable == true) && !string.IsNullOrWhiteSpace(_encounterSelfPuuid))
         {
             // A shared retry may have succeeded after an earlier failure. Recover from it.
-            var snapshot = PlayerHistoryRepository.For(_matchHistoryService).Peek(_encounterSelfPuuid);
+            var snapshot = PlayerHistoryRepository.For(_matchHistoryService).Peek(_encounterSelfPuuid, MatchDataPolicy.LiveSummaryLimit);
             if (snapshot?.Available == true)
             {
                 ownHistory = _ownEncounterHistory = LivePlayerForm.SelectEncounterHistory(snapshot.Data!);
@@ -55,8 +60,16 @@ public partial class LiveGameForm
         // The read may complete synchronously from the shared repository.
         ownHistory ??= _ownEncounterHistory;
         bool ownUnavailable = ownHistory == null && (ownCard?.RecentEncounterUnavailable ?? _ownEncounterUnavailable);
-        foreach (var card in cards) card.UpdateRecentEncounter(_encounterSelfPuuid, ownHistory, ownUnavailable);
-        SyncDisplayLayout();
+        bool ownChanged = !ReferenceEquals(_lastEncounterInput, ownHistory) ||
+            _lastEncounterOwner != owner || _lastEncounterUnavailable != ownUnavailable;
+        _lastEncounterInput = ownHistory;
+        _lastEncounterOwner = owner;
+        _lastEncounterUnavailable = ownUnavailable;
+        var ownIds = ownHistory?.Select(game => game.GameId).ToHashSet();
+        foreach (var card in cards)
+            if (dirty == null || ownChanged || dirty.Contains(card))
+                card.UpdateRecentEncounterWithIds(_encounterSelfPuuid, ownIds, ownUnavailable);
+        SyncDisplayLayout(ownChanged ? null : dirty);
     }
 
     private async Task ReadOwnEncounterHistoryAsync(string puuid, string owner)
@@ -65,7 +78,7 @@ public partial class LiveGameForm
         _encounterRead = cancellation;
         try
         {
-            var snapshot = await PlayerHistoryRepository.For(_matchHistoryService).GetBatchAsync(puuid, cancellation.Token);
+            var snapshot = await PlayerHistoryRepository.For(_matchHistoryService).GetBatchAsync(puuid, cancellation.Token, limit: MatchDataPolicy.LiveSummaryLimit);
             if (IsDisposed || owner != _encounterHistoryOwner || _encounterRead != cancellation) return;
             _ownEncounterHistory = snapshot.Available ? LivePlayerForm.SelectEncounterHistory(snapshot.Data!) : null;
             _ownEncounterUnavailable = !snapshot.Available;
@@ -124,10 +137,10 @@ public partial class LiveGameForm
         }
         Configure(headerTeam1, lblTeamTitle1, _teamOverview1, Color.FromArgb(74, 180, 255));
         Configure(headerTeam2, lblTeamTitle2, _teamOverview2, Color.FromArgb(255, 149, 162));
-        panelTeam1.ControlAdded += (_, _) => UpdateTeamOverview();
-        panelTeam2.ControlAdded += (_, _) => UpdateTeamOverview();
-        panelTeam1.ControlRemoved += (_, _) => UpdateTeamOverview();
-        panelTeam2.ControlRemoved += (_, _) => UpdateTeamOverview();
+        panelTeam1.ControlAdded += (_, _) => { if (!_changingTeams && !Disposing) UpdateTeamOverview(); };
+        panelTeam2.ControlAdded += (_, _) => { if (!_changingTeams && !Disposing) UpdateTeamOverview(); };
+        panelTeam1.ControlRemoved += (_, _) => { if (!_changingTeams && !Disposing) UpdateTeamOverview(); };
+        panelTeam2.ControlRemoved += (_, _) => { if (!_changingTeams && !Disposing) UpdateTeamOverview(); };
         UpdateTeamOverview();
     }
 
@@ -143,13 +156,18 @@ public partial class LiveGameForm
 
     private void UpdateTeamOverview()
     {
+        UpdateOverviewLabels();
+        SyncDisplayLayout();
+    }
+
+    private void UpdateOverviewLabels()
+    {
         _teamOverview1.Text = DescribeTeam(panelTeam1.Controls.OfType<LivePlayerForm>());
         _teamOverview2.Text = DescribeTeam(panelTeam2.Controls.OfType<LivePlayerForm>());
         int count = panelTeam1.Controls.OfType<LivePlayerForm>().Count() + panelTeam2.Controls.OfType<LivePlayerForm>().Count();
         _gameSubtitle.Text = count == 0 ? "等待进入大厅、选人或对局" : $"{_modeDescription}  |  {panelTeam1.Controls.OfType<LivePlayerForm>().Count()}v{panelTeam2.Controls.OfType<LivePlayerForm>().Count()}  |  {count} 名玩家  |  {(_historyFilter == LOL_GameAssistant.Domain.Matches.LiveHistoryFilter.CurrentMode ? "每人当前模式最近 10 场" : "每人最近 10 场战绩")}";
         _teamQueueTip.SetToolTip(lblGameInfo, _gameSubtitle.Text);
         _teamOverview1.ForeColor = _teamOverview2.ForeColor = _gameSubtitle.ForeColor = UiTheme.Palette.TextSecondary;
-        SyncDisplayLayout();
     }
 
     private sealed class TeamCrest : Control

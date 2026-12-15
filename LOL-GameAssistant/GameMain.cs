@@ -67,6 +67,7 @@ namespace LOL_GameAssistant
         private bool _readyCheckDeclinedByUser;
         private bool _restoringFromTray;
         private bool _startupCompleted;
+        private readonly System.Windows.Forms.Timer _pageRefresh = new() { Interval = 100 };
         private readonly WindowHoldController _windowHoldController;
         private readonly QuickMessageSenderController _quickMessageController;
         private bool _autoClientLaunchAttempted;
@@ -232,7 +233,9 @@ namespace LOL_GameAssistant
             _match = match ?? MatchServices.Default;
             _lounge = _shell.CreateLoungeClient();
             _chatWidthCalibrator = new(settingsStore);
-            liveGameForm = new(lobbyService, _match.PlayerProfileService, championSelectService, settings: settingsStore, services: _live);
+            _roster = new(lobbyService);
+            liveGameForm = new(lobbyService, _match.PlayerProfileService, championSelectService, settings: settingsStore,
+                services: _live, roster: _roster);
             home = new HomeForm(infoMsg);
             _eventStream = eventStream;
             _connectionMonitor = new LeagueClientConnectionMonitor(eventStream, RuntimeDiagnostics.WriteException);
@@ -300,6 +303,7 @@ namespace LOL_GameAssistant
                 _diagnosticsForm?.Dispose();
                 _settingForm?.Dispose();
                 _lounge.Dispose();
+                _pageRefresh.Dispose();
                 _loungeOnlineTimer.Dispose();
                 _jungleRoute?.Dispose();
                 _windowLifetime.Cancel();
@@ -319,7 +323,8 @@ namespace LOL_GameAssistant
             if (changes.HasFlag(SettingsChange.Overlays)) _overlays.Apply(gameFlowPhase, config);
             if (changes.HasFlag(SettingsChange.Refresh))
                 liveGameForm.ConfigureAutoRefresh(config.AutoRefresh, config.AutoRefreshIntervalSeconds);
-            if (changes.HasFlag(SettingsChange.Announcements) && _startupCompleted) liveGameForm.RefreshKdaAnnouncements();
+            if (changes.HasFlag(SettingsChange.Announcements) && _startupCompleted)
+            { liveGameForm.RefreshKdaAnnouncements(); liveGameForm.NotifyRosterActivity(); }
             if (changes.HasFlag(SettingsChange.Recommendations)) ApplyRecommendationSettings(config);
             if (changes.HasFlag(SettingsChange.Builds)) coachForm.RefreshOpggAvailability();
             if (!changes.HasFlag(SettingsChange.Appearance)) return;
@@ -400,15 +405,18 @@ namespace LOL_GameAssistant
             // 托盘与窗口事件先挂好：它们不依赖 LCU/网络，
             // 若放在 await 之后，客户端探测卡住时这段时间窗口既没有托盘图标也没有关闭拦截。
             InitializeTray();
-            VisibleChanged += (_, _) => { UpdateTrayVisibility(); UpdateLoungeMessageActivity(); };
+            VisibleChanged += (_, _) => { UpdateTrayVisibility(); UpdateLoungeMessageActivity(); liveGameForm.NotifyRosterActivity(); };
             FormClosing += GameMain_FormClosing;
             Resize += GameMain_Resize;
+            Deactivate += (_, _) => liveGameForm.NotifyRosterActivity();
             Activated += (_, _) =>
             {
+                liveGameForm.NotifyRosterActivity();
                 if (_startupCompleted && IsLiveGamePageVisible && liveGameForm.NeedsGameAssessmentRoster)
                     _ = liveGameForm.AddView();
             };
             tabs1.SelectedIndexChanged += Tabs1_SelectedIndexChanged;
+            _pageRefresh.Tick += RefreshSelectedPage;
 
             // 设置页并不一定会被用户打开；在主窗体启动时立即恢复已保存的快捷键，
             // 使快捷消息不依赖设置页的 Load 事件才开始注册。
@@ -490,10 +498,11 @@ namespace LOL_GameAssistant
         private void Tabs1_SelectedIndexChanged(object? sender, EventArgs e)
         {
             UpdateLoungeMessageActivity();
+            liveGameForm.NotifyRosterActivity();
             // 记录切换耗时（覆盖 AntdUI 异步 ShowPage 的重新停靠与布局），用于判断切页成本。
             long switchStarted = Environment.TickCount64;
             int switchIndex = tabs1.SelectedIndex;
-            if (IsHandleCreated)
+            if (RuntimeDiagnostics.Enabled && IsHandleCreated)
                 BeginInvoke(new Action(() =>
                 {
                     if (IsDisposed) return;
@@ -502,9 +511,23 @@ namespace LOL_GameAssistant
                     RuntimeDiagnostics.Report("界面性能 · 切换页面", "完成",
                         $"{page} · 耗时 {(int)(Environment.TickCount64 - switchStarted)} ms");
                 }));
+            // Let the new page paint first. A quick pass over a tab should not enqueue
+            // roster reads, recommendation work or a replay of every player result.
+            _pageRefresh.Stop();
+            if (switchIndex == LiveGameTabIndex || switchIndex == CoachTabIndex)
+                _pageRefresh.Start();
+        }
+
+        private void RefreshSelectedPage(object? sender, EventArgs e)
+        {
+            _pageRefresh.Stop();
+            if (IsDisposed || Disposing || !Visible || WindowState == FormWindowState.Minimized) return;
             if (tabs1.SelectedIndex == LiveGameTabIndex)
             {
-                _ = liveGameForm.AddView(force: true);
+                if (!IsLiveGamePageVisible) return;
+                _ = liveGameForm.AddView();
+                if (gameFlowPhase is GameFlowPhase.ChampSelect or GameFlowPhase.InProgress)
+                    StartPhaseDataLoad(gameFlowPhase);
             }
             else if (tabs1.SelectedIndex == CoachTabIndex)
             {
@@ -558,11 +581,13 @@ namespace LOL_GameAssistant
         /// 因此启动或重连时可能一直停在旧值，导致"刷新"按钮点了没反应。
         /// </summary>
         internal long GameFlowRevision => _lifecycle.Revision;
+        private readonly LiveRosterCoordinator _roster;
 
         private void PresentPhase()
         {
-            _lobbyService.InvalidateSession();
+            _roster.InvalidateSession();
             _live.LiveClientGameStateService.Invalidate();
+            liveGameForm.NotifyRosterActivity();
             if (_loungeOpened) UpdateLoungeMessageActivity();
             _shell.SkinIntentAutoApply.SetPhase(gameFlowPhase);
             ScheduleMaintenance();
@@ -846,9 +871,16 @@ namespace LOL_GameAssistant
             _overlays.ShowBattle(bounds, _settingsStore.ReadRuntime().BattleOverlayHotkey);
 
         /// <summary>最小化时隐藏到托盘。</summary>
+        private FormWindowState? _rosterWindowState;
+
         private void GameMain_Resize(object? sender, EventArgs e)
         {
             UpdateLoungeMessageActivity();
+            if (_rosterWindowState != WindowState)
+            {
+                _rosterWindowState = WindowState;
+                liveGameForm.NotifyRosterActivity();
+            }
             // 从托盘恢复时会先改 WindowState 再 Show()，这一瞬间不能把窗口又藏回去
             if (!_startupCompleted || _restoringFromTray) return;
 

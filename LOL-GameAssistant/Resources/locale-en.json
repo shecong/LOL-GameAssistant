@@ -887,6 +887,8 @@
   "界面语言：": "Interface language:",
   "界面主题": "Interface theme",
   "界面主题：": "Interface theme:",
+  "AntdUI 动画：": "AntdUI animations:",
+  "开启 AntdUI 控件动画，保存后立即生效；不影响自绘特效和游戏内浮窗。": "Enable AntdUI control animations immediately. This does not affect custom effects or in-game overlays.",
   "金币 -": "gold coins -",
   "金币 {player.GoldEarned:N0}（队内均值 {avgGold:N0}）": "Gold coins {player.GoldEarned:N0} (team average {avgGold:N0})",
   "金币 {stats?.goldEarned ?? 0}": "Gold coins {stats?.goldEarned ?? 0}",

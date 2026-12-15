@@ -13,6 +13,7 @@ internal static class LegacySettingsMapper
         var settings = new AssistantSettings
         {
             ThemeMode = source.ThemeMode,
+            AntdUiAnimationsEnabled = source.AntdUiAnimationsEnabled,
             WallpaperEnabled = source.WallpaperEnabled,
             WallpaperId = source.WallpaperId,
             WallpaperName = source.WallpaperName,
@@ -126,6 +127,7 @@ internal static class LegacySettingsMapper
         var settings = new SettingConfig
         {
             ThemeMode = source.ThemeMode,
+            AntdUiAnimationsEnabled = source.AntdUiAnimationsEnabled,
             WallpaperEnabled = source.WallpaperEnabled,
             WallpaperId = source.WallpaperId,
             WallpaperName = source.WallpaperName,

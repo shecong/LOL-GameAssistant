@@ -6,7 +6,7 @@ using Newtonsoft.Json.Linq;
 namespace LOL_GameAssistant.Infrastructure.Sgp;
 
 /// <summary>SGP SUMMARY 同时提供列表及完整参赛统计；DETAILS 是时间线，不能当作赛后详情。</summary>
-public sealed class SgpMatchHistoryService : IMatchHistoryService, ILocalCacheStore
+public sealed class SgpMatchHistoryService : IMatchHistoryService, ILocalCacheStore, IProgressiveMatchHistoryService
 {
     private readonly SgpClient client;
 
@@ -27,7 +27,11 @@ public sealed class SgpMatchHistoryService : IMatchHistoryService, ILocalCacheSt
     private readonly Dictionary<(string? LoginPlatform, string Platform, long Id), MatchDetail> _summaries = [];
     private int _generation;
 
-    public async Task<MatchHistoryResponse?> GetPageAsync(string puuid, int beginIndex, int endIndex, CancellationToken cancellationToken = default)
+    public Task<MatchHistoryResponse?> GetPageAsync(string puuid, int beginIndex, int endIndex, CancellationToken cancellationToken = default) =>
+        GetPageAsync(puuid, beginIndex, endIndex, null, cancellationToken);
+
+    public async Task<MatchHistoryResponse?> GetPageAsync(string puuid, int beginIndex, int endIndex,
+        Action<IReadOnlyList<MatchHistoryGame>>? preview, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(puuid)) throw new ArgumentException("缺少玩家标识。", nameof(puuid));
         if (beginIndex < 0 || endIndex < beginIndex || (long)endIndex - beginIndex >= MaximumGames)
@@ -40,16 +44,22 @@ public sealed class SgpMatchHistoryService : IMatchHistoryService, ILocalCacheSt
         var ids = new HashSet<long>();
         int consumed = 0, missing = 0;
         bool hasMore = true;
+        bool liveSummary = preview != null && beginIndex == 0 && count == MatchDataPolicy.LiveSummaryLimit;
         // 页码定位的是服务端原始记录，不是过滤后可读对局的位置。
         while (consumed < count)
         {
             if (session != PlayerHistorySession.Key) throw new OperationCanceledException("客户端会话已变化。");
-            int take = Math.Min(100, count - consumed);
+            // Start the live summary with 50 records for fast first paint.
+            // The next page fills the rest of the 100-record live budget.
+            bool firstLivePage = liveSummary && consumed == 0;
+            int take = Math.Min(firstLivePage ? 50 : 100, count - consumed);
             int offset = checked(beginIndex + consumed);
             var result = await client.ReadAsync(context,
-                $"/match-history-query/v1/products/lol/player/{Uri.EscapeDataString(puuid)}/SUMMARY?startIndex={offset}&count={take}", false, cancellationToken).ConfigureAwait(false);
+                $"/match-history-query/v1/products/lol/player/{Uri.EscapeDataString(puuid)}/SUMMARY?startIndex={offset}&count={take}", false, cancellationToken,
+                preferRosterPreview: firstLivePage).ConfigureAwait(false);
             if (session != PlayerHistorySession.Key) throw new OperationCanceledException("客户端会话已变化。");
             if (result["games"] is not JArray rows || rows.Count > take) throw new IOException("SGP 战绩分页响应无效。");
+            long mapping = HistoryTiming.Start();
             int rowIndex = offset;
             foreach (var row in rows)
             {
@@ -74,23 +84,34 @@ public sealed class SgpMatchHistoryService : IMatchHistoryService, ILocalCacheSt
                     missing++;
                     continue;
                 }
-                var mapped = SgpMatchMapper.Map(row, context.Platform);
-                mapped.Summary.HistoryIndex = historyIndex;
-                mapped.Summary.IsCrossRegion = mapped.Detail.IsCrossRegion = context.IsCrossRegion;
-                if (!ids.Add(mapped.Summary.GameId)) throw new IOException("SGP 返回重复对局，已停止分页，避免重复数据。");
-                if (mapped.Summary.GetParticipant(puuid) == null) throw new IOException("SGP 对局中找不到请求的玩家。");
-                games.Add(mapped.Summary);
+                MatchHistoryGame summary;
+                MatchDetail? detail = null;
+                if (liveSummary) summary = SgpMatchMapper.MapSummary(row, context.Platform);
+                else (summary, detail) = SgpMatchMapper.Map(row, context.Platform);
+                summary.HistoryIndex = historyIndex;
+                summary.IsCrossRegion = context.IsCrossRegion;
+                if (!ids.Add(summary.GameId)) throw new IOException("SGP 返回重复对局，已停止分页，避免重复数据。");
+                if (summary.GetParticipant(puuid) == null) throw new IOException("SGP 对局中找不到请求的玩家。");
+                games.Add(summary);
+                if (detail == null) continue; // Live cards load full details only when requested.
+                detail.IsCrossRegion = context.IsCrossRegion;
                 lock (_sync)
                 {
-                    if (_generation == generation)
+                    if (_generation == generation && session == PlayerHistorySession.Key)
                     {
                         if (_summaries.Count >= 1000) _summaries.Clear();
-                        _summaries[(context.LoginPlatform, context.Platform, mapped.Detail.GameId)] = mapped.Detail;
+                        _summaries[(context.LoginPlatform, context.Platform, detail.GameId)] = detail;
                     }
                 }
             }
+            HistoryTiming.End(mapping, "sgp", "map");
             consumed += rows.Count;
             if (rows.Count < take) { hasMore = false; break; }
+            if (offset == beginIndex && consumed < count && games.Count > 0 && preview != null)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (session == PlayerHistorySession.Key) preview(games.ToArray());
+            }
         }
         // SGP has no total count. GameCount is a pagination lower bound (one next-page sentinel).
         return new MatchHistoryResponse

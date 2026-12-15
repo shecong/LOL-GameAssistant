@@ -7,7 +7,7 @@ namespace LOL_GameAssistant;
 
 public partial class GameMain
 {
-    private bool _shownForMaintenance, _appChecked;
+    private bool _shownForMaintenance, _appChecked, _penguCheckCompleted;
     private bool _startupUpdatePending, _updateSeen;
     private long _nextCatalogCheck;
 
@@ -54,15 +54,26 @@ public partial class GameMain
             await Task.Run(() => AugmentCatalog.RunUpdatesAsync(
                 message => RuntimeDiagnostics.Report("增幅对照表", "自动更新", message), token), token);
         });
-        if (_appChecked) return;
+        if (_appChecked && _penguCheckCompleted) return;
         _work.Start(GameWork.Updates, PhaseToken, async token =>
         {
             // Give startup phase synchronisation priority over optional update probes.
             await Task.Delay(3000, token);
             token.ThrowIfCancellationRequested();
-            _penguStartupCheck ??= CheckForPenguUpdateAsync(_shell.PenguLocalLoader);
-            _appChecked = true;
-            await AppUpdateChecker.CheckAsync(this, _shell.UpdateReleaseService, automatic: true);
+            if (!_penguCheckCompleted)
+                _penguStartupCheck = CheckPenguAsync(token);
+            if (!_appChecked)
+                _appChecked = await AppUpdateChecker.CheckAsync(this, _shell.UpdateReleaseService,
+                    automatic: true, cancellationToken: token);
+            if (_penguStartupCheck is { } pending) await pending;
+            token.ThrowIfCancellationRequested();
+
+            async Task<Application.ClientFeatures.PenguGiteeRelease?> CheckPenguAsync(CancellationToken phase)
+            {
+                var result = await CheckForPenguUpdateAsync(_shell.PenguLocalLoader, phase);
+                if (!phase.IsCancellationRequested) _penguCheckCompleted = true;
+                return result;
+            }
         });
     }
 }

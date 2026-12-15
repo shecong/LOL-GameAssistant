@@ -11,6 +11,7 @@ public sealed class AssistantSettings
 {
     /// <summary>界面配色：跟随系统、浅色或深色。</summary>
     public string ThemeMode { get; set; } = "System";
+    public bool AntdUiAnimationsEnabled { get; set; }
     public bool WallpaperEnabled { get; set; }
     public string WallpaperId { get; set; } = "";
     public string WallpaperName { get; set; } = "";

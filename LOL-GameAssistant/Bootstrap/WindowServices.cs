@@ -40,7 +40,9 @@ internal sealed record LivePageServices(
     IRankedStatsService RankedStatsService,
     IPenguPluginService PenguPlugin)
 {
-    internal static LivePageServices Default { get; } = new(
+    internal Action<Infrastructure.Pengu.PenguPlayerStatistics?>? PublishVisualStatistics { get; init; }
+
+    internal static LivePageServices Default { get; } = new LivePageServices(
         AppCompositionRoot.LiveClientGameStateService,
         AppCompositionRoot.Automation,
         AppCompositionRoot.ChampionSelectChatService,
@@ -48,7 +50,10 @@ internal sealed record LivePageServices(
         AppCompositionRoot.ProfileIconService,
         AppCompositionRoot.GameAssetService,
         AppCompositionRoot.RankedStatsService,
-        AppCompositionRoot.PenguPlugin);
+        AppCompositionRoot.PenguPlugin)
+    {
+        PublishVisualStatistics = AppCompositionRoot.CreateVisualStatisticsPublisher(AppCompositionRoot.PenguPlugin)
+    };
 }
 
 internal sealed record ShellServices(

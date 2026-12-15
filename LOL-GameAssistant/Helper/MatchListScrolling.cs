@@ -16,13 +16,18 @@ internal static class MatchListScrolling
         {
             // ClientSize 已扣除可见滚动条，不再重复减去滚动条宽度。
             int width = Math.Max(1, panel.ClientSize.Width - inset * 2);
-            foreach (Control row in rows) row.Width = width;
+            foreach (Control row in rows) if (row.Width != width) row.Width = width;
             int contentHeight = inset + rows.Sum(row => row.Height + gap);
-            panel.AutoScrollMinSize = new Size(0, contentHeight);
-            width = Math.Max(1, panel.ClientSize.Width - inset * 2);
-            foreach (Control row in rows) row.Width = width;
-            contentHeight = inset + rows.Sum(row => row.Height + gap);
-            panel.AutoScrollMinSize = new Size(0, contentHeight);
+            var extent = new Size(0, contentHeight);
+            if (panel.AutoScrollMinSize != extent) panel.AutoScrollMinSize = extent;
+            int settledWidth = Math.Max(1, panel.ClientSize.Width - inset * 2);
+            if (width != settledWidth)
+            {
+                foreach (Control row in rows) if (row.Width != settledWidth) row.Width = settledWidth;
+                contentHeight = inset + rows.Sum(row => row.Height + gap);
+                extent = new Size(0, contentHeight);
+                if (panel.AutoScrollMinSize != extent) panel.AutoScrollMinSize = extent;
+            }
 
             int anchorY = inset;
             foreach (Control row in rows)
@@ -32,11 +37,13 @@ internal static class MatchListScrolling
             }
             int targetOffset = previousOffset == 0 || anchor == null ? previousOffset : anchorY - anchorTop;
             targetOffset = Math.Clamp(targetOffset, 0, Math.Max(0, contentHeight - panel.ClientSize.Height));
-            panel.AutoScrollPosition = new Point(0, targetOffset);
+            if (panel.AutoScrollPosition.Y != -targetOffset)
+                panel.AutoScrollPosition = new Point(0, targetOffset);
             int y = inset + panel.AutoScrollPosition.Y;
             foreach (Control row in rows)
             {
-                row.Location = new Point(inset, y);
+                var location = new Point(inset, y);
+                if (row.Location != location) row.Location = location;
                 y += row.Height + gap;
             }
         }
@@ -72,8 +79,9 @@ internal static class MatchListScrolling
         remainder %= SystemInformation.MouseWheelScrollDelta;
         int offset = -panel.AutoScrollPosition.Y;
         int next = Math.Clamp(offset - pixels, 0, maximum);
+        if (next == offset) return;
         panel.AutoScrollPosition = new Point(0, next);
-        if (panel is MatchFlowPanel team && next != offset) team.RevealScrollBar();
+        if (panel is MatchFlowPanel team) team.RevealScrollBar();
     }
 }
 
@@ -107,7 +115,7 @@ internal class MatchFlowPanel : FlowLayoutPanel
     public MatchFlowPanel()
     {
         DoubleBuffered = true;
-        _idle.Tick += (_, _) => { _idle.Stop(); Invalidate(); };
+        _idle.Tick += (_, _) => { _idle.Stop(); InvalidateIndicator(); };
         Scroll += (_, e) =>
         {
             if (e.Type != ScrollEventType.EndScroll) RevealScrollBar();
@@ -143,8 +151,11 @@ internal class MatchFlowPanel : FlowLayoutPanel
         if (IsDisposed || !VerticalScroll.Visible) return;
         _idle.Stop();
         _idle.Start();
-        Invalidate();
+        InvalidateIndicator();
     }
+
+    private void InvalidateIndicator() =>
+        Invalidate(new Rectangle(Math.Max(0, ClientSize.Width - 4), 0, 4, ClientSize.Height));
 
     protected override void OnPaint(PaintEventArgs e)
     {

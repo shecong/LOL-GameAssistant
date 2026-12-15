@@ -61,7 +61,7 @@ public sealed class RankBorderLoadingCoordinator(ISkinCoreService core, Func<Ass
                 ? "已在加载阶段更新自己的段位边框，资源状态回读一致；实际画面仍需确认。"
                 : "本局边框结果未确认，停止自动操作，不重复提交。");
         }
-        catch (SkinCoreException error) when (!error.OutcomeUnknown && error.Code is "game_window_not_found" or "rank_border_not_ready" or "rank_border_loading_assets_unavailable")
+        catch (SkinCoreException error) when (!error.OutcomeUnknown && error.Code is "game_window_not_found" or "game_window_not_ready" or "rank_border_not_ready" or "rank_border_loading_assets_unavailable")
         { Publish("等待加载资源", "等待自己的加载卡片与段位资源就绪。"); }
         catch (SkinCoreException error)
         { _finished = true; Publish("本局已停止", $"加载边框未完成：{error.Code}。未自动重试，请查看核心诊断日志。"); }

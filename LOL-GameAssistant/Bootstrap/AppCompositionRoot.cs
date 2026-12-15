@@ -36,6 +36,8 @@ namespace LOL_GameAssistant.Bootstrap;
 /// </summary>
 public static class AppCompositionRoot
 {
+    internal static Action<Infrastructure.Pengu.PenguPlayerStatistics?> CreateVisualStatisticsPublisher(IPenguPluginService plugin) =>
+        new Infrastructure.Pengu.PenguVisualSettingsService(() => plugin.PluginsDirectory).PublishStatistics;
     public static IApplicationSettingsStore ApplicationSettingsStore { get; } = new LegacyApplicationSettingsStore();
 
     // Capture eligibility before selecting a loader creates the persisted plugin path.

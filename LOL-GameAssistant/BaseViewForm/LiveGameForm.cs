@@ -1,6 +1,8 @@
 using LOL_GameAssistant.Application.ChampionSelect;
 using LOL_GameAssistant.Application.Lobby;
 using LOL_GameAssistant.Application.Matches;
+using LOL_GameAssistant.Application.Settings;
+using LOL_GameAssistant.Application.Runtime;
 using LOL_GameAssistant.Application.Players;
 using LOL_GameAssistant.Bootstrap;
 using LOL_GameAssistant.Domain.ChampionSelect;
@@ -23,10 +25,71 @@ namespace LOL_GameAssistant.BaseViewForm
     public partial class LiveGameForm : UserControl, IThemeAware
     {
         private System.Windows.Forms.Timer? _autoRefreshTimer;
-        private bool _refreshing, _refreshPending, _pendingForce;
-        private TaskCompletionSource? _refreshDone;
+        private readonly LiveRosterCoordinator _roster;
         private bool _layingOutPlayerCards;
+        private bool _changingTeams, _overviewPending;
+        private readonly System.Windows.Forms.Timer _overviewBatch = new() { Interval = 40 };
+
+        // Results and images arrive independently. Only presentation is batched:
+        // KDA delivery, roster identity and history loading keep their own lifetimes.
+        private readonly HashSet<LivePlayerForm> _dirtyCards = new();
+
+        private void QueueTeamOverview(LivePlayerForm card)
+        {
+            if (Disposing || IsDisposed || _changingTeams) return;
+            _dirtyCards.Add(card);
+            _overviewPending = true;
+            if (PageActivity.IsActive(this) && IsHandleCreated && !_overviewBatch.Enabled) _overviewBatch.Start();
+        }
+
+        private void FlushTeamOverview()
+        {
+            _overviewBatch.Stop();
+            if (!_overviewPending || IsDisposed || Disposing || !PageActivity.IsActive(this)) return;
+            _overviewPending = false;
+            UpdateOverviewLabels();
+            var dirty = _dirtyCards.Where(card => !card.IsDisposed).ToHashSet();
+            _dirtyCards.Clear();
+            UpdateRecentEncountersFor(dirty);
+        }
+
+        private bool? _lastRosterActivity;
+        private bool _lastPageVisible;
+        private CancellationTokenSource _rosterInterest = new();
+        private bool RosterHasConsumer()
+        {
+            if (Program.GameMain is not { } main) return true;
+            var runtime = _settings.ReadRuntime();
+            return PerformanceManager.HasRosterConsumer(main.gameFlowPhase, main.IsLiveGamePageVisible,
+                runtime.GameKdaAnnouncementEnabled, runtime.ChampSelectKdaAnnouncementEnabled);
+        }
+
+        internal void NotifyRosterActivity()
+        {
+            if (Disposing || IsDisposed) return;
+            if (_overviewPending && PageActivity.IsActive(this)) _overviewBatch.Start();
+            bool active = RosterHasConsumer();
+            if (_lastRosterActivity != active)
+            {
+                _lastRosterActivity = active;
+                if (!active) { _rosterInterest.Cancel(); }
+                else if (_rosterInterest.IsCancellationRequested)
+                { _rosterInterest.Dispose(); _rosterInterest = new(); }
+                foreach (var card in RosterCards()) card.RefreshHistoryActivity();
+            }
+            bool page = Program.GameMain?.IsLiveGamePageVisible == true;
+            if (_lastPageVisible == page) return;
+            _lastPageVisible = page;
+            if (page) foreach (var card in RosterCards()) card.RenderPendingHistory();
+        }
+
+        private bool RosterCardsPresent() => panelTeam1.Controls.OfType<LivePlayerForm>().Any() ||
+            panelTeam2.Controls.OfType<LivePlayerForm>().Any();
+
+        private LivePlayerForm[] RosterCards() => panelTeam1.Controls.OfType<LivePlayerForm>()
+            .Concat(panelTeam2.Controls.OfType<LivePlayerForm>()).ToArray();
         private string _lastSignature = "";
+        private long _rosterRenderGeneration;
         private string? _myPuuid;
         private readonly ILobbyService _lobbyService;
         private readonly IPlayerProfileService _playerProfileService;
@@ -108,15 +171,25 @@ namespace LOL_GameAssistant.BaseViewForm
             ILobbyService lobbyService,
             IPlayerProfileService playerProfileService,
             IChampionSelectService championSelectService, IMatchHistoryService? matchHistoryService = null,
-            LOL_GameAssistant.Application.Settings.IApplicationSettingsStore? settings = null, LivePageServices? services = null)
+            LOL_GameAssistant.Application.Settings.IApplicationSettingsStore? settings = null, LivePageServices? services = null,
+            LiveRosterCoordinator? roster = null)
         {
             _settings = settings ?? AppCompositionRoot.ApplicationSettingsStore;
             _services = services ?? LivePageServices.Default;
             _lobbyService = lobbyService;
+            _roster = roster ?? new(lobbyService);
             _playerProfileService = playerProfileService;
             _championSelectService = championSelectService;
             _matchHistoryService = matchHistoryService ?? AppCompositionRoot.MatchHistoryService;
             InitializeComponent();
+            _overviewBatch.Tick += (_, _) => FlushTeamOverview();
+            VisibleChanged += (_, _) =>
+            {
+                if (IsDisposed || Disposing) return;
+                if (!Visible) _overviewBatch.Stop();
+                else if (_overviewPending) _overviewBatch.Start();
+            };
+            Disposed += (_, _) => _overviewBatch.Dispose();
             ((MatchFlowPanel)panelTeam1).InstallViewport();
             ((MatchFlowPanel)panelTeam2).InstallViewport();
             rootGrid.Padding = new Padding(6);
@@ -154,11 +227,11 @@ namespace LOL_GameAssistant.BaseViewForm
             _teamQueueTip.SetToolTip(_dataFetchNotice, "近期晚间因官方对 AI 获取数据的管控，晚上 9 点后可能出现对局数据获取失败。可点击获取数据重试。");
             OrderInfoBar();
             lblTeamTitle1.AutoSize = lblTeamTitle2.AutoSize = false;
-            panelTeam1.SizeChanged += (_, _) => LayoutPlayerCards();
-            panelTeam2.SizeChanged += (_, _) => LayoutPlayerCards();
+            panelTeam1.SizeChanged += (_, _) => QueuePlayerCardLayout();
+            panelTeam2.SizeChanged += (_, _) => QueuePlayerCardLayout();
             // DPI 自动缩放、重挂卡片及外边距变化会触发布局，但不一定改变面板大小。
-            panelTeam1.Layout += (_, _) => LayoutPlayerCards();
-            panelTeam2.Layout += (_, _) => LayoutPlayerCards();
+            panelTeam1.Layout += (_, _) => QueuePlayerCardLayout();
+            panelTeam2.Layout += (_, _) => QueuePlayerCardLayout();
             _teamQueueTag1 = CreateTeamQueueTag();
             _teamQueueTag2 = CreateTeamQueueTag();
             headerTeam1.Controls.Add(_teamQueueTag1);
@@ -168,13 +241,16 @@ namespace LOL_GameAssistant.BaseViewForm
             ConfigureReferenceOverview();
             headerTeam1.Resize += (_, _) => LayoutTeamQueueTags();
             headerTeam2.Resize += (_, _) => LayoutTeamQueueTags();
+            HandleDestroyed += (_, _) => _cardLayoutPosted = false;
             this.Load += LiveGameForm_Load;
-            Resize += (_, _) => LayoutPlayerCards();
+            Resize += (_, _) => QueuePlayerCardLayout();
             this.Disposed += (_, _) =>
             {
                 if (Interlocked.Exchange(ref _dataDisposed, 1) != 0) return;
                 _kda.Dispose();
                 _dataLifetime.Cancel();
+                _rosterInterest.Cancel();
+                _rosterInterest.Dispose();
                 _champSelectAnnouncementLifetime.Cancel();
                 _champSelectAnnouncementLifetime.Dispose();
                 _dataLifetime.Dispose();
@@ -344,17 +420,19 @@ namespace LOL_GameAssistant.BaseViewForm
         {
             if (IsDisposed || _forcePlayerData) return;
             var phase = Program.GameMain.PhaseToken;
-            if (_refreshing) await _refreshDone!.Task;
+            await _roster.WhenIdle;
             if (IsDisposed || phase.IsCancellationRequested || _forcePlayerData) return;
-            // 名单一致时普通刷新会保留卡片；手动获取必须重新读取每位玩家。
-            _lastSignature = "";
-            ResetEncounterHistory();
-            _lobbyService.InvalidateSession();
-            var histories = PlayerHistoryRepository.For(_matchHistoryService);
-            foreach (var card in panelTeam1.Controls.OfType<LivePlayerForm>().Concat(panelTeam2.Controls.OfType<LivePlayerForm>()))
-                if (!string.IsNullOrWhiteSpace(card.Puuid)) histories.InvalidatePlayer(card.Puuid);
+            // Keep the existing cards and snapshots visible during refresh. The
+            // 100-record refresh does not invalidate the independent query cache.
+            var previous = RosterCards().ToHashSet();
+            _roster.InvalidateSession();
             _forcePlayerData = true;
-            try { await AddView(force: true); }
+            try
+            {
+                await AddView(force: true);
+                if (IsDisposed || phase.IsCancellationRequested) return;
+                await Task.WhenAll(RosterCards().Where(previous.Contains).Select(card => card.RefreshHistoryInPlaceAsync()));
+            }
             finally { _forcePlayerData = false; }
         }
 
@@ -411,7 +489,7 @@ namespace LOL_GameAssistant.BaseViewForm
         public void RefreshKdaAnnouncements()
         {
             if (IsDisposed || Program.GameMain.gameFlowPhase is not (GameFlowPhase.ChampSelect or GameFlowPhase.InProgress)) return;
-            if (Program.GameMain.gameFlowPhase == GameFlowPhase.InProgress && !_settings.Load().GameKdaAnnouncementEnabled)
+            if (Program.GameMain.gameFlowPhase == GameFlowPhase.InProgress && !_settings.ReadRuntime().GameKdaAnnouncementEnabled)
             {
                 _kda.StopAutomatic();
                 if (!Program.GameMain.IsLiveGamePageVisible) return;
@@ -422,37 +500,9 @@ namespace LOL_GameAssistant.BaseViewForm
         /// <summary>
         /// 刷新对局信息；<paramref name="force"/> 为 true 时重新评估公告状态，兼容的卡片仍原地更新。
         /// </summary>
-        public async Task AddView(bool force = false)
-        {
-            if (IsDisposed || Disposing) return;
-            if (_refreshing)
-            {
-                _refreshPending = true;
-                _pendingForce |= force;
-                await _refreshDone!.Task;
-                return;
-            }
-            _refreshing = true;
-            _refreshDone = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            try
-            {
-                do
-                {
-                    _refreshPending = false;
-                    try { await LoadCurrentPhaseAsync(force); }
-                    catch (OperationCanceledException) { /* phase retired */ }
-                    catch (Exception error) { RuntimeDiagnostics.WriteException(error); }
-                    force = _pendingForce;
-                    _pendingForce = false;
-                } while (_refreshPending && !IsDisposed && !Disposing);
-            }
-            finally
-            {
-                _refreshing = false;
-                _refreshDone.SetResult();
-                _refreshDone = null;
-            }
-        }
+        public Task AddView(bool force = false) => _roster.RefreshAsync(force, LoadCurrentPhaseAsync,
+            () => !IsDisposed && !Disposing, RuntimeDiagnostics.WriteException,
+            Program.GameMain?.GameFlowRevision ?? 0);
 
         private async Task LoadCurrentPhaseAsync(bool force)
         {
@@ -491,7 +541,7 @@ namespace LOL_GameAssistant.BaseViewForm
                     selectionMyPuuid ??= await Fresh(GetMyPuuidAsync(token));
                     ActiveGameSnapshot? flow = null;
                     // 选人阶段也尝试取得双方的组队标识；失败仍可显示选人阵容。
-                    try { flow = await Fresh(_lobbyService.GetCurrentSessionAsync(token)); }
+                    try { flow = await Fresh(_roster.ReadSessionAsync(token)); }
                     catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
                     catch { /* 会话切换时仍可使用大厅信息。 */ }
                     string mode = !string.IsNullOrWhiteSpace(gameInfo?.GameMode)
@@ -558,24 +608,38 @@ namespace LOL_GameAssistant.BaseViewForm
             }
             else if (phase == GameFlowPhase.InProgress)
             {
-                ActiveGameSnapshot? session = _rosterSnapshots.ResolveSession(await Fresh(_lobbyService.GetCurrentSessionAsync(token)));
+                long generation = ++_rosterRenderGeneration;
+                ActiveGameSnapshot? session = _rosterSnapshots.ResolveSession(await Fresh(_roster.ReadSessionAsync(token)));
                 if (session == null)
                 {
                     lblGameInfo.Text = "未获取到对局信息";
                     return;
                 }
 
+                Task? partyRecovery = null;
                 if (!_partyRecoveryAttempted)
                 {
                     _partyRecoveryAttempted = true;
-                    await CapturePartyLobbyAsync(token);
-                    token.ThrowIfCancellationRequested();
+                    partyRecovery = CapturePartyLobbyAsync(Program.GameMain.PhaseToken);
                 }
-                string liveGameMode = await Fresh(_services.LiveClientGameStateService.GetGameModeAsync(token)) ?? "";
+                // Start history reads as soon as the roster is known. Party
+                // recovery is enrichment, not a barrier for card rendering.
+                if (IsHandleCreated && _lastRenderedPhase != GameFlowPhase.InProgress)
+                    _ = PrefetchRosterHistoryAsync(session.TeamOne.Concat(session.TeamTwo)
+                        .Where(p => !p.IsBot && !string.IsNullOrWhiteSpace(p.Puuid))
+                        .Select(p => p.Puuid).Distinct().ToArray());
+                var rosterClock = System.Diagnostics.Stopwatch.GetTimestamp();
+                SetGameInfo(session.GameMode, session.QueueId);
+                if (!RosterCardsPresent() && Program.GameMain.IsLiveGamePageVisible)
+                    lblGameInfo.Text += $" · 蓝方 {session.TeamOne.Count} 人 / 红方 {session.TeamTwo.Count} 人 · 正在确认对局信息…";
+                var identity = GetMyPuuidAsync(token);
+                string liveGameMode = string.IsNullOrWhiteSpace(session.GameMode)
+                    ? await Fresh(_services.LiveClientGameStateService.GetGameModeAsync(token)) ?? "" : "";
                 string currentMode = string.IsNullOrWhiteSpace(liveGameMode) ? session.GameMode : liveGameMode;
+                long revisionAtRender = Program.GameMain.GameFlowRevision;
+                // 身份与可选模式补充并行，游戏会话已有模式时无需访问实时端点。
+                string? myPuuid = await Fresh(identity);
                 SetGameInfo(currentMode, session.QueueId);
-                // 对局中通过当前召唤师接口获取 puuid
-                string? myPuuid = await Fresh(GetMyPuuidAsync(token));
                 RenderTeams(
                     session.TeamOne,
                     session.TeamTwo,
@@ -583,6 +647,23 @@ namespace LOL_GameAssistant.BaseViewForm
                     myPuuid,
                     session.QueueId,
                     currentMode);
+                if (RuntimeDiagnostics.Enabled)
+                    RuntimeDiagnostics.Report("对局阵容", "卡片已就绪", $"会话到卡片 {System.Diagnostics.Stopwatch.GetElapsedTime(rosterClock).TotalMilliseconds:F0} ms");
+                if (partyRecovery != null)
+                    _ = EnrichWhenPartyReadyAsync();
+
+                async Task EnrichWhenPartyReadyAsync()
+                {
+                    try
+                    {
+                        await partyRecovery;
+                        if (!IsDisposed && !token.IsCancellationRequested && generation == _rosterRenderGeneration &&
+                            revisionAtRender == Program.GameMain.GameFlowRevision)
+                            RenderTeams(session.TeamOne, session.TeamTwo, false, myPuuid, session.QueueId, currentMode);
+                    }
+                    catch (OperationCanceledException) { }
+                    catch (Exception error) { RuntimeDiagnostics.WriteException(error); }
+                }
             }
             else
             {
@@ -669,7 +750,7 @@ namespace LOL_GameAssistant.BaseViewForm
             string queueText = queueId > 0 ? $" · 队列: {queueId}" : "";
             lblGameInfo.Text = $"{phase}{modeText}{queueText}";
             _modeDescription = mode switch { "CLASSIC" => $"召唤师峡谷  |  {modeName}", "ARAM" => $"嚎哭深渊  |  {modeName}", _ => modeName };
-            UpdateTeamOverview();
+            UpdateOverviewLabels();
         }
 
         /// <summary>根据当前对局信息构建双方队伍卡片。</summary>
@@ -768,6 +849,7 @@ namespace LOL_GameAssistant.BaseViewForm
             lblTeamTitle1.Text = $"蓝方 ({count1}){suffix1}";
             lblTeamTitle2.Text = $"红方 ({count2}){suffix2}";
 
+            _changingTeams = true;
             panelTeam1.SuspendLayout();
             panelTeam2.SuspendLayout();
             try
@@ -783,6 +865,7 @@ namespace LOL_GameAssistant.BaseViewForm
             }
             finally
             {
+                _changingTeams = false;
                 panelTeam1.ResumeLayout();
                 panelTeam2.ResumeLayout();
             }
@@ -794,20 +877,26 @@ namespace LOL_GameAssistant.BaseViewForm
             _teamTitleBase1 = lblTeamTitle1.Text;
             _teamTitleBase2 = lblTeamTitle2.Text;
             ApplyPremadeResult(partyDetection);
+            _overviewPending = false;
+            UpdateOverviewLabels();
             UpdateRecentEncounters();
-            SyncDisplayLayout();
             _ = LoadPlayerCardsConcurrentlyAsync();
         }
 
         private Task PrefetchRosterHistoryAsync(string[] players)
         {
-            var token = _dataLifetime.Token;
+            if (!RosterHasConsumer()) return Task.CompletedTask;
+            NotifyRosterActivity();
+            var phaseToken = Program.GameMain.PhaseToken;
+            var lifetime = _dataLifetime.Token;
+            var interest = _rosterInterest.Token;
             return Task.Run(async () =>
             {
+                using var scope = CancellationTokenSource.CreateLinkedTokenSource(phaseToken, lifetime, interest);
                 try
                 {
                     await Task.WhenAll(players.Select(puuid => PlayerHistoryRepository.For(_matchHistoryService)
-                        .GetBatchAsync(puuid, token)));
+                        .GetBatchAsync(puuid, scope.Token, limit: MatchDataPolicy.LiveSummaryLimit)));
                 }
                 catch (OperationCanceledException) { }
             });
@@ -901,7 +990,7 @@ namespace LOL_GameAssistant.BaseViewForm
         {
             try
             {
-                var result = await _services.PremadeDetectionService.DetectAsync(blue, red, cancellationToken);
+                var result = await _services.PremadeDetectionService.DetectLiveAsync(blue, red, cancellationToken);
                 if (IsDisposed || cancellationToken.IsCancellationRequested || signature != _historyPartySignature) return;
                 _historyParties = result;
                 if (_currentPartyDetection != null) ApplyPremadeResult(_currentPartyDetection);
@@ -929,16 +1018,43 @@ namespace LOL_GameAssistant.BaseViewForm
         /// 按队伍面板的实际可用宽度重排卡片：在保持最小可读宽度的前提下自动增加列数。
         /// 滚动条和卡片外边距均纳入计算，避免临界宽度下第二张卡片错误换行。
         /// </summary>
+        private bool _cardLayoutPosted;
+
+        private void QueuePlayerCardLayout()
+        {
+            if (_changingTeams || _layingOutPlayerCards || _cardLayoutPosted ||
+                DisplayLayout != LOL_GameAssistant.Domain.Settings.LiveGameLayout.Classic ||
+                !IsHandleCreated || Disposing || !PageActivity.IsActive(this)) return;
+            _cardLayoutPosted = true;
+            BeginInvoke(() =>
+            {
+                _cardLayoutPosted = false;
+                if (PageActivity.IsActive(this)) LayoutPlayerCards();
+            });
+        }
+
+        protected override void SetVisibleCore(bool value)
+        {
+            long started = !value ? HistoryTiming.Start() : 0;
+            try { base.SetVisibleCore(value); }
+            finally { HistoryTiming.End(started, "ui", "roster-hide"); }
+        }
+
         private void LayoutPlayerCards()
         {
-            if (IsDisposed || _layingOutPlayerCards) return;
+            if (IsDisposed || _changingTeams || _layingOutPlayerCards || DisplayLayout != LOL_GameAssistant.Domain.Settings.LiveGameLayout.Classic) return;
             _layingOutPlayerCards = true;
+            long started = HistoryTiming.Start();
             try
             {
                 ResizePlayerCards(panelTeam1);
                 ResizePlayerCards(panelTeam2);
             }
-            finally { _layingOutPlayerCards = false; }
+            finally
+            {
+                _layingOutPlayerCards = false;
+                HistoryTiming.End(started, "ui", "classic-reflow");
+            }
         }
 
         /// <summary>按队伍区域的可用空间调整玩家卡片。</summary>
@@ -948,6 +1064,8 @@ namespace LOL_GameAssistant.BaseViewForm
             if (cards.Count == 0 || panel.ClientSize.Width <= 0) return;
 
             int width = CalculatePlayerCardWidth(panel, cards.Count);
+            if (panel.FlowDirection == FlowDirection.LeftToRight && panel.WrapContents &&
+                cards.All(c => c.Width == width && c.Height == PlayerCardHeight && !panel.GetFlowBreak(c))) return;
             panel.SuspendLayout();
             try
             {
@@ -955,9 +1073,8 @@ namespace LOL_GameAssistant.BaseViewForm
                 panel.WrapContents = true;
                 foreach (var card in cards)
                 {
-                    panel.SetFlowBreak(card, false);
-                    card.Width = width;
-                    card.Height = PlayerCardHeight;
+                    if (panel.GetFlowBreak(card)) panel.SetFlowBreak(card, false);
+                    card.Size = new Size(width, PlayerCardHeight);
                 }
             }
             finally
@@ -1080,7 +1197,8 @@ namespace LOL_GameAssistant.BaseViewForm
                 card.SetHistoryFilter(_historyFilter);
                 UiTheme.Apply(card);
                 card.RecentPerformanceReady += OnPlayerRecentPerformanceReady;
-                card.OverviewChanged += (_, _) => { UpdateTeamOverview(); UpdateRecentEncounters(); };
+                card.HistoryHasConsumer = RosterHasConsumer;
+                card.OverviewChanged += (_, _) => QueueTeamOverview(card);
                 panel.Controls.Add(card);
             }
         }

@@ -34,12 +34,14 @@ public partial class GameMain
         tabs1.Pages.Add(_downloadsTab);
     }
 
-    internal async Task<PenguGiteeRelease?> CheckForPenguUpdateAsync(IPenguLocalLoaderService loader)
+    internal async Task<PenguGiteeRelease?> CheckForPenguUpdateAsync(IPenguLocalLoaderService loader,
+        CancellationToken phase = default)
     {
-        var cancellationToken = _windowLifetime.Token;
+        using var scope = CancellationTokenSource.CreateLinkedTokenSource(_windowLifetime.Token, phase);
+        var cancellationToken = scope.Token;
         try
         {
-            if (_clientVisualInitialization != null) await _clientVisualInitialization;
+            if (_clientVisualInitialization != null) await _clientVisualInitialization.WaitAsync(cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             var latest = await loader.GetLatestReleaseAsync(cancellationToken);
             if (IsDisposed || cancellationToken.IsCancellationRequested) return null;

@@ -15,12 +15,12 @@ internal sealed class CachedPlayerProfileService : IPlayerProfileService
     private readonly IPlayerProfileService _inner;
     private readonly LocalDataCache<PlayerProfile> _cache;
     private readonly Func<CancellationToken, Task<string>> _context;
-    private string? _currentPuuid;
-    private long _generation;
+    private string? _currentPuuid, _currentIdentityKey;
+    private long _generation, _profileRequest, _publishedProfileRequest;
     private readonly object _accountSync = new();
 
     public void ResetClientContext()
-    { lock (_accountSync) { Interlocked.Increment(ref _generation); _currentPuuid = null; } _inner.ResetClientContext(); }
+    { lock (_accountSync) { Interlocked.Increment(ref _generation); _currentPuuid = _currentIdentityKey = null; } _inner.ResetClientContext(); }
 
     internal CachedPlayerProfileService(IPlayerProfileService inner, string? root = null,
         Func<CancellationToken, Task<string>>? context = null)
@@ -34,23 +34,30 @@ internal sealed class CachedPlayerProfileService : IPlayerProfileService
     public async Task<PlayerProfile?> GetCurrentAsync(CancellationToken cancellationToken = default)
     {
         long generation = Volatile.Read(ref _generation);
+        long observation = Interlocked.Increment(ref _profileRequest);
+        var identity = PlayerHistorySession.Current.Capture();
         PlayerProfile? player = await _inner.GetCurrentAsync(cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         string? puuid;
         lock (_accountSync)
         {
-            if (generation != Volatile.Read(ref _generation)) return null;
+            if (generation != Volatile.Read(ref _generation) || identity.Token.IsCancellationRequested ||
+                observation < _publishedProfileRequest) return null;
             if (!string.IsNullOrWhiteSpace(player?.Puuid))
             {
+                if (!PlayerHistorySession.Current.ConfirmAccount(identity, player.Puuid, out var bound)) return null;
+                identity = bound;
+                _publishedProfileRequest = observation;
                 _currentPuuid = player.Puuid;
-                PlayerHistorySession.SetAccount(player.Puuid);
+                _currentIdentityKey = bound.Key;
             }
-            puuid = _currentPuuid;
+            puuid = _currentIdentityKey == identity.Key ? _currentPuuid : null;
         }
         // 尚未确认本次客户端登录身份时，不以其他账号的资料替代当前账号。
         var result = puuid == null ? player : await ReadWithMetadata(
             $"puuid:{puuid}", _ => Task.FromResult(player), cancellationToken, share: false).ConfigureAwait(false);
-        return generation == Volatile.Read(ref _generation) ? result : null;
+        return generation == Volatile.Read(ref _generation) && identity.Key == PlayerHistorySession.Key &&
+            !identity.Token.IsCancellationRequested ? result : null;
     }
 
     public Task<PlayerProfile?> GetByPuuidAsync(string puuid, CancellationToken cancellationToken = default) =>
@@ -172,18 +179,30 @@ internal sealed partial class CachedMatchHistoryService : IMatchHistoryService, 
             value => value.Content is { Length: > 0 });
     }
 
-    public async Task<PlayerHistorySnapshot> ReadSnapshotAsync(string puuid, CancellationToken cancellationToken)
+    public Task<PlayerHistorySnapshot> ReadSnapshotAsync(string puuid, CancellationToken cancellationToken) =>
+        ReadSnapshotAsync(puuid, null, cancellationToken);
+
+    public Task<PlayerHistorySnapshot> ReadSnapshotAsync(string puuid,
+        Action<IReadOnlyList<MatchHistoryGame>>? preview, CancellationToken cancellationToken) =>
+        ReadSnapshotAsync(puuid, MatchDataPolicy.SummaryLimit, preview, cancellationToken);
+
+    public async Task<PlayerHistorySnapshot> ReadSnapshotAsync(string puuid, int limit,
+        Action<IReadOnlyList<MatchHistoryGame>>? preview, CancellationToken cancellationToken)
     {
+        if (limit is not (MatchDataPolicy.LiveSummaryLimit or MatchDataPolicy.SummaryLimit))
+            throw new ArgumentOutOfRangeException(nameof(limit));
         bool fresh = false;
         Exception? failure = null;
         string session = PlayerHistorySession.Key;
         string scope = await _context(cancellationToken).ConfigureAwait(false);
         if (session != PlayerHistorySession.Key) throw new OperationCanceledException("客户端会话已变化。");
-        var stored = await _snapshots.GetLatestOrCachedAsync($"v3:{scope}:{puuid}:limit:{MatchDataPolicy.SummaryLimit}", async () =>
+        var stored = await _snapshots.GetLatestOrCachedAsync($"v3:{scope}:{puuid}:limit:{limit}", async () =>
         {
             try
             {
-                var page = await _inner.GetPageAsync(puuid, 0, MatchDataPolicy.SummaryLimit - 1, cancellationToken).ConfigureAwait(false);
+                var page = await (_inner is IProgressiveMatchHistoryService progressive && preview != null
+                    ? progressive.GetPageAsync(puuid, 0, limit - 1, preview, cancellationToken)
+                    : _inner.GetPageAsync(puuid, 0, limit - 1, cancellationToken)).ConfigureAwait(false);
                 if (session != PlayerHistorySession.Key) throw new OperationCanceledException("客户端会话已变化。");
                 if (page?.Games == null) throw new IOException("战绩摘要未返回有效数据");
                 fresh = true;
@@ -194,7 +213,7 @@ internal sealed partial class CachedMatchHistoryService : IMatchHistoryService, 
         if (session != PlayerHistorySession.Key) throw new OperationCanceledException("客户端会话已变化。");
         return new(puuid, stored?.Data, stored?.AcquiredAt ?? DateTimeOffset.UtcNow,
             stored == null ? HistoryDataState.Unavailable : fresh ? HistoryDataState.Ready : HistoryDataState.Cached, failure?.Message)
-            { IsPermanentFailure = failure != null && PlayerHistorySnapshot.IsPermanent(failure) };
+            { IsPermanentFailure = failure != null && PlayerHistorySnapshot.IsPermanent(failure), RequestedCount = limit };
     }
 
     public async Task<MatchHistoryResponse?> GetPageAsync(string puuid, int beginIndex, int endIndex, CancellationToken cancellationToken = default)

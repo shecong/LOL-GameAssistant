@@ -119,7 +119,7 @@ internal sealed class DeferredPageHost : UserControl, IThemeAware
                 _loaded = true;
             }
             finally { ResumeLayout(true); }
-            UiLanguage.Refresh(page);
+            UiLanguage.EnsureAttached(page);
         }
         catch (Exception ex)
         {

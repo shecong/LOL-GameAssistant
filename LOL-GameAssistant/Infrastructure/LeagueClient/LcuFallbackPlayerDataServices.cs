@@ -6,12 +6,31 @@ using LOL_GameAssistant.Domain.Ranked;
 namespace LOL_GameAssistant.Infrastructure.LeagueClient;
 
 // Only use these adapters for the current region: LCU cannot target another shard.
-internal sealed class LcuFallbackMatchHistoryService(IMatchHistoryService sgp, IMatchHistoryService lcu) : IMatchHistoryService
+internal sealed class LcuFallbackMatchHistoryService(IMatchHistoryService sgp, IMatchHistoryService lcu) : IMatchHistoryService, IProgressiveMatchHistoryService
 {
     public Task<MatchHistoryResponse?> GetPageAsync(string puuid, int beginIndex, int endIndex, CancellationToken cancellationToken = default) =>
         LcuPlayerDataFallback.ReadAsync(
             () => sgp.GetPageAsync(puuid, beginIndex, endIndex, cancellationToken),
             () => lcu.GetPageAsync(puuid, beginIndex, endIndex, cancellationToken), cancellationToken);
+
+    public Task<MatchHistoryResponse?> GetPageAsync(string puuid, int beginIndex, int endIndex,
+        Action<IReadOnlyList<MatchHistoryGame>>? preview, CancellationToken cancellationToken)
+    {
+        bool previewPublished = false;
+        Action<IReadOnlyList<MatchHistoryGame>>? publish = preview == null ? null : page =>
+        {
+            previewPublished = true;
+            preview(page);
+        };
+        return LcuPlayerDataFallback.ReadAsync(
+            () => sgp is IProgressiveMatchHistoryService progressive
+                ? progressive.GetPageAsync(puuid, beginIndex, endIndex, publish, cancellationToken)
+                : sgp.GetPageAsync(puuid, beginIndex, endIndex, cancellationToken),
+            // If SGP already delivered a preview, don't split LCU just to show it again.
+            () => !previewPublished && publish != null && lcu is IProgressiveMatchHistoryService progressive
+                ? progressive.GetPageAsync(puuid, beginIndex, endIndex, publish, cancellationToken)
+                : lcu.GetPageAsync(puuid, beginIndex, endIndex, cancellationToken), cancellationToken);
+    }
 
     public Task<MatchHistoryResponse?> GetAllAsync(string puuid, int maxGames = 5000, CancellationToken cancellationToken = default) =>
         LcuPlayerDataFallback.ReadAsync(
@@ -63,7 +82,11 @@ internal static class LcuPlayerDataFallback
             T? result;
             try
             {
-                result = await readLcu().ConfigureAwait(false);
+                long started = HistoryTiming.Start();
+                HistoryTiming.Retry("fallback", sgpError is HttpRequestException { StatusCode: System.Net.HttpStatusCode.ServiceUnavailable }
+                    ? "sgp-503" : "sgp-failure");
+                try { result = await readLcu().ConfigureAwait(false); }
+                finally { HistoryTiming.End(started, "lcu", "fallback"); }
             }
             catch (Exception lcuError) when (lcuError is not OperationCanceledException)
             {

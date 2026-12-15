@@ -121,6 +121,73 @@ public sealed class SgpDataSourceTests
     }
 
     [Fact]
+    public async Task FirstHistoryPageIsAvailableBeforeNextNetworkResponseWithoutExtraRequests()
+    {
+        var nextPage = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var shown = new TaskCompletionSource<IReadOnlyList<MatchHistoryGame>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int requests = 0;
+        using var http = new HttpClient(new Handler(async (request, token) =>
+        {
+            Interlocked.Increment(ref requests);
+            var query = System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query);
+            if (query["startIndex"] == "0")
+                return Json(new JObject { ["games"] = new JArray(Enumerable.Range(1, 100).Select(i => Game(i))) });
+            Assert.Equal("100", query["startIndex"]);
+            await nextPage.Task.WaitAsync(token);
+            return Json(new JObject { ["games"] = new JArray(Game(101)) });
+        }));
+        var service = new SgpMatchHistoryService(new(Lcu(), http));
+        var full = service.GetPageAsync("player", 0, 249, page => shown.TrySetResult(page), default);
+        try
+        {
+            Assert.Equal(100, (await shown.Task.WaitAsync(TimeSpan.FromSeconds(10))).Count);
+            Assert.False(full.IsCompleted);
+        }
+        finally { nextPage.TrySetResult(); }
+        Assert.Equal(101, (await full.WaitAsync(TimeSpan.FromSeconds(10)))!.Games!.Games.Count);
+        Assert.Equal(2, requests);
+    }
+
+    [Fact]
+    public async Task LiveSummaryPublishes50AndStopsAt100()
+    {
+        var calls = new List<(int Offset, int Count)>();
+        int details = 0;
+        using var http = new HttpClient(new Handler((request, _) =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/HN1_42/SUMMARY", StringComparison.Ordinal))
+            {
+                details++;
+                return Task.FromResult(Json(Game(42)));
+            }
+            var query = System.Web.HttpUtility.ParseQueryString(request.RequestUri.Query);
+            int offset = int.Parse(query["startIndex"]!), count = int.Parse(query["count"]!);
+            calls.Add((offset, count));
+            return Task.FromResult(Json(new JObject
+            {
+                ["games"] = new JArray(Enumerable.Range(offset + 1, count).Select(i => Game(i)))
+            }));
+        }));
+        int previews = 0;
+        var service = new SgpMatchHistoryService(new(Lcu(), http));
+        var result = await service.GetPageAsync("player", 0, 99, page =>
+        {
+            previews++;
+            Assert.Single(calls);
+            Assert.Equal(50, page.Count);
+        }, default);
+        Assert.Equal(1, previews);
+        Assert.Equal(new[] { (0, 50), (50, 50) }, calls);
+        Assert.Equal(100, result!.Games!.Games.Count);
+        Assert.Equal(99, result.Games.GameIndexEnd);
+        Assert.True(result.Games.HasMore); // deliberately bounded, not the entire history
+        Assert.Equal(0, details);
+        Assert.Equal(0, ((ILocalCacheStore)service).MeasureMemory().Entries);
+        Assert.Equal(42, (await service.GetDetailAsync(42))!.GameId);
+        Assert.Equal(1, details);
+    }
+
+    [Fact]
     public async Task SparsePagesDoNotFillFromNextPageOrLoseNextPageNavigation()
     {
         var offsets = new List<int>();

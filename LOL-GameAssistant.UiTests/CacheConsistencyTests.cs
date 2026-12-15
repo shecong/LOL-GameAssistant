@@ -226,11 +226,13 @@ public sealed class CacheConsistencyTests
 
     private sealed class Session : IDisposable
     {
-        private readonly string _client = (string)typeof(PlayerHistorySession).GetField("_client", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
-        private readonly string _account = (string)typeof(PlayerHistorySession).GetField("_account", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        private readonly ClientSessionLease _before = PlayerHistorySession.Current.Capture();
 
         public void Dispose()
-        { PlayerHistorySession.SetClient(_client); PlayerHistorySession.SetAccount(_account); }
+        {
+            PlayerHistorySession.SetClient(_before.Transport);
+            if (_before.Account is { } account) PlayerHistorySession.SetAccount(account);
+        }
     }
 
     private sealed class Folder : IDisposable

@@ -16,7 +16,7 @@
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\CslolSkinService.cs" Link="Infrastructure\Skins\CslolSkinService.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\CslolSkinService.ChampionBase.cs" Link="Infrastructure\Skins\CslolSkinService.ChampionBase.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinPackKeys.cs" Link="Infrastructure\Skins\SkinPackKeys.cs" />
-    <PackageReference Include="System.IO.Hashing" Version="10.0.0" />
+    <PackageReference Include="System.IO.Hashing" Version="11.0.1" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\PackAudit.cs" Link="Infrastructure\Skins\PackAudit.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinPackBuilder.cs" Link="Infrastructure\Skins\SkinPackBuilder.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinPackBuilder.Effects.cs" Link="Infrastructure\Skins\SkinPackBuilder.Effects.cs" />
@@ -65,9 +65,9 @@
     <Compile Include="..\LOL-GameAssistant\Domain\Teams\PremadeDetectionResult.cs" Link="Domain\PremadeDetectionResult.cs" />
     <Compile Include="..\LOL-GameAssistant\Domain\Teams\CurrentPartyDetector.cs" Link="Domain\CurrentPartyDetector.cs" />
     <Compile Include="..\LOL-GameAssistant\Domain\Teams\CurrentPartySnapshotCache.cs" Link="Domain\CurrentPartySnapshotCache.cs" />
-    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageReference Include="xunit" Version="2.9.3" />
-    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1">
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2">
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />

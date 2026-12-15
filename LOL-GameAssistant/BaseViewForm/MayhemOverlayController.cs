@@ -83,11 +83,18 @@ internal sealed class MayhemOverlayController : IDisposable
     {
         if (IsDisposed) return;
         if (!_tracking || !_mayhemActive) { _overlay.Disable(); return; }
+        // Keep command polling alive for the native panel, but back off while
+        // neither the foreground game nor its interactive panel is active.
+        int interval = VisibilityPollInterval(GameBounds() != null, _collapsed);
+        if (_visibilityTimer.Interval != interval) _visibilityTimer.Interval = interval;
         int command = _overlay.Publish(new(UiLanguage.T("海克斯大乱斗 · 增幅侧边栏"), _status, _recommendations, _offered, _rarity, _collapsed, _scanning));
         if (command == 1 && !_collapsed && !_scanning) _ = ScanAsync();
         else if (command == 2) { if (_collapsed) Expand(); else Collapse(); }
         else if (command is >= 10 and <= 12) { _rarity = command - 10; RenderSelectedRarity(); }
     }
+
+    internal static int VisibilityPollInterval(bool foreground, bool collapsed) =>
+        foreground ? (collapsed ? 200 : 100) : 500;
 
     private void Collapse()
     {

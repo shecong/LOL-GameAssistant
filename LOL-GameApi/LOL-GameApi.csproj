@@ -13,7 +13,7 @@
     <InternalsVisibleTo Include="LOL-GameApi.Tests" />
     <Compile Include="../Shared/LoungeProtocol.cs" Link="Lounge/LoungeProtocol.cs" />
     <Compile Include="../Shared/LoungeContent.cs" Link="Lounge/LoungeContent.cs" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.0" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="11.0.1" />
   </ItemGroup>
 

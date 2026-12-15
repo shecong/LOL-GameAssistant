@@ -304,7 +304,7 @@ public sealed partial class SkinToolsForm
             // Loading may precede camera availability; the 2s poll retries automatically.
             _cameraFaulted = error is not SkinCoreException
             {
-                Code: "camera_unavailable" or "camera_view_unavailable" or "game_window_not_found"
+                Code: "camera_unavailable" or "camera_view_unavailable" or "game_window_not_found" or "game_window_not_ready"
                     or "core_response_timeout" or "request_expired" or "host_response_timeout"
             };
             _cameraStatus.Text = _cameraFaulted

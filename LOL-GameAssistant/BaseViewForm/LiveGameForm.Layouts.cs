@@ -46,7 +46,7 @@ public partial class LiveGameForm
             host.Controls.Add(classic);
             rootGrid.Controls.Add(host, 0, 1);
             rootGrid.SetColumnSpan(host, 2);
-            _layoutWorkspace = new LiveGameWorkspace { Dock = DockStyle.Fill, Margin = new Padding(3), Name = "liveGameWorkspace" };
+            _layoutWorkspace = new LiveGameWorkspace(ownerBatchesUpdates: true) { Dock = DockStyle.Fill, Margin = new Padding(3), Name = "liveGameWorkspace" };
             host.Controls.Add(_layoutWorkspace);
         }
         column1.Visible = column2.Visible = layout == LiveGameLayout.Classic;
@@ -64,12 +64,12 @@ public partial class LiveGameForm
         LayoutPlayerCards();
     }
 
-    private void SyncDisplayLayout()
+    private void SyncDisplayLayout(HashSet<LivePlayerForm>? dirty = null)
     {
         if (_layoutWorkspace == null || DisplayLayout == LiveGameLayout.Classic) return;
         var blue = panelTeam1.Controls.OfType<LivePlayerForm>().ToArray();
         var red = panelTeam2.Controls.OfType<LivePlayerForm>().ToArray();
-        _layoutWorkspace.SetPlayers(blue, red, _encounterSelfPuuid ?? _myPuuid);
+        _layoutWorkspace.SetPlayers(blue, red, _encounterSelfPuuid ?? _myPuuid, dirty);
         _teamRates.Text = $"{PanoramaTeam("蓝", blue)}    |    {PanoramaTeam("红", red)}";
         _teamRates.Visible = blue.Length + red.Length > 0;
     }

@@ -11,7 +11,17 @@ public partial class RecentMatchRow
 
     internal void UseReferenceLayout()
     {
+        if (_referenceLayout) return;
         _referenceLayout = true;
+        // Typography belongs to the layout mode, not its geometry. Reassigning a
+        // Font raises FontChanged and recursively invalidates the row's layout.
+        var modeFont = new Font(UiMetrics.FontFamily, 8F);
+        var kdaFont = new Font(UiMetrics.FontFamily, 9F, FontStyle.Bold);
+        var durationFont = new Font(UiMetrics.FontFamily, 7.5F);
+        lblMode.Font = modeFont;
+        lblKda.Font = kdaFont;
+        lblDuration.Font = durationFont;
+        Disposed += (_, _) => { modeFont.Dispose(); kdaFont.Dispose(); durationFont.Dispose(); };
         Height = ClassicRowHeight;
         Margin = new Padding(0, 0, 0, 3);
         _detailArrow = new AntdUI.Label
@@ -59,12 +69,8 @@ public partial class RecentMatchRow
         lblChampion.SetBounds(78, 1, Math.Max(20, right - 206), 20);
         lblMode.Visible = true;
         lblMode.SetBounds(78, 21, lblChampion.Width, 19);
-        lblMode.Font = new Font(UiMetrics.FontFamily, 8F);
-        lblMode.ForeColor = UiTheme.Palette.TextSecondary;
         lblKda.SetBounds(right - 124, 1, 78, 20);
-        lblKda.Font = new Font(UiMetrics.FontFamily, 9F, FontStyle.Bold);
         lblDuration.SetBounds(right - 44, 1, 34, 20);
-        lblDuration.Font = new Font(UiMetrics.FontFamily, 7.5F);
         lblDate.Visible = false;
         _detailArrow?.SetBounds(right - 10, 9, 16, 24);
     }

@@ -17,6 +17,7 @@ public partial class SettingForm
         Switch(swi_jyyx, (s, v) => s.AutoBan = v);
         Switch(swi_xyx, (s, v) => s.AutoPick = v);
         Switch(swi_tray, (s, v) => s.MinimizeToTray = v);
+        Switch(_antdUiAnimations, (s, v) => s.AntdUiAnimationsEnabled = v);
         Switch(swi_auto_refresh, (s, v) => s.AutoRefresh = v);
         Switch(swi_notify_end, (s, v) => s.NotifyOnGameEnd = v);
         Switch(swi_startup, (s, v) => s.LaunchOnStartup = v);

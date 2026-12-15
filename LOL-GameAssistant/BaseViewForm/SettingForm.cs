@@ -133,6 +133,7 @@ namespace LOL_GameAssistant.BaseViewForm
         };
 
         // Select.ReadOnly also blocks opening the menu; List prevents typing while allowing selection.
+        private readonly AntdUI.Switch _antdUiAnimations = new() { Name = "antdUiAnimations", AccessibleName = "AntdUI 动画" };
         private readonly AntdUI.Select _themeMode = new() { List = true, DropDownArrow = true, Width = 160, Height = UiMetrics.ControlHeight };
 
         private readonly AntdUI.Select _languageMode = new() { List = true, DropDownArrow = true, Width = 160, Height = UiMetrics.ControlHeight };
@@ -448,6 +449,7 @@ namespace LOL_GameAssistant.BaseViewForm
         /// </summary>
         private static void ApplySideEffects(AssistantSettings config, bool applyStartup = true)
         {
+            AntdUI.Config.Animation = config.AntdUiAnimationsEnabled;
             if (applyStartup) ApplyStartupSetting(config.LaunchOnStartup);
             GameMain? main = Program.GameMain;
             if (main is null || main.IsDisposed) return;
@@ -560,15 +562,17 @@ namespace LOL_GameAssistant.BaseViewForm
                 "界面配色：跟随系统、浅色或深色，保存后立即生效。");
             AddWallpaperRows(layout);
             AddSegmentRow(layout, 4, "界面语言：", _languageMode, "保存后立即切换简体中文、繁体中文或英文界面。");
-            AddSegmentRow(layout, 5, "窗口透明度：", opacityPanel,
+            AddSegmentRow(layout, 5, "AntdUI 动画：", _antdUiAnimations,
+                "开启 AntdUI 控件动画，保存后立即生效；不影响自绘特效和游戏内浮窗。");
+            AddSegmentRow(layout, 6, "窗口透明度：", opacityPanel,
                 "助手窗口的不透明度（40–100），数值越小越透明。");
-            AddSegmentRow(layout, 6, "按住置顶键：", _hotkey,
+            AddSegmentRow(layout, 7, "按住置顶键：", _hotkey,
                 "点击输入框后按一个键即可设定。按住该键时助手临时置顶且不抢焦点，松开后隐藏到托盘。");
-            AddSegmentRow(layout, 7, "快捷键范围：", _onlyLeagueFocused,
+            AddSegmentRow(layout, 8, "快捷键范围：", _onlyLeagueFocused,
                 "开启时只有 LOL 位于前台才响应置顶键；关闭则任何窗口下都响应。");
-            AddSectionHeader(layout, 8, "窗口行为");
-            AddSegmentRow(layout, 9, "最小化到托盘：", swi_tray);
-            AddSegmentRow(layout, 10, "助手分辨率：", select_resolution);
+            AddSectionHeader(layout, 9, "窗口行为");
+            AddSegmentRow(layout, 10, "最小化到托盘：", swi_tray);
+            AddSegmentRow(layout, 11, "助手分辨率：", select_resolution);
             layout.ResumeLayout(true);
             return panel;
         }
@@ -908,6 +912,7 @@ namespace LOL_GameAssistant.BaseViewForm
             _tclsAutoLogin.Checked = _config.TclsAutoLoginEnabled;
             RefreshTclsAccounts(_config.TclsSelectedAccountId);
             _opacity.Value = _config.WindowOpacityPercent;
+            _antdUiAnimations.Checked = _config.AntdUiAnimationsEnabled;
             _themeMode.SelectedIndex = _config.ThemeMode switch { "Light" => 1, "Dark" => 2, _ => 0 };
             SyncWallpaperControls();
             _languageMode.SelectedIndex = _config.LanguageMode switch { "en-US" => 1, "zh-TW" => 2, _ => 0 };

@@ -2,6 +2,8 @@ using LOL_GameAssistant.Application.LeagueClient;
 using LOL_GameAssistant.Application.Matches;
 using LOL_GameAssistant.Helper;
 using Newtonsoft.Json.Linq;
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -18,10 +20,13 @@ public sealed record SgpContext(string Platform, Uri Server, string Session)
 public sealed class SgpClient
 {
     private readonly ILcuRequestSender _lcu;
+    private readonly ConcurrentCredentialReads _credentials = new();
     private readonly HttpClient _http;
     private readonly IReadOnlyDictionary<string, string> _servers;
     private readonly string? _targetPlatform;
-    private readonly SemaphoreSlim _gate = new(6);
+    private static readonly Meter ReadMetrics = new("LOL.GameAssistant.Sgp");
+    private static readonly Histogram<double> QueueWait = ReadMetrics.CreateHistogram<double>("sgp.read.queue.duration", "ms");
+    private readonly MatchReadPriorityGate _gate = new(MatchDataPolicy.SummaryConcurrency);
 
     private static readonly HttpClient SharedHttp = new(NetworkTrafficService.Handler(NetworkModule.Ranked, new HttpClientHandler { AllowAutoRedirect = false }))
     { Timeout = TimeSpan.FromSeconds(25) };
@@ -70,39 +75,71 @@ public sealed class SgpClient
     }
 
     public async Task<JToken> ReadAsync(SgpContext context, string path, bool leagueSession, CancellationToken token,
-        JToken? queryBody = null)
+        JToken? queryBody = null, bool preferRosterPreview = false)
     {
         if (!IsTrustedServer(context.Server)) throw new InvalidOperationException("SGP 地址不受信任。");
         if (context.IsCrossRegion && leagueSession) throw new NotSupportedException("跨区仅支持战绩，排位和玩家资料接口不可跨区使用。");
         if (!path.StartsWith('/') || path.StartsWith("//") || path.Contains('\\')) throw new ArgumentException("无效 SGP 路径。", nameof(path));
-        await _gate.WaitAsync(token).ConfigureAwait(false);
+        long queueStarted = HistoryTiming.Start();
+        long queuedAt = QueueWait.Enabled ? Stopwatch.GetTimestamp() : 0;
+        await _gate.EnterAsync(preferRosterPreview, token).ConfigureAwait(false);
         try
         {
+            HistoryTiming.End(queueStarted, "sgp", preferRosterPreview ? "preview-queue" : "queue");
+            if (queuedAt != 0)
+                QueueWait.Record(Stopwatch.GetElapsedTime(queuedAt).TotalMilliseconds,
+                    new KeyValuePair<string, object?>("priority", preferRosterPreview ? "roster-preview" : "standard"));
             for (int attempt = 0; attempt < 2; attempt++)
             {
                 if (context.Session != PlayerHistorySession.Key) throw new OperationCanceledException("客户端会话已变化。");
-                string route = leagueSession ? "/lol-league-session/v1/league-session-token" : "/entitlements/v1/token";
-                string? raw = await _lcu.GetStringAsync(route, token).ConfigureAwait(false);
-                JToken? credential = string.IsNullOrWhiteSpace(raw) ? null : JToken.Parse(raw);
-                string? bearer = leagueSession ? (credential as JValue)?.Value<string>() : credential?.Value<string>("accessToken");
-                if (string.IsNullOrWhiteSpace(bearer)) throw new IOException("无法从当前客户端取得 SGP 登录凭据，请确认已登录。");
+                var lease = PlayerHistorySession.Current.Capture();
+                if (lease.Key != context.Session) throw new OperationCanceledException("客户端会话已变化。");
+                long authStarted = HistoryTiming.Start();
+                string bearer;
+                try
+                {
+                    // A 401 bypasses the shared in-flight read. Completed credentials are never retained.
+                    bearer = attempt == 0
+                        ? await _credentials.GetAsync(lease, leagueSession, ReadBearerAsync, token).ConfigureAwait(false)
+                        : await ReadBearerAsync(leagueSession, token).ConfigureAwait(false);
+                }
+                finally { HistoryTiming.End(authStarted, "sgp", "authorization"); }
                 if (context.Session != PlayerHistorySession.Key) throw new OperationCanceledException("客户端会话已变化。");
                 using var request = new HttpRequestMessage(queryBody == null ? HttpMethod.Get : HttpMethod.Post, new Uri(context.Server, path));
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
                 if (queryBody != null) request.Content = new StringContent(queryBody.ToString(Newtonsoft.Json.Formatting.None), Encoding.UTF8, "application/json");
-                using var response = await _http.SendAsync(request, token).ConfigureAwait(false);
-                if (response.StatusCode == HttpStatusCode.Unauthorized && attempt == 0) continue;
+                long sendStarted = HistoryTiming.Start();
+                HttpResponseMessage reply;
+                try { reply = await _http.SendAsync(request, token).ConfigureAwait(false); }
+                finally { HistoryTiming.End(sendStarted, "sgp", "response"); }
+                using var response = reply;
+                if (response.StatusCode == HttpStatusCode.Unauthorized && attempt == 0)
+                {
+                    HistoryTiming.Retry("sgp", "authorization");
+                    continue;
+                }
                 if (!response.IsSuccessStatusCode)
                     throw new HttpRequestException($"SGP 请求失败（HTTP {(int)response.StatusCode}）。", null, response.StatusCode);
                 string json = await response.Content.ReadAsStringAsync(token).ConfigureAwait(false);
                 if (context.Session != PlayerHistorySession.Key) throw new OperationCanceledException("客户端会话已变化。");
-                return JToken.Parse(json);
+                long parsing = HistoryTiming.Start();
+                try { return JToken.Parse(json); }
+                finally { HistoryTiming.End(parsing, "sgp", "parse"); }
             }
             throw new IOException("SGP 登录凭据已失效。");
         }
         catch (OperationCanceledException error) when (!token.IsCancellationRequested && context.Session == PlayerHistorySession.Key)
         { throw new IOException("SGP 请求超时。", error); }
-        finally { _gate.Release(); }
+        finally { _gate.Exit(); }
+    }
+
+    private async Task<string> ReadBearerAsync(bool leagueSession, CancellationToken token)
+    {
+        string route = leagueSession ? "/lol-league-session/v1/league-session-token" : "/entitlements/v1/token";
+        string? raw = await _lcu.GetStringAsync(route, token).ConfigureAwait(false);
+        JToken? credential = string.IsNullOrWhiteSpace(raw) ? null : JToken.Parse(raw);
+        string? bearer = leagueSession ? (credential as JValue)?.Value<string>() : credential?.Value<string>("accessToken");
+        return !string.IsNullOrWhiteSpace(bearer) ? bearer : throw new IOException("无法从当前客户端取得 SGP 登录凭据，请确认已登录。");
     }
 
     private static bool IsTrustedServer(Uri server) => server.IsAbsoluteUri && server.Scheme == "https" &&

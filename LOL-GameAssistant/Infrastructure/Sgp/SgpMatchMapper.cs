@@ -7,6 +7,12 @@ internal static class SgpMatchMapper
 {
     internal static (MatchHistoryGame Summary, MatchDetail Detail) Map(JToken envelope, string platform)
     {
+        var summary = MapSummary(envelope, platform);
+        return (summary, BuildDetail((JObject)envelope["json"]!, summary));
+    }
+
+    internal static MatchHistoryGame MapSummary(JToken envelope, string platform)
+    {
         var json = envelope["json"] as JObject ?? throw new IOException("SGP 对局缺少 SUMMARY 数据。");
         long id = json.Value<long?>("gameId") ?? 0;
         if (id <= 0 || json["participants"] is not JArray players || players.Count == 0)
@@ -61,11 +67,14 @@ internal static class SgpMatchMapper
                 }
             });
         }
-        var detail = new MatchDetail
-        {
+        return summary;
+    }
+
+    private static MatchDetail BuildDetail(JObject json, MatchHistoryGame summary) => new()
+    {
             HasFullParticipants = true,
-            PlatformId = platform,
-            GameId = id,
+            PlatformId = summary.PlatformId,
+            GameId = summary.GameId,
             endOfGameResult = summary.EndOfGameResult,
             gameCreationDate = summary.GameCreation > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(summary.GameCreation).ToString("O") : null,
             gameDuration = summary.GameDuration,
@@ -80,7 +89,5 @@ internal static class SgpMatchMapper
                 BannedChampionIds = (t["bans"] as JArray ?? []).OrderBy(b => b.Value<int?>("pickTurn") ?? 0)
                     .Select(b => b.Value<int?>("championId") ?? 0).Where(c => c > 0).ToList()
             }).ToList()
-        };
-        return (summary, detail);
-    }
+    };
 }

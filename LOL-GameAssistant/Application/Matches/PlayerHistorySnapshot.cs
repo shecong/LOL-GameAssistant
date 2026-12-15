@@ -10,12 +10,13 @@ public enum HistoryDataState
 public sealed record PlayerHistorySnapshot
 {
     private readonly byte[]? _payload;
+    internal int PayloadBytes => _payload?.Length ?? 0;
     public string Puuid { get; init; }
     public DateTimeOffset AcquiredAt { get; init; }
     public HistoryDataState State { get; init; }
     public string? Error { get; init; }
     public MatchHistoryResponse? Data => _payload == null ? null : JsonSerializer.Deserialize<MatchHistoryResponse>(_payload);
-    public int RequestedCount => MatchDataPolicy.SummaryLimit;
+    public int RequestedCount { get; init; } = MatchDataPolicy.SummaryLimit;
     public int ReturnedCount { get; }
     public string DataWarning { get; }
     public bool Available { get; }
@@ -49,7 +50,30 @@ public sealed record PlayerHistorySnapshot
     };
 }
 
+/// <summary>Optionally publishes the first validated page of the same request, not another fetch.</summary>
+public interface IProgressiveMatchHistoryService
+{
+    Task<MatchHistoryResponse?> GetPageAsync(string puuid, int beginIndex, int endIndex,
+        Action<IReadOnlyList<MatchHistoryGame>>? preview, CancellationToken cancellationToken);
+}
+
 public interface IPlayerHistorySnapshotSource
 {
     Task<PlayerHistorySnapshot> ReadSnapshotAsync(string puuid, CancellationToken cancellationToken);
+
+    Task<PlayerHistorySnapshot> ReadSnapshotAsync(string puuid,
+        Action<IReadOnlyList<MatchHistoryGame>> preview, CancellationToken cancellationToken) =>
+        ReadSnapshotAsync(puuid, cancellationToken);
+
+    async Task<PlayerHistorySnapshot> ReadSnapshotAsync(string puuid, int limit,
+        Action<IReadOnlyList<MatchHistoryGame>> preview, CancellationToken cancellationToken)
+    {
+        if (limit == MatchDataPolicy.SummaryLimit)
+            return await ReadSnapshotAsync(puuid, preview, cancellationToken).ConfigureAwait(false);
+        // Sources without a scoped snapshot use their existing bounded page reader.
+        if (this is not IMatchHistoryService pages) throw new NotSupportedException("Source has no bounded page reader.");
+        var data = await pages.GetPageAsync(puuid, 0, limit - 1, cancellationToken).ConfigureAwait(false);
+        return new(puuid, data, DateTimeOffset.UtcNow, data?.Games == null ? HistoryDataState.Unavailable : HistoryDataState.Ready)
+            { RequestedCount = limit };
+    }
 }

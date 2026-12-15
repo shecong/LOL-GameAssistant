@@ -4,6 +4,7 @@ namespace LOL_GameAssistant.Application.Matches;
 public static class MatchDataPolicy
 {
     public const int SummaryLimit = 250;
+    public const int LiveSummaryLimit = 100;
     public const int SummaryConcurrency = 6;
     public const int DetailConcurrency = 6;
     public const int VisibleRecentGames = 10;
@@ -18,15 +19,8 @@ public static class MatchDataPolicy
 /// <summary>不包含认证信息的客户端和账号隔离标识。</summary>
 public static class PlayerHistorySession
 {
-    private static readonly object Sync = new();
-    private static string _client = "initial", _account = "unknown";
-
-    public static string Key
-    { get { lock (Sync) return _client + ":" + _account; } }
-
-    public static void SetClient(string value)
-    { lock (Sync) { if (_client != value) { _client = value; _account = "unknown"; } } }
-
-    public static void SetAccount(string value)
-    { if (!string.IsNullOrWhiteSpace(value)) lock (Sync) _account = value; }
+    internal static ClientSessionContext Current { get; } = new();
+    public static string Key => Current.Key;
+    public static void SetClient(string value) => Current.SetClient(value);
+    public static void SetAccount(string value) => Current.ConfirmAccount(Current.Capture(), value);
 }

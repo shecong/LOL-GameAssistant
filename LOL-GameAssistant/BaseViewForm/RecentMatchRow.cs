@@ -93,20 +93,38 @@ namespace LOL_GameAssistant.BaseViewForm
         /// 根据当前宽度自适应分布各列：左侧固定信息区，时长靠右，
         /// 中间的留白随宽度自然伸展，全屏时也不会显得拥挤。
         /// </summary>
+        private Size? _lastClassicGeometry;
+
+        private void UpdateRowGeometry()
+        {
+            // Classic columns depend only on client size. Child invalidations
+            // and parent layout passes do not change these bounds.
+            if (_referenceLayout && !_workspaceLayout && _lastClassicGeometry == ClientSize) return;
+            LayoutRow();
+        }
+
         private void LayoutRow()
         {
-            LayoutMainRow();
-            if (_referenceLayout && !_workspaceLayout)
+            // Apply the column bounds as one transaction instead of laying out
+            // the row again after every individual child bounds change.
+            SuspendLayout();
+            try
             {
-                // 荣誉与模式并排，无荣誉时不显示占位文字。
-                _honorBadges.Visible = Honors.Labels.Count > 0;
-                _honorBadges.SetBounds(ClientSize.Width - 132, 21, 112, 20);
+                if (_referenceLayout && !_workspaceLayout) _lastClassicGeometry = ClientSize;
+                LayoutMainRow();
+                if (_referenceLayout && !_workspaceLayout)
+                {
+                    // 荣誉与模式并排，无荣誉时不显示占位文字。
+                    _honorBadges.Visible = Honors.Labels.Count > 0;
+                    _honorBadges.SetBounds(ClientSize.Width - 132, 21, 112, 20);
+                }
+                else
+                {
+                    _honorBadges.Visible = true;
+                    _honorBadges.SetBounds(48, ContentHeight, Math.Max(0, ClientSize.Width - 64), _honorBadges.Height);
+                }
             }
-            else
-            {
-                _honorBadges.Visible = true;
-                _honorBadges.SetBounds(48, ContentHeight, Math.Max(0, ClientSize.Width - 64), _honorBadges.Height);
-            }
+            finally { ResumeLayout(false); }
         }
 
         private void LayoutMainRow()
@@ -177,21 +195,41 @@ namespace LOL_GameAssistant.BaseViewForm
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
-            LayoutRow();
+            UpdateRowGeometry();
         }
 
         /// <summary>布局发生变化后更新内部控件尺寸。</summary>
         protected override void OnLayout(LayoutEventArgs levent)
         {
             base.OnLayout(levent);
-            LayoutRow();
+            UpdateRowGeometry();
         }
 
         /// <summary>列表只绑定查询者本人的摘要；完整十人详情留到用户打开时获取。</summary>
         internal Image? ChampionIcon => _ownedChampionImage;
 
+        private sealed record SummaryVisual(long Id, string Player, int Champion, int Duration, string Mode,
+            string Kda, bool? Win, string Honors, bool MvpEvaluated, long Created, bool FullParticipants);
+        private SummaryVisual? _summaryVisual;
+        internal long SummaryGameId => _summaryGameId;
+
+        internal Task SetSummaryIfChangedAsync(MatchHistoryGame summary, string puuid)
+        {
+            var player = summary.GetParticipant(puuid);
+            var honors = MatchHonorCalculator.ForPlayer(summary, player);
+            var visual = new SummaryVisual(summary.GameId, puuid, player?.championId ?? 0, summary.GameDuration,
+                summary.GetModeText(), player?.stats?.HasKdaResult == true ? player.GetKdaText() : "",
+                player?.stats?.HasWinResult == true ? player.IsWin() : null, honors.Text, honors.MvpEvaluated,
+                summary.GameCreation, summary.HasFullParticipants);
+            if (_summaryVisual == visual) return Task.CompletedTask;
+            var update = SetSummaryAsync(summary, puuid);
+            _summaryVisual = visual;
+            return update;
+        }
+
         public async Task SetSummaryAsync(MatchHistoryGame summary, string puuid)
         {
+            _summaryVisual = null;
             long revision = ++_honorRevision;
             _honorLoadStarted = false;
             _detail = null;

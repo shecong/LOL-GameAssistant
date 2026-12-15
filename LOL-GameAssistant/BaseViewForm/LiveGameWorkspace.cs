@@ -19,8 +19,11 @@ internal sealed partial class LiveGameWorkspace : UserControl, IThemeAware
 
     private readonly Action<string> _queryPlayer;
 
-    internal LiveGameWorkspace(Action<string>? queryPlayer = null)
+    private readonly bool _ownerBatchesUpdates;
+
+    internal LiveGameWorkspace(Action<string>? queryPlayer = null, bool ownerBatchesUpdates = false)
     {
+        _ownerBatchesUpdates = ownerBatchesUpdates;
         _queryPlayer = queryPlayer ?? (id => { _ = BattleQueryForm.QueryPlayerAsync(id); });
         DoubleBuffered = true;
         Font = _bodyFont;
@@ -37,24 +40,30 @@ internal sealed partial class LiveGameWorkspace : UserControl, IThemeAware
         Build();
     }
 
-    internal void SetPlayers(LivePlayerForm[] blue, LivePlayerForm[] red, string? self = null)
+    internal void SetPlayers(LivePlayerForm[] blue, LivePlayerForm[] red, string? self = null, HashSet<LivePlayerForm>? dirty = null)
     {
+        self = string.IsNullOrWhiteSpace(self) ? null : self;
         bool changed = !_blue.SequenceEqual(blue) || !_red.SequenceEqual(red) || _self != self;
-        _self = string.IsNullOrWhiteSpace(self) ? null : self;
+        _self = self;
         if (changed)
         {
             foreach (var player in _blue.Concat(_red)) Unsubscribe(player);
             _blue = blue; _red = red;
-            foreach (var player in _blue.Concat(_red)) player.OverviewChanged += PlayerChanged;
+            if (!_ownerBatchesUpdates)
+                foreach (var player in _blue.Concat(_red)) player.OverviewChanged += PlayerChanged;
             foreach (var removed in _manualRoles.Keys.Except(_blue.Concat(_red)).ToArray()) _manualRoles.Remove(removed);
             Build();
         }
-        else RefreshData();
+        else RefreshData(dirty);
     }
 
     private void Unsubscribe(LivePlayerForm player) => player.OverviewChanged -= PlayerChanged;
 
-    private void PlayerChanged(object? sender, EventArgs e) => RefreshData();
+    private void PlayerChanged(object? sender, EventArgs e)
+    {
+        if (_building || IsDisposed || _table == null) return;
+        _table.Controls.OfType<PlayerTile>().FirstOrDefault(t => t.Player == sender)?.RefreshData();
+    }
 
     private void Build()
     {
@@ -129,12 +138,13 @@ internal sealed partial class LiveGameWorkspace : UserControl, IThemeAware
         }
     }
 
-    private void RefreshData()
+    private void RefreshData(HashSet<LivePlayerForm>? dirty = null)
     {
         if (_building || IsDisposed) return;
         if (_table != null)
         {
-            foreach (var tile in _table.Controls.OfType<PlayerTile>()) tile.RefreshData();
+            foreach (var tile in _table.Controls.OfType<PlayerTile>())
+                if (dirty == null || dirty.Contains(tile.Player)) tile.RefreshData();
         }
     }
 

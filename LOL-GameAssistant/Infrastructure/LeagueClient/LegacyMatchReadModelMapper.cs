@@ -14,22 +14,25 @@ internal static class LegacyMatchReadModelMapper
         int beginIndex, int endIndex)
     {
         if (beginIndex < 0 || endIndex < beginIndex) throw new ArgumentOutOfRangeException(nameof(beginIndex));
-        MatchHistoryResponse? result = ToDomain(source);
-        if (result?.Games == null) return result;
-        var page = result.Games;
-        int requestedCount = endIndex - beginIndex + 1;
-        int returnedBegin = page.GameIndexBegin;
-        // Never present a different range as the requested page when the server
-        // cannot supply it. GameCount remains the server's total, not this slice.
-        page.Games = beginIndex < returnedBegin ? [] : page.Games
-            .Skip(beginIndex - returnedBegin).Take(requestedCount).ToList();
+        if (source?.Games is not { } raw) return ToDomain(source);
+        // Some LCU versions return more rows than requested. Slice the legacy
+        // collection before allocating domain models, without modifying the DTO.
+        IEnumerable<GameHeadModel.GameInfo> rows = raw.Games ?? [];
+        rows = beginIndex < raw.GameIndexBegin ? [] : rows
+            .Skip(beginIndex - raw.GameIndexBegin).Take(endIndex - beginIndex + 1);
+        var result = ToDomainCore(source, rows);
+        var page = result!.Games!;
         page.GameIndexBegin = beginIndex;
         page.GameIndexEnd = beginIndex + page.Games.Count - 1;
         return result;
     }
 
     /// <summary>将旧接口或持久化数据映射为业务层使用的领域对象。</summary>
-    public static MatchHistoryResponse? ToDomain(GameHeadModel.MatchHistoryResponse? source)
+    public static MatchHistoryResponse? ToDomain(GameHeadModel.MatchHistoryResponse? source) =>
+        ToDomainCore(source, source?.Games?.Games ?? []);
+
+    private static MatchHistoryResponse? ToDomainCore(GameHeadModel.MatchHistoryResponse? source,
+        IEnumerable<GameHeadModel.GameInfo> rows)
     {
         if (source == null) return null;
         return new MatchHistoryResponse
@@ -39,7 +42,7 @@ internal static class LegacyMatchReadModelMapper
                 GameCount = source.Games.GameCount,
                 GameIndexBegin = source.Games.GameIndexBegin,
                 GameIndexEnd = source.Games.GameIndexEnd,
-                Games = (source.Games.Games ?? new List<GameHeadModel.GameInfo>())
+                Games = rows
                     .Select(item => new MatchHistoryGame
                     {
                         GameId = item.GameId,

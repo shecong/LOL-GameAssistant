@@ -10,4 +10,8 @@ public interface IPremadeDetectionService
         IReadOnlyList<TeamMemberIdentity> teamOne,
         IReadOnlyList<TeamMemberIdentity> teamTwo,
         CancellationToken cancellationToken = default);
+
+    Task<PremadeDetectionResult> DetectLiveAsync(IReadOnlyList<TeamMemberIdentity> teamOne,
+        IReadOnlyList<TeamMemberIdentity> teamTwo, CancellationToken cancellationToken = default) =>
+        DetectAsync(teamOne, teamTwo, cancellationToken);
 }

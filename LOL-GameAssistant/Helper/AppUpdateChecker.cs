@@ -41,25 +41,26 @@ internal static class AppUpdateChecker
         _notification.Show(owner);
     }
 
-    public static async Task CheckAsync(Form owner, IUpdateReleaseService service, bool automatic,
-        Action<string>? openUrl = null)
+    public static async Task<bool> CheckAsync(Form owner, IUpdateReleaseService service, bool automatic,
+        Action<string>? openUrl = null, CancellationToken cancellationToken = default)
     {
-        if (_checking || owner.IsDisposed || owner.Disposing) return;
+        if (_checking || owner.IsDisposed || owner.Disposing || cancellationToken.IsCancellationRequested) return false;
         if (_notification is { IsDisposed: false })
         {
             if (!automatic) _notification.Activate();
-            return;
+            return true;
         }
 
         _checking = true;
         try
         {
-            UpdateRelease? release = await service.GetLatestAsync();
-            if (owner.IsDisposed || owner.Disposing) return;
+            UpdateRelease? release = await service.GetLatestAsync(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (owner.IsDisposed || owner.Disposing) return false;
             if (release == null)
             {
                 if (!automatic) UiMessage.warn(owner, "未获取到版本信息");
-                return;
+                return true;
             }
 
             SetAvailableRelease(release);
@@ -73,6 +74,7 @@ internal static class AppUpdateChecker
                 UiMessage.success(owner, $"当前已是最新版本 ({AppVersion.Current.ToString(3)})");
             }
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return false; }
         catch (Exception ex)
         {
             RuntimeDiagnostics.Report("软件更新", "检查失败", ex.Message);
@@ -83,5 +85,6 @@ internal static class AppUpdateChecker
         {
             _checking = false;
         }
+        return true;
     }
 }

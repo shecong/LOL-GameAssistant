@@ -11,6 +11,7 @@ internal sealed class WallpaperPainter(WallpaperFiles files) : IDisposable
     private sealed record Frame(Bitmap Image, Color Surface);
 
     private readonly HashSet<Form> _windows = [];
+    private readonly HashSet<Form> _resizing = [];
     private readonly Dictionary<Form, Frame> _frames = [];
     private readonly HashSet<Control> _surfaces = [];
     private static readonly ConditionalWeakTable<Control, WallpaperPainter> Owners = new();
@@ -26,7 +27,18 @@ internal sealed class WallpaperPainter(WallpaperFiles files) : IDisposable
         if (_disposed || !_windows.Add(window)) return;
         if (_image != null) AttachSurface(window);
         window.SizeChanged += SurfaceMoved;
+        window.ResizeBegin += BeginInteractiveResize;
+        window.ResizeEnd += EndInteractiveResize;
         window.Disposed += WindowDisposed;
+    }
+
+    private void BeginInteractiveResize(object? sender, EventArgs e)
+    { if (sender is Form window) _resizing.Add(window); }
+
+    private void EndInteractiveResize(object? sender, EventArgs e)
+    {
+        if (sender is Form window && _resizing.Remove(window) && _image != null)
+            window.Invalidate(invalidateChildren: true);
     }
 
     internal void Apply(AssistantSettings settings, bool reloadImage = false)
@@ -177,13 +189,17 @@ internal sealed class WallpaperPainter(WallpaperFiles files) : IDisposable
         clip.Intersect(new Rectangle(-offset.X, -offset.Y, size.Width, size.Height));
         if (clip.Width <= 0 || clip.Height <= 0) return false;
         Color background = UiTheme.Palette.Surface;
-        if (!_frames.TryGetValue(window, out var frame) || frame.Image.Size != size || frame.Surface != background)
+        if (!_frames.TryGetValue(window, out var frame) || frame.Surface != background ||
+            frame.Image.Size != size && !_resizing.Contains(window))
         {
             var next = new Frame(RenderFrame(image, size, background), background);
             frame?.Image.Dispose();
             _frames[window] = frame = next;
         }
-        graphics.DrawImage(frame.Image, clip, offset.X + clip.X, offset.Y + clip.Y, clip.Width, clip.Height, GraphicsUnit.Pixel);
+        float scaleX = frame.Image.Width / (float)size.Width;
+        float scaleY = frame.Image.Height / (float)size.Height;
+        graphics.DrawImage(frame.Image, clip, (offset.X + clip.X) * scaleX, (offset.Y + clip.Y) * scaleY,
+            clip.Width * scaleX, clip.Height * scaleY, GraphicsUnit.Pixel);
         return true;
     }
 
@@ -224,6 +240,9 @@ internal sealed class WallpaperPainter(WallpaperFiles files) : IDisposable
         _windows.Remove(window);
         if (_frames.Remove(window, out var frame)) frame.Image.Dispose();
         window.SizeChanged -= SurfaceMoved;
+        window.ResizeBegin -= BeginInteractiveResize;
+        window.ResizeEnd -= EndInteractiveResize;
+        _resizing.Remove(window);
         window.Disposed -= WindowDisposed;
         DetachSurface(window);
     }

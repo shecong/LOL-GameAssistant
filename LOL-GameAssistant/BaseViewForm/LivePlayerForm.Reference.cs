@@ -51,23 +51,24 @@ public partial class LivePlayerForm
         history.Games?.Games.Where(game => game.GameId > 0 && game.IsCompletedGame() && !game.IsCustomGame())
             .DistinctBy(game => game.GameId).OrderByDescending(game => game.GameCreation).Take(50).ToArray() ?? [];
 
-    internal void UpdateRecentEncounter(string? myPuuid, IReadOnlyList<MatchHistoryGame>? ownHistory, bool ownUnavailable = false)
+    internal void UpdateRecentEncounter(string? myPuuid, IReadOnlyList<MatchHistoryGame>? ownHistory, bool ownUnavailable = false) =>
+        UpdateRecentEncounterWithIds(myPuuid, ownHistory?.Select(game => game.GameId).ToHashSet(), ownUnavailable);
+
+    internal void UpdateRecentEncounterWithIds(string? myPuuid, HashSet<long>? ownIds, bool ownUnavailable)
     {
-        _encounterLabel.Visible = false;
-        if (_isBot || _playerPuuid == myPuuid) return;
-        var ownIds = ownHistory?.Select(game => game.GameId).ToHashSet();
+        if (_isBot || _playerPuuid == myPuuid) { _encounterLabel.Visible = false; return; }
         var shared = ownIds == null ? [] : RecentEncounterHistory?.Where(game => ownIds.Contains(game.GameId)).ToArray() ?? [];
         bool historyLoading = RecentEncounterHistory == null && !RecentEncounterUnavailable;
         _encounterLabel.Text = string.IsNullOrWhiteSpace(myPuuid) ? "遇见检测待确认身份"
             : historyLoading ? "战绩加载后检测"
-            : ownHistory == null ? ownUnavailable ? "本人战绩暂不可用" : "等待读取本人战绩"
+            : ownIds == null ? ownUnavailable ? "本人战绩暂不可用" : "等待读取本人战绩"
             : RecentEncounterHistory == null ? RecentEncounterUnavailable ? "玩家战绩暂不可用" : "等待读取玩家战绩"
             : shared.Length > 0 ? $"近期遇到 {shared.Length} 次" : "近期未遇到";
         _encounterLabel.Visible = shared.Length > 0;
         _encounterLabel.ForeColor = shared.Length > 0 ? UiTheme.Palette.Accent : UiTheme.Palette.TextSecondary;
         _performanceTip.SetToolTip(_encounterLabel,
             "比对你和该玩家各自最近50场非自定义有效对局，不限日期；仅统计相同对局 ID。" +
-            (!historyLoading && (ownHistory == null ? ownUnavailable : RecentEncounterUnavailable) ? "战绩暂不可用时，可点击上方“获取数据”重试。" :
+            (!historyLoading && (ownIds == null ? ownUnavailable : RecentEncounterUnavailable) ? "战绩暂不可用时，可点击上方“获取数据”重试。" :
             shared.Length > 0 ? $"最近一次：{DateTimeOffset.FromUnixTimeMilliseconds(shared.Max(game => game.GameCreation)).ToLocalTime():MM-dd HH:mm}" : "未遇到仅代表此统计范围内无共同记录。"));
     }
 

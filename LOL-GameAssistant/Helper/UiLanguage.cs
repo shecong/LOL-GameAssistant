@@ -233,6 +233,13 @@ internal static class UiLanguage
 
     internal static void Refresh(Control root) => Attach(root, true);
 
+    internal static void EnsureAttached(Control root)
+    {
+        // ControlAdded already wired the tree in a live host. Other languages
+        // still need a pass for properties populated by the page's Load event.
+        if (_mode != "zh-CN" || !Originals.ContainsKey(root)) Attach(root, true);
+    }
+
     /// <summary>启动当前服务或组件的运行流程。</summary>
     public static void Start()
     {
@@ -245,6 +252,7 @@ internal static class UiLanguage
     private static void ProcessIdle(object? sender, EventArgs args)
     {
         ApplyOpenForms(false);
+        if (Dirty.IsEmpty) return;
         foreach (var (control, threadId) in Dirty.ToArray())
         {
             if (threadId != Environment.CurrentManagedThreadId) continue;
@@ -363,16 +371,20 @@ internal static class UiLanguage
     {
         if (control.IsDisposed || control.Disposing) return;
         bool newlyAttached = !Originals.ContainsKey(control);
+        if (!newlyAttached && !refresh) return;
         if (newlyAttached)
         {
             Originals[control] = RecoverOriginal(control.Text);
             control.TextChanged += ControlTextChanged;
-            if (control is ComboBox or ListView || GetLocalizedProperties(control.GetType()).Length > 0)
+            if (control is ComboBox or ListView or AntdUI.Segmented || GetLocalizedProperties(control.GetType()).Length > 0)
             {
                 int threadId = Environment.CurrentManagedThreadId;
                 control.Invalidated += (_, _) =>
                 {
-                    if (!_updating && !control.IsDisposed && !control.Disposing) Dirty[control] = threadId;
+                    // Source strings are simplified Chinese. Mode changes explicitly
+                    // traverse the tree, so repainting alone needs no translation there.
+                    if (!_updating && _mode != "zh-CN" && !control.IsDisposed && !control.Disposing)
+                        Dirty.TryAdd(control, threadId);
                 };
             }
             control.ControlAdded += (_, args) => { if (args.Control is { } added) Attach(added); };
@@ -458,13 +470,18 @@ internal static class UiLanguage
         foreach (var property in GetLocalizedProperties(control.GetType()))
         {
             string name = property.Name;
-            string? current = property.GetValue(control) as string;
+            string current = property.GetValue(control) as string ?? "";
+            if (current.Length == 0 && !originals.ContainsKey(name)) continue;
             if (!originals.TryGetValue(name, out TextState? state))
-                originals[name] = state = new TextState(RecoverOriginal(current ?? ""), current ?? "");
+                originals[name] = state = new TextState(RecoverOriginal(current), current);
             else if (current != state.Applied)
-                state.Source = RecoverOriginal(current ?? "");
+                state.Source = RecoverOriginal(current);
             string desired = T(state.Source);
-            if (current == desired) continue;
+            if (string.Equals(current, desired, StringComparison.Ordinal))
+            {
+                state.Applied = desired;
+                continue;
+            }
             try { property.SetValue(control, desired); state.Applied = desired; }
             catch { /* Some third-party controls reject assignments during handle creation. */ }
         }

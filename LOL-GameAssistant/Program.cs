@@ -61,6 +61,7 @@ namespace LOL_GameAssistant
             RuntimeDiagnostics.Report("启动环境", "运行中", $"{System.Runtime.InteropServices.RuntimeInformation.OSDescription} | 进程 {System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture} | .NET {Environment.Version}");
             RuntimeDiagnostics.ReportStartup();
             UiTheme.SetMode(startupSettings.ThemeMode);
+            AntdUI.Config.Animation = startupSettings.AntdUiAnimationsEnabled;
             AntdUI.Config.IsDark = UiTheme.Palette.IsDark;
             UiLanguage.SetMode(startupSettings.LanguageMode);
             Bootstrap.AppCompositionRoot.SkinIntentAutoApply.Start();
@@ -91,7 +92,7 @@ namespace LOL_GameAssistant
 
             Bootstrap.AppCompositionRoot.RankBorderLoading.Start();
             try { System.Windows.Forms.Application.Run(GameMain); }
-            finally { Bootstrap.AppCompositionRoot.GameOverlay.Dispose(); }
+            finally { Bootstrap.AppCompositionRoot.GameOverlay.Dispose(); RuntimeDiagnostics.FlushOnExit(); }
         }
 
         // UI线程异常处理
