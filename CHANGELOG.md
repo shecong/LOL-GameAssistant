@@ -1,5 +1,45 @@
 # 更新说明
 
+## 2026-12-15 · 魄罗商店令牌登录下无法读取与兑换
+
+- 现场：打开「魄罗商店 · 多选兑换」窗口，顶部提示
+  `商店读取失败：魄罗商店目录只接受 skey 登录态，当前客户端已切换为令牌`，
+  商品和余额为空，兑换按钮不可用。
+- 根因：16.24 起客户端 `/lol-tencent-cookie-relay/v1/tft-cookies` 只下发
+  `https://lol.qq.com` 的 `access_token / openid / appid / acctype`，不再给
+  `https://apps.game.qq.com` 的 `uin / skey`。官方好运魄罗页面在目录、钱包、购买
+  请求里都带 `_need_trans_gopenid=1`，网关才会用 `access_token/openid` 换取账号态；
+  原代码在无 skey 时直接报错，且请求未带 `_need_trans_gopenid=1`，导致钱包返回全 0、
+  目录返回 `-5801 请您登录后再试`。
+- 修复：`ReadPoroShopAsync` 去掉 `HasSkey` 硬阻断；`PoroShopRequestAsync` 给钱包、
+  目录、购买请求统一附加 `_need_trans_gopenid=1`；`p_tk` 继续按官方页面用
+  `access_token` 做 DJB 散列。
+- 验证：令牌登录现场调用 `GetPoroShopAsync` 成功读到 270 赏银、0 赏金和 20 条商品；
+  用余额不足商品调用购买接口，服务器已进入业务校验并返回余额不足（不再报登录失败），
+  未实际消费任何赏银。
+
+## 2026-12-15 · 游戏外换肤切换提莫皮肤导致进游戏崩溃（WadFile mount Inconsistent）
+
+- 现场：提莫皮肤切换后进入对局，游戏日志（`GameLogs/..._r3dlog.txt`）报
+  `ALE-18967994 FATAL ERROR - Installation is corrupt. WadFile mount failed.`
+  `- WadFile: DATA/FINAL/Champions/Teemo.wad.client` `- Problem: Inconsistent`，
+  游戏卡在加载/直接退；同一局重开（不挂 overlay）再进就正常。
+- 根因：`ApplyFileAsync` 在客户端回退 skin0 时走“英雄基座 + 增量 WadPatcher”快路径，
+  只改 `champions/<英雄>/overlay-*/DATA/FINAL/Champions/<英雄>.wad.client`。
+  提莫的 `data/characters/teemomushroom/skins/skin0.bin`（hash `0fc7d0d0b983e22d`）
+  同时存在于 `Teemo.wad.client` 和 `Map12.wad.client`（海克斯大乱斗地图）；
+  首次 mkoverlay 基座会把该 chunk 按当时皮肤同时写进两个 overlay WAD，
+  之后切换提莫皮肤时增量路径只更新 Teemo overlay，Map12 overlay 仍留旧皮肤字节，
+  两个已挂载 WAD 同 hash、不同压缩校验和，触发游戏的跨 WAD 一致性检查，
+  挂载 Teemo.wad.client 时报 Inconsistent。
+  同时增量路径不会清理上一个皮肤独有的 chunk（当前 Teemo overlay 混有 Firecracker/Beemo 的 chunk）。
+- 修复：`SkinIntentAutoApply.ApplyFileAsync` 不再调用 `ApplyChampionBaseAsync` 增量快路径，
+  统一走 `ApplyFromIntentAsync` → mod-tools 完整 `mkoverlay`（`overlay-cache` 按皮肤复用）。
+  完整 mkoverlay 会把同一 hash 的覆盖 chunk 同步写进所有持有它的 WAD（Teemo + Map12），
+  且按目标皮肤重建，不残留上一个皮肤的 chunk。
+- 影响：游戏外换肤自动应用每次走完整覆盖层（有缓存复用），速度略慢于旧的增量快路径，
+  但不会再出现跨 WAD 校验失败/提莫卡加载。
+
 ## 2026-12-15 · 换肤核心加载阶段不再因 game_window_not_ready 停读
 
 - 现场：用户截图「经典模式（原有核心）」页面，选人阶段显示 `Rumble · 英雄已锁定 · 32 个皮肤`，

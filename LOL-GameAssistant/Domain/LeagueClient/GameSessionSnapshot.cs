@@ -36,6 +36,7 @@ public sealed class LobbySnapshot
 public sealed class ActiveGameSnapshot
 {
     public long GameId { get; init; }
+    public int ExpectedPlayersPerTeam { get; init; }
     public string Phase { get; init; } = "";
     public string GameMode { get; init; } = "";
     public int QueueId { get; init; }

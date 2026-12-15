@@ -210,6 +210,7 @@ namespace LOL_GameAssistant.BaseViewForm
                 _glowTimer.Dispose();
                 _ownedProfileImage?.Dispose();
                 _ownedChampionImage?.Dispose();
+                DisposeHistoryArtwork();
                 _copyTip?.Dispose();
                 _identityActions.Dispose();
                 _premadeTip?.Dispose();
@@ -671,9 +672,14 @@ namespace LOL_GameAssistant.BaseViewForm
 
         internal void RenderPendingHistory()
         {
-            if (_historyRowsPending && !IsDisposed)
+            if (IsDisposed) return;
+            if (_historyRowsPending)
                 RenderVisibleHistory(DecodedHistory(), preview: _historySnapshot == null);
+            EnsureHistoryArtwork(userReturned: true);
         }
+
+        private bool CanLoadHistoryIcons() => !IsDisposed && !_lifetimeCancellation.IsCancellationRequested &&
+            (FindForm() is not GameMain main || main.IsLiveGamePageVisible);
 
         private void RenderVisibleHistory(MatchHistoryResponse? history, bool preview = false)
         {
@@ -686,7 +692,6 @@ namespace LOL_GameAssistant.BaseViewForm
                 return;
             }
             _historyRowsPending = false;
-            var iconTasks = new List<Task>();
             int scroll = -panelMatches.AutoScrollPosition.Y;
             var existing = panelMatches.Controls.OfType<RecentMatchRow>().ToDictionary(row => row.SummaryGameId);
             long renderStarted = HistoryTiming.Start();
@@ -711,14 +716,15 @@ namespace LOL_GameAssistant.BaseViewForm
                         row = new RecentMatchRow(_gameAssetService, _matchHistoryService)
                         {
                             Width = Math.Max(100, panelMatches.ClientSize.Width - 18),
-                            Height = RecentMatchRow.RowHeight
+                            Height = RecentMatchRow.RowHeight,
+                            BorrowHistoryIcons = true
                         };
                         row.UseReferenceLayout();
                         panelMatches.Controls.Add(row);
                     }
                     if (panelMatches.Controls.GetChildIndex(row) != i) panelMatches.Controls.SetChildIndex(row, i);
-                    var update = row.SetSummaryIfChangedAsync(game, _playerPuuid!);
-                    if (!update.IsCompletedSuccessfully) iconTasks.Add(update);
+                    _ = row.SetSummaryIfChangedAsync(game, _playerPuuid!);
+                    row.SetBorrowedHistoryIcon(HistoryIcon(row.BorrowedHistoryChampion));
                 }
                 if (games.Count == 0 && history?.Games is { MissingSummaryCount: 0 }) panelMatches.Controls.Add(new AntdUI.Label
                 {
@@ -733,13 +739,7 @@ namespace LOL_GameAssistant.BaseViewForm
             ResizeMatchRows();
             if (scroll > 0 && scroll != -panelMatches.AutoScrollPosition.Y)
                 panelMatches.AutoScrollPosition = new Point(0, scroll);
-            // 文字立即显示，图标各自异步补齐，不阻塞评级和卡片完成。
-            if (iconTasks.Count > 0) _ = NotifyWhenIconsReadyAsync();
-            async Task NotifyWhenIconsReadyAsync()
-            {
-                await Task.WhenAll(iconTasks);
-                if (!IsDisposed) OverviewChanged?.Invoke(this, EventArgs.Empty);
-            }
+            EnsureHistoryArtwork();
             HistoryTiming.End(renderStarted, "ui", preview ? "preview-rows" : "final-rows");
             if (preview) { OverviewChanged?.Invoke(this, EventArgs.Empty); return; }
             UpdateHistoryCounters(games);
@@ -874,8 +874,8 @@ namespace LOL_GameAssistant.BaseViewForm
         /// <summary>展示机器人或不可查询玩家的基础信息。</summary>
         private async Task RenderBotHeaderAsync(CancellationToken cancellationToken)
         {
-            lblName.Text = string.IsNullOrEmpty(lblName.Text) ? "机器人" : lblName.Text;
-            lblSub.Text = "机器人";
+            lblName.Text = string.IsNullOrEmpty(lblName.Text) ? (_isBot ? "机器人" : "未知玩家") : lblName.Text;
+            lblSub.Text = _isBot ? "机器人" : "身份待客户端公开";
             lblSummary.Text = "";
             if (_championId > 0)
             {
@@ -890,7 +890,7 @@ namespace LOL_GameAssistant.BaseViewForm
             ControlLifetime.ClearAndDispose(panelMatches);
             panelMatches.Controls.Add(new AntdUI.Label
             {
-                Text = "机器人没有战绩数据",
+                Text = _isBot ? "机器人没有战绩数据" : "客户端尚未提供玩家身份，暂不能查询战绩",
                 AutoSize = true,
                 ForeColor = SystemColors.GrayText,
                 Padding = new Padding(8)

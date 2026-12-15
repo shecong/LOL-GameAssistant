@@ -724,22 +724,15 @@ public sealed class SkinIntentAutoApply : IDisposable
                 return;
             }
             int sourceSlot = confirmed.GetValueOrDefault();
-            // 客户端回退到 skin0 时走“英雄基座 + 本地包”：只追加几 KB，切换 200–400 ms。
-            // 其它槽位（例如身上还挂着已拥有皮肤）继续用整份覆盖层，避免基座无法覆盖非 0 槽位。
-            CslolApplyResult? result = null;
+            // 统一走 mod-tools 完整 mkoverlay（overlay-cache 按皮肤复用），不再走“英雄基座 + 增量 WadPatcher”。
+            // 原因：同一 chunk 可能同时存在于英雄 WAD 和地图/核心 WAD（例如提莫的
+            // data/characters/teemomushroom/skins/skin0.bin 同时存在于 Teemo.wad.client 和 Map12.wad.client）。
+            // 增量路径只改英雄 WAD 的 overlay，地图 overlay 仍留着上一个皮肤的压缩字节，
+            // 游戏跨 WAD 同哈希内容校验会失败，挂载 Teemo.wad.client 时抛 ALE-18967994 Inconsistent。
+            SetStatus($"正在预挂载 {entry.DisplayName}（{(route == FileSkinSlotRoute.Default ? "skin0" : "覆盖 skin" + sourceSlot)}）");
+            CslolApplyResult? result = await _files.ApplyFromIntentAsync(settings.CslolGamePath, entry, token, sourceSlot)
+                .ConfigureAwait(false);
             bool usedBase = false;
-            if (route == FileSkinSlotRoute.Default)
-            {
-                SetStatus($"正在应用 {entry.DisplayName}（基座 + 本地包）");
-                result = await _files.ApplyChampionBaseAsync(settings.CslolGamePath, entry, token).ConfigureAwait(false);
-                usedBase = result is not null;
-            }
-            if (result is null)
-            {
-                SetStatus($"正在预挂载 {entry.DisplayName}（覆盖 skin{sourceSlot}）");
-                result = await _files.ApplyFromIntentAsync(settings.CslolGamePath, entry, token, sourceSlot)
-                    .ConfigureAwait(false);
-            }
             if (result is { Ok: true })
             {
                 ClearPending();

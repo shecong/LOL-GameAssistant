@@ -85,7 +85,8 @@ public sealed class LegacyLobbyService : ILobbyService
         int teamSize = legacy.GameData?.Queue?.NumPlayersPerTeam ?? 0;
         var selections = MapActiveMembers(legacy.GameData?.PlayerChampionSelections)
             .Where(member => !string.IsNullOrWhiteSpace(member.Puuid)).ToArray();
-        var known = teamOne.Concat(teamTwo).Select(member => member.Puuid).ToArray();
+        var known = teamOne.Concat(teamTwo).Select(member => member.Puuid)
+            .Where(puuid => !string.IsNullOrWhiteSpace(puuid)).ToArray();
         var allIds = selections.Select(member => member.Puuid).ToHashSet(StringComparer.Ordinal);
         // 只有完整的双方名单和一支人数齐全的队伍，才能确定缺失成员属于另一队。
         if (teamSize > 0 && selections.Length == teamSize * 2 && allIds.Count == selections.Length &&
@@ -93,14 +94,23 @@ public sealed class LegacyLobbyService : ILobbyService
             known.Distinct(StringComparer.Ordinal).Count() == known.Length)
         {
             var missing = selections.Where(member => !known.Contains(member.Puuid, StringComparer.Ordinal)).ToArray();
-            if (teamOne.Count == teamSize && teamTwo.Count < teamSize && missing.Length == teamSize - teamTwo.Count)
-                teamTwo.AddRange(missing);
-            else if (teamTwo.Count == teamSize && teamOne.Count < teamSize && missing.Length == teamSize - teamOne.Count)
-                teamOne.AddRange(missing);
+            bool firstComplete = teamOne.Count == teamSize && teamOne.All(m => !string.IsNullOrWhiteSpace(m.Puuid));
+            bool secondComplete = teamTwo.Count == teamSize && teamTwo.All(m => !string.IsNullOrWhiteSpace(m.Puuid));
+            if (firstComplete && teamTwo.Count <= teamSize) RestoreAnonymous(teamTwo);
+            else if (secondComplete && teamOne.Count <= teamSize) RestoreAnonymous(teamOne);
+
+            void RestoreAnonymous(List<GameTeamMember> team)
+            {
+                int identified = team.Count(m => !string.IsNullOrWhiteSpace(m.Puuid));
+                if (missing.Length == 0 || missing.Length != teamSize - identified) return;
+                team.RemoveAll(m => string.IsNullOrWhiteSpace(m.Puuid));
+                team.AddRange(missing);
+            }
         }
         return new ActiveGameSnapshot
         {
             GameId = legacy.GameData?.GameId ?? 0,
+            ExpectedPlayersPerTeam = teamSize,
             Phase = legacy.Phase,
             GameMode = !string.IsNullOrWhiteSpace(legacy.GameData?.GameMode)
                 ? legacy.GameData.GameMode : legacy.GameData?.Queue?.GameMode ?? "",

@@ -21,6 +21,8 @@ internal sealed class PoroShopForm : BorderlessAntdWindow, IThemeAware
     private readonly AntdUI.Label _balance = new() { Dock = DockStyle.Top, Height = 38, Padding = new Padding(16, 0, 16, 0) };
     private readonly AntdUI.Label _total = new() { Dock = DockStyle.Top, Height = 38, Padding = new Padding(16, 0, 16, 0) };
     private readonly AntdUI.Input _results = new() { Dock = DockStyle.Bottom, Height = 110, Multiline = true, ReadOnly = true, AutoScroll = true };
+    private readonly AntdUI.Button _selectAll = new() { Text = "全选可兑换", AutoSize = true, Enabled = false };
+    private readonly AntdUI.Button _clearSelection = new() { Text = "清空勾选", AutoSize = true, Enabled = false };
     private readonly AntdUI.Button _exchange = new() { Text = "兑换所选物品", AutoSize = true, Enabled = false };
     private readonly AntdUI.Checkbox _allQuantities = new() { Name = "exchangeAllQuantities", Text = "兑换全部数量", Checked = true, AutoSize = true };
 
@@ -45,14 +47,12 @@ internal sealed class PoroShopForm : BorderlessAntdWindow, IThemeAware
         Text = "魄罗商店 · 多选兑换"; Size = new Size(880, 760); MinimumSize = new Size(840, 600); StartPosition = FormStartPosition.CenterParent;
         var actions = new FlowLayoutPanel { Name = "poroActions", Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(12, 4, 12, 4) };
         var refresh = new AntdUI.Button { Text = "刷新物品与余额", AutoSize = true };
-        var all = new AntdUI.Button { Text = "全选可兑换", AutoSize = true };
-        var clear = new AntdUI.Button { Text = "清空勾选", AutoSize = true };
         refresh.Click += async (_, _) => await RefreshShopAsync();
-        all.Click += (_, _) => SelectItems(_ => true, true);
-        clear.Click += (_, _) => SelectItems(_ => true, false);
+        _selectAll.Click += (_, _) => SelectItems(_ => true, true);
+        _clearSelection.Click += (_, _) => SelectItems(_ => true, false);
         _allQuantities.CheckedChanged += (_, _) => UpdateTotals();
         _exchange.Click += (_, _) => StartExchange();
-        actions.Controls.AddRange([refresh, all, clear, _exchange, _allQuantities]);
+        actions.Controls.AddRange([refresh, _selectAll, _clearSelection, _exchange, _allQuantities]);
         var note = new AntdUI.Label
         {
             Dock = DockStyle.Top,
@@ -115,17 +115,32 @@ internal sealed class PoroShopForm : BorderlessAntdWindow, IThemeAware
             UiTheme.Apply(_items); UiTheme.Apply(_categories);
         }
         catch (OperationCanceledException) { }
+        catch (PoroShopClientRequiredException)
+        {
+            RuntimeDiagnostics.Report("魄罗商店", "需在客户端操作", "当前登录方式不支持助手内兑换");
+            if (!IsDisposed) ShowShopUnavailable("当前登录方式不支持在助手内批量兑换。",
+                "请切回 LOL 客户端，在首页礼物菜单打开「好运魄罗 → 魄罗商店」领取或兑换。");
+        }
         catch (Exception e)
         {
             RuntimeDiagnostics.Report("魄罗商店", "读取失败", e.Message);
             RuntimeDiagnostics.WriteException(e);
             if (!IsDisposed)
-            {
-                _preview = null;
-                _balance.Text = "商店读取失败：" + (string.IsNullOrWhiteSpace(e.Message) ? "接口未返回原因，请查看诊断日志" : e.Message);
-            }
+                ShowShopUnavailable("商店读取失败：" + (string.IsNullOrWhiteSpace(e.Message) ? "接口未返回原因，请查看诊断日志" : e.Message),
+                    "未取得有效商品与余额，请刷新后再试。");
         }
         finally { if (!IsDisposed) SetBusy(false); }
+    }
+
+    private void ShowShopUnavailable(string status, string nextStep)
+    {
+        _preview = null;
+        _needsRefresh = true;
+        _rows.Clear();
+        ControlLifetime.ClearAndDispose(_items);
+        BuildCategories();
+        _balance.Text = status;
+        if (_exchanges.Current?.IsRunning != true) _results.Text = nextStep;
     }
 
     private void SetBusy(bool busy)
@@ -159,7 +174,7 @@ internal sealed class PoroShopForm : BorderlessAntdWindow, IThemeAware
 
     private void SelectItems(Func<PoroShopItem, bool> predicate, bool selected)
     {
-        if (_busy || _needsRefresh || _exchanges.Current?.IsRunning == true) return;
+        if (_preview == null || _busy || _needsRefresh || _exchanges.Current?.IsRunning == true) return;
         _updatingSelection = true;
         try { foreach (var row in _rows.Where(r => predicate(r.Item))) row.Check.Checked = selected && row.Item.CanExchange; }
         finally { _updatingSelection = false; }
@@ -173,8 +188,10 @@ internal sealed class PoroShopForm : BorderlessAntdWindow, IThemeAware
         try
         {
             bool running = _exchanges.Current?.IsRunning == true;
-            bool editable = !_busy && !running && !_needsRefresh;
+            bool editable = _preview != null && !_busy && !running && !_needsRefresh;
             _allQuantities.Enabled = editable;
+            _selectAll.Enabled = editable && _rows.Any(r => r.Item.CanExchange);
+            _clearSelection.Enabled = editable && _rows.Any(r => r.Check.Checked);
             var quantities = _preview != null && _allQuantities.Checked
                 ? PoroShopSelectionPolicy.AllQuantities(_preview, _rows.Where(r => r.Check.Checked).Select(r => r.Item)).ToDictionary(s => s.ItemId, s => s.Quantity)
                 : null;
@@ -200,6 +217,7 @@ internal sealed class PoroShopForm : BorderlessAntdWindow, IThemeAware
             long count = selected.Sum(r => (long)r.Quantity.Value);
             bool affordable = _preview != null && silver <= _preview.Silver && gold <= _preview.Gold;
             _total.Text = running ? "正在后台兑换，可关闭窗口或切换页面，完成后会通知" :
+                _preview == null ? "尚未获取可兑换商品与余额" :
                 $"已选 {selected.Length} 种 / {count} 份 · 合计 {silver} 赏银、{gold} 赏金" +
                 (!affordable && count > 0 ? " · 总价超过余额" : selected.Any(r => r.Quantity.Value == 0) ? " · 部分商品余额不足，本次跳过" : "");
             _exchange.Enabled = editable && affordable && count > 0;

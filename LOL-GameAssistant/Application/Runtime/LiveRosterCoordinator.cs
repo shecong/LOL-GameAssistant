@@ -28,7 +28,7 @@ internal sealed class LiveRosterCoordinator(ILobbyService? lobby = null)
     }
 
     private static readonly int[] InGameDelays = [1000, 2500, 6000, 12000, 24000, 45000, 60000];
-    private static readonly int[] DraftDelays = [0, 1500, 4500];
+    private static readonly int[] DraftDelays = [0, 1500, 4500, 10000, 18000];
 
     internal async Task RefreshUntilReadyAsync(bool playing, Func<bool> needsRefresh, Func<bool, Task> refresh,
         CancellationToken token)

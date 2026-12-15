@@ -61,7 +61,7 @@ public partial class LivePlayerForm
     internal bool LayoutEncounter => _encounterLabel.Text?.StartsWith("近期遇到", StringComparison.Ordinal) == true;
     internal RecentMatchRow? LayoutRow(int index) =>
         index < panelMatches.Controls.Count ? panelMatches.Controls[index] as RecentMatchRow : null;
-    internal Image? LayoutIcon(int index) => LayoutRow(index)?.ChampionIcon;
+    internal Image? LayoutIcon(int index) => (uint)index < (uint)LayoutHistory.Count ? HistoryIcon(HistoryChampion(LayoutHistory[index])) : null;
 
     internal RankedOverview? LayoutRanks { get; private set; }
     internal RankedQueue? SoloRank => LayoutRanks?.GetQueue(RankedQueues.Solo5x5);
@@ -134,6 +134,7 @@ public partial class LivePlayerForm
         }
     }
 
-    internal string LayoutHistoryStatus => _isBot ? "机器人无玩家战绩" : _historySnapshot?.DataWarning is { Length: > 0 } warning
+    internal string LayoutHistoryStatus => _isBot ? "机器人无玩家战绩" :
+        string.IsNullOrWhiteSpace(Puuid) ? "客户端尚未提供玩家身份" : _historySnapshot?.DataWarning is { Length: > 0 } warning
         ? warning : _historySnapshot?.Available == true ? (HistoryFilter == LiveHistoryFilter.CurrentMode ? "已获取摘要中暂无当前模式战绩" : "暂无战绩") : RecentEncounterUnavailable ? "战绩暂不可用，请点击获取数据重试" : "正在加载战绩…";
 }

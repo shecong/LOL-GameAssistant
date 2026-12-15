@@ -31,7 +31,15 @@ namespace LOL_GameAssistant.BaseViewForm
         private readonly IGameAssetService _gameAssetService;
 
         private readonly ToolTip _championTip = new();
-        private Image? _ownedChampionImage;
+        private Image? _ownedChampionImage, _borrowedHistoryIcon;
+        internal bool BorrowHistoryIcons;
+        internal int BorrowedHistoryChampion { get; private set; }
+        private int _iconChampion, _iconAttempts;
+        private long _iconRevision;
+        private Task? _iconLoad;
+        internal Func<bool>? LiveIconPageActive;
+        internal CancellationToken LiveIconLifetime;
+        internal event EventHandler? ChampionIconReady;
 
         private bool _championAndModeOnly;
 
@@ -76,6 +84,12 @@ namespace LOL_GameAssistant.BaseViewForm
             VisibleChanged += (_, _) => { if (!Visible) StopHover(); };
 
             _championTip.SetToolTip(picChampion, "双击查看对局详情");
+            picChampion.Paint += (_, args) =>
+            {
+                if (ChampionIcon == null)
+                    TextRenderer.DrawText(args.Graphics, "—", picChampion.Font, picChampion.ClientRectangle,
+                        UiTheme.Palette.TextSecondary, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            };
             Disposed += (_, _) => { _lifetime.Cancel(); _lifetime.Dispose(); _championTip.Dispose(); _ownedChampionImage?.Dispose(); };
 
             this.DoubleClick += (_, _) => OpenDetail();
@@ -206,7 +220,14 @@ namespace LOL_GameAssistant.BaseViewForm
         }
 
         /// <summary>列表只绑定查询者本人的摘要；完整十人详情留到用户打开时获取。</summary>
-        internal Image? ChampionIcon => _ownedChampionImage;
+        internal Image? ChampionIcon => BorrowHistoryIcons ? _borrowedHistoryIcon : _ownedChampionImage;
+
+        internal void SetBorrowedHistoryIcon(Image? image)
+        {
+            if (!BorrowHistoryIcons || IsDisposed || ReferenceEquals(_borrowedHistoryIcon, image)) return;
+            picChampion.Image = _borrowedHistoryIcon = image;
+            picChampion.Invalidate();
+        }
 
         private sealed record SummaryVisual(long Id, string Player, int Champion, int Duration, string Mode,
             string Kda, bool? Win, string Honors, bool MvpEvaluated, long Created, bool FullParticipants);
@@ -221,16 +242,16 @@ namespace LOL_GameAssistant.BaseViewForm
                 summary.GetModeText(), player?.stats?.HasKdaResult == true ? player.GetKdaText() : "",
                 player?.stats?.HasWinResult == true ? player.IsWin() : null, honors.Text, honors.MvpEvaluated,
                 summary.GameCreation, summary.HasFullParticipants);
-            if (_summaryVisual == visual) return Task.CompletedTask;
+            if (_summaryVisual == visual) return BorrowHistoryIcons ? Task.CompletedTask : EnsureChampionIconAsync(visual.Champion);
             var update = SetSummaryAsync(summary, puuid);
             _summaryVisual = visual;
             return update;
         }
 
-        public async Task SetSummaryAsync(MatchHistoryGame summary, string puuid)
+        public Task SetSummaryAsync(MatchHistoryGame summary, string puuid)
         {
             _summaryVisual = null;
-            long revision = ++_honorRevision;
+            ++_honorRevision;
             _honorLoadStarted = false;
             _detail = null;
             _summaryGameId = summary.GameId;
@@ -257,17 +278,72 @@ namespace LOL_GameAssistant.BaseViewForm
             ApplyTheme(UiTheme.Palette);
             LayoutRow();
             QueueAutomaticHonors();
-            if (champion <= 0) return;
-            try
+            if (!BorrowHistoryIcons) return EnsureChampionIconAsync(champion);
+            if (BorrowedHistoryChampion != champion)
             {
-                var icon = ToImage(await _gameAssetService.GetChampionIconAsync(champion, _lifetime.Token));
-                if (IsDisposed || revision != _honorRevision) { icon?.Dispose(); return; }
-                picChampion.Image = icon;
-                _ownedChampionImage?.Dispose();
-                _ownedChampionImage = icon;
+                BorrowedHistoryChampion = champion;
+                SetBorrowedHistoryIcon(null);
             }
-            catch (OperationCanceledException) when (IsDisposed) { }
-            catch (Exception error) { RuntimeDiagnostics.Report("近期战绩图标", "暂不可用", error.GetType().Name); }
+            return Task.CompletedTask;
+        }
+
+        internal void ResumeChampionIcon()
+        {
+            if (_ownedChampionImage != null || _iconLoad is { IsCompleted: false }) return;
+            if (_iconAttempts >= 2) _iconAttempts = 1; // one more try on a real return to the page
+            _ = EnsureChampionIconAsync(_iconChampion);
+        }
+
+        private Task EnsureChampionIconAsync(int champion)
+        {
+            if (IsDisposed) return Task.CompletedTask;
+            if (_iconChampion != champion)
+            {
+                ++_iconRevision;
+                _iconChampion = champion;
+                _iconAttempts = 0;
+                _iconLoad = null;
+                picChampion.Image = null;
+                _ownedChampionImage?.Dispose();
+                _ownedChampionImage = null;
+                picChampion.Invalidate();
+            }
+            if (champion <= 0 || _ownedChampionImage != null) return Task.CompletedTask;
+            if (_iconLoad is { IsCompleted: false }) return _iconLoad;
+            if (LiveIconLifetime.IsCancellationRequested || LiveIconPageActive?.Invoke() == false ||
+                _iconAttempts >= (LiveIconPageActive == null ? 1 : 2)) return Task.CompletedTask;
+            return _iconLoad = LoadChampionIconAsync(champion, _iconRevision);
+        }
+
+        private async Task LoadChampionIconAsync(int champion, long revision)
+        {
+            using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, LiveIconLifetime);
+            var token = lifetime.Token;
+            bool Current() => !token.IsCancellationRequested && !IsDisposed && revision == _iconRevision;
+            int limit = LiveIconPageActive == null ? 1 : 2;
+            while (Current() && _iconAttempts < limit && LiveIconPageActive?.Invoke() != false)
+            {
+                _iconAttempts++;
+                try
+                {
+                    using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    attempt.CancelAfter(TimeSpan.FromSeconds(5));
+                    var asset = await _gameAssetService.GetChampionIconAsync(champion, attempt.Token).WaitAsync(attempt.Token);
+                    var icon = asset == null ? null : await Task.Run(() => ToImage(asset), token);
+                    if (!Current()) { icon?.Dispose(); return; }
+                    if (icon != null)
+                    {
+                        picChampion.Image = _ownedChampionImage = icon;
+                        ChampionIconReady?.Invoke(this, EventArgs.Empty);
+                        return;
+                    }
+                }
+                catch (OperationCanceledException) when (!Current()) { return; }
+                catch (Exception error) { RuntimeDiagnostics.Report("近期战绩图标", "暂不可用", error.GetType().Name); }
+                if (!Current() || _iconAttempts >= limit || LiveIconPageActive?.Invoke() == false) return;
+                try { await Task.Delay(500, token); }
+                catch (OperationCanceledException) { return; }
+            }
         }
 
         private void SetHonors(MatchHonors honors)

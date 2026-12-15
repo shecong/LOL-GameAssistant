@@ -1,5 +1,6 @@
 using LOL_GameAssistant.Application.ChampionSelect;
 using LOL_GameAssistant.Application.Lobby;
+using LOL_GameAssistant.Application.LiveGame;
 using LOL_GameAssistant.Application.Matches;
 using LOL_GameAssistant.Application.Settings;
 using LOL_GameAssistant.Application.Runtime;
@@ -56,6 +57,7 @@ namespace LOL_GameAssistant.BaseViewForm
         private bool? _lastRosterActivity;
         private bool _lastPageVisible;
         private CancellationTokenSource _rosterInterest = new();
+        private CancellationTokenSource _visibleRecoveryLifetime = new();
         private bool RosterHasConsumer()
         {
             if (Program.GameMain is not { } main) return true;
@@ -64,7 +66,7 @@ namespace LOL_GameAssistant.BaseViewForm
                 runtime.GameKdaAnnouncementEnabled, runtime.ChampSelectKdaAnnouncementEnabled);
         }
 
-        internal void NotifyRosterActivity()
+        internal void NotifyRosterActivity(bool resumeArtwork = false)
         {
             if (Disposing || IsDisposed) return;
             if (_overviewPending && PageActivity.IsActive(this)) _overviewBatch.Start();
@@ -78,9 +80,21 @@ namespace LOL_GameAssistant.BaseViewForm
                 foreach (var card in RosterCards()) card.RefreshHistoryActivity();
             }
             bool page = Program.GameMain?.IsLiveGamePageVisible == true;
-            if (_lastPageVisible == page) return;
+            if (_lastPageVisible == page)
+            {
+                // Activation can arrive without any observed page-visible false edge.
+                if (page && resumeArtwork)
+                    foreach (var card in RosterCards()) card.RenderPendingHistory();
+                return;
+            }
             _lastPageVisible = page;
-            if (page) foreach (var card in RosterCards()) card.RenderPendingHistory();
+            if (!page) _visibleRecoveryLifetime.Cancel();
+            else
+            {
+                if (_visibleRecoveryLifetime.IsCancellationRequested)
+                { _visibleRecoveryLifetime.Dispose(); _visibleRecoveryLifetime = new(); }
+                foreach (var card in RosterCards()) card.RenderPendingHistory();
+            }
         }
 
         private bool RosterCardsPresent() => panelTeam1.Controls.OfType<LivePlayerForm>().Any() ||
@@ -90,7 +104,10 @@ namespace LOL_GameAssistant.BaseViewForm
             .Concat(panelTeam2.Controls.OfType<LivePlayerForm>()).ToArray();
         private string _lastSignature = "";
         private long _rosterRenderGeneration;
-        private string? _myPuuid;
+        private string? _myPuuid, _myRiotId;
+        private ActiveGameSnapshot? _recoveredRoster;
+        private bool _visibleRosterIncomplete = true;
+        internal bool NeedsVisibleRosterRefresh => _visibleRosterIncomplete;
         private readonly ILobbyService _lobbyService;
         private readonly IPlayerProfileService _playerProfileService;
         private readonly IChampionSelectService _championSelectService;
@@ -251,6 +268,8 @@ namespace LOL_GameAssistant.BaseViewForm
                 _dataLifetime.Cancel();
                 _rosterInterest.Cancel();
                 _rosterInterest.Dispose();
+                _visibleRecoveryLifetime.Cancel();
+                _visibleRecoveryLifetime.Dispose();
                 _champSelectAnnouncementLifetime.Cancel();
                 _champSelectAnnouncementLifetime.Dispose();
                 _dataLifetime.Dispose();
@@ -447,7 +466,9 @@ namespace LOL_GameAssistant.BaseViewForm
             _visualStatistics.Clear();
             PublishVisualStatistics();
             ResetEncounterHistory();
-            _myPuuid = null;
+            _myPuuid = _myRiotId = null;
+            _recoveredRoster = null;
+            _visibleRosterIncomplete = true;
             _rosterSnapshots.Clear();
             if (clearPartySnapshots) ClearPartySnapshots();
             _lastSignature = "";
@@ -531,8 +552,11 @@ namespace LOL_GameAssistant.BaseViewForm
             _rosterSnapshots.ObservePhase(phase);
             if (phase == GameFlowPhase.ChampSelect)
             {
+                var draft = _championSelectService.GetSessionAsync(token);
                 LobbySnapshot? gameInfo = _rosterSnapshots.ResolveLobby(await Fresh(ReadPartyLobbyAsync(token)));
-                ChampionSelectionSnapshot? selection = _rosterSnapshots.ResolveSelection(await Fresh(_championSelectService.GetSessionAsync(token)));
+                ChampionSelectionSnapshot? selection = _rosterSnapshots.ResolveSelection(await Fresh(draft));
+                _visibleRosterIncomplete = selection == null || selection.TheirTeam.Count == 0 ||
+                    selection.TheirTeam.Any(member => string.IsNullOrWhiteSpace(member.Puuid));
                 if (selection != null)
                 {
                     string? selectionMyPuuid = selection.MyTeam
@@ -616,6 +640,12 @@ namespace LOL_GameAssistant.BaseViewForm
                     return;
                 }
 
+                if (_recoveredRoster is { GameId: > 0 } saved && saved.GameId == session.GameId &&
+                    VisibleRosterRecovery.Incomplete(session) && !VisibleRosterRecovery.Incomplete(saved))
+                    session = saved;
+                _visibleRosterIncomplete = VisibleRosterRecovery.Incomplete(session);
+                if (!_visibleRosterIncomplete && session.GameId > 0) _recoveredRoster = session;
+
                 Task? partyRecovery = null;
                 if (!_partyRecoveryAttempted)
                 {
@@ -649,6 +679,27 @@ namespace LOL_GameAssistant.BaseViewForm
                     currentMode);
                 if (RuntimeDiagnostics.Enabled)
                     RuntimeDiagnostics.Report("对局阵容", "卡片已就绪", $"会话到卡片 {System.Diagnostics.Stopwatch.GetElapsedTime(rosterClock).TotalMilliseconds:F0} ms");
+                if (_visibleRosterIncomplete && Program.GameMain.IsLiveGamePageVisible)
+                {
+                    try
+                    {
+                        using var visible = CancellationTokenSource.CreateLinkedTokenSource(token, _visibleRecoveryLifetime.Token);
+                        var repaired = await RecoverVisibleRosterAsync(session, myPuuid, visible.Token);
+                        if (visible.IsCancellationRequested) return;
+                        if (repaired != null && !IsDisposed && revisionAtRender == Program.GameMain.GameFlowRevision)
+                        {
+                            session = repaired;
+                            RuntimeDiagnostics.Report("对局阵容补齐", "使用局内已公开身份",
+                                $"蓝方可查 {repaired.TeamOne.Count(p => !p.IsBot && !string.IsNullOrWhiteSpace(p.Puuid))} · 红方可查 {repaired.TeamTwo.Count(p => !p.IsBot && !string.IsNullOrWhiteSpace(p.Puuid))}");
+                            _recoveredRoster = repaired;
+                            _visibleRosterIncomplete = VisibleRosterRecovery.Incomplete(repaired);
+                            RenderTeams(repaired.TeamOne, repaired.TeamTwo, false, myPuuid, repaired.QueueId, currentMode);
+                        }
+                    }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                    catch (OperationCanceledException) { /* the visible page no longer needs this fallback */ }
+                    catch (Exception error) { RuntimeDiagnostics.WriteException(error); }
+                }
                 if (partyRecovery != null)
                     _ = EnrichWhenPartyReadyAsync();
 
@@ -723,6 +774,35 @@ namespace LOL_GameAssistant.BaseViewForm
         /// <summary>
         /// 获取当前登录召唤师的 puuid（带缓存，用于判断队友/对手）。
         /// </summary>
+        private async Task<ActiveGameSnapshot?> RecoverVisibleRosterAsync(ActiveGameSnapshot session,
+            string? self, CancellationToken token)
+        {
+            if (VisibleRosterRecovery.SplitRiotId(_myRiotId) == null && !string.IsNullOrWhiteSpace(self))
+            {
+                using var wait = CancellationTokenSource.CreateLinkedTokenSource(token);
+                wait.CancelAfter(TimeSpan.FromSeconds(2));
+                try
+                {
+                    var account = await _playerProfileService.GetCurrentAsync(wait.Token).WaitAsync(wait.Token);
+                    if (account?.Puuid == self) _myRiotId = account.RiotId;
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
+            }
+            if (!Program.GameMain.IsLiveGamePageVisible || session.GameId <= 0 ||
+                VisibleRosterRecovery.SplitRiotId(_myRiotId) == null) return null;
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+            deadline.CancelAfter(TimeSpan.FromSeconds(7));
+            try
+            {
+                var scoreboard = await _services.LiveClientGameStateService.GetScoreboardAsync(deadline.Token)
+                    .WaitAsync(deadline.Token);
+                if (scoreboard == null || !Program.GameMain.IsLiveGamePageVisible) return null;
+                return await VisibleRosterRecovery.ResolveAsync(session, self, _myRiotId, scoreboard,
+                    _playerProfileService, deadline.Token);
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested) { return null; }
+        }
+
         private async Task<string?> GetMyPuuidAsync(CancellationToken token = default)
         {
             if (!string.IsNullOrEmpty(_myPuuid)) return _myPuuid;
@@ -731,6 +811,7 @@ namespace LOL_GameAssistant.BaseViewForm
                 var player = await _playerProfileService.GetCurrentAsync(token);
                 token.ThrowIfCancellationRequested();
                 _myPuuid = player?.Puuid;
+                _myRiotId = player?.RiotId;
             }
             catch
             {

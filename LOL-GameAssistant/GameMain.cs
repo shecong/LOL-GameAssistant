@@ -411,9 +411,10 @@ namespace LOL_GameAssistant
             Deactivate += (_, _) => liveGameForm.NotifyRosterActivity();
             Activated += (_, _) =>
             {
-                liveGameForm.NotifyRosterActivity();
-                if (_startupCompleted && IsLiveGamePageVisible && liveGameForm.NeedsGameAssessmentRoster)
-                    _ = liveGameForm.AddView();
+                liveGameForm.NotifyRosterActivity(resumeArtwork: true);
+                if (_startupCompleted && IsLiveGamePageVisible &&
+                    (liveGameForm.NeedsVisibleRosterRefresh || gameFlowPhase is GameFlowPhase.GameStart or GameFlowPhase.Reconnect))
+                    _ = RefreshVisibleRosterAsync();
             };
             tabs1.SelectedIndexChanged += Tabs1_SelectedIndexChanged;
             _pageRefresh.Tick += RefreshSelectedPage;
@@ -525,9 +526,8 @@ namespace LOL_GameAssistant
             if (tabs1.SelectedIndex == LiveGameTabIndex)
             {
                 if (!IsLiveGamePageVisible) return;
-                _ = liveGameForm.AddView();
-                if (gameFlowPhase is GameFlowPhase.ChampSelect or GameFlowPhase.InProgress)
-                    StartPhaseDataLoad(gameFlowPhase);
+                liveGameForm.NotifyRosterActivity(resumeArtwork: true);
+                _ = RefreshVisibleRosterAsync();
             }
             else if (tabs1.SelectedIndex == CoachTabIndex)
             {

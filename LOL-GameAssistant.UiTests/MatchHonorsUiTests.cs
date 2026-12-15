@@ -60,6 +60,56 @@ public sealed class MatchHonorsUiTests
         }).ToList()
     };
 
+    [Fact]
+    public void LiveIconRetriesOneEmptyResponseAndReusesTheSuccessfulImage() =>
+        MatchListScrollingTests.OnUiThread(() =>
+        {
+            using var bmp = new Bitmap(8, 8);
+            using var bytes = new MemoryStream();
+            bmp.Save(bytes, System.Drawing.Imaging.ImageFormat.Png);
+            var asset = new GameAsset(bytes.ToArray());
+            int reads = 0, updates = 0;
+            var source = Service<IGameAssetService>((_, _) => Task.FromResult<GameAsset?>(++reads == 1 ? null : asset));
+            using var row = new RecentMatchRow(source) { LiveIconPageActive = () => true };
+            row.ChampionIconReady += (_, _) => updates++;
+            var game = Game();
+            Pump(row.SetSummaryIfChangedAsync(game, "honor-player-1"));
+            var first = row.ChampionIcon;
+            Assert.NotNull(first);
+            Assert.Equal(2, reads);
+            Assert.Equal(1, updates);
+            Pump(row.SetSummaryIfChangedAsync(game, "honor-player-1"));
+            Assert.Same(first, row.ChampionIcon);
+            Assert.Equal(2, reads);
+        });
+
+    [Fact]
+    public void FastLiveIconNotifiesWhileAnUnrelatedIconIsStillPending() =>
+        MatchListScrollingTests.OnUiThread(() =>
+        {
+            using var bmp = new Bitmap(8, 8);
+            using var bytes = new MemoryStream();
+            bmp.Save(bytes, System.Drawing.Imaging.ImageFormat.Png);
+            var asset = new GameAsset(bytes.ToArray());
+            var blocked = new TaskCompletionSource<GameAsset?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var source = Service<IGameAssetService>((_, args) =>
+                (int)args[0]! == 1 ? Task.FromResult<GameAsset?>(asset) : blocked.Task);
+            using var fast = new RecentMatchRow(source) { LiveIconPageActive = () => true };
+            using var slow = new RecentMatchRow(source) { LiveIconPageActive = () => true };
+            var game = Game();
+            var delayed = slow.SetSummaryIfChangedAsync(game, "honor-player-2");
+            bool notified = false;
+            fast.ChampionIconReady += (_, _) => notified = true;
+            try
+            {
+                Pump(fast.SetSummaryIfChangedAsync(game, "honor-player-1"));
+                Assert.True(notified);
+                Assert.NotNull(fast.ChampionIcon);
+                Assert.False(delayed.IsCompleted);
+            }
+            finally { blocked.TrySetResult(asset); Pump(delayed); }
+        });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

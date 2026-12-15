@@ -287,10 +287,11 @@ namespace LOL_GameAssistant.LoLApi
         /// <summary>
         /// 获取英雄图标（LCU 本地资源）。
         /// </summary>
-        public static async Task<Stream> GetGameYXImg(int id)
+        public static async Task<Stream> GetGameYXImg(int id, CancellationToken cancellationToken = default)
         {
-            HttpClientHelper client = new HttpClientHelper();
-            Stream? responseStream = await client.GetAsync($"/lol-game-data/assets/v1/champion-icons/{id}.png").ConfigureAwait(false);
+            using var client = new HttpClientHelper();
+            Stream? responseStream = await client.GetAsync($"/lol-game-data/assets/v1/champion-icons/{id}.png",
+                cancellationToken: cancellationToken).ConfigureAwait(false);
             return responseStream ?? Stream.Null;
         }
     }

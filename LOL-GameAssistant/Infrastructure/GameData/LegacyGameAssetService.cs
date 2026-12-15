@@ -12,7 +12,7 @@ public sealed class LegacyGameAssetService : IGameAssetService
 {
     /// <summary>读取指定英雄的展示图标。</summary>
     public Task<GameAsset?> GetChampionIconAsync(int championId, CancellationToken cancellationToken = default) =>
-        CopyAssetAsync(() => Game_Api.GetGameYXImg(championId), cancellationToken);
+        CopyAssetAsync(() => Game_Api.GetGameYXImg(championId, cancellationToken), cancellationToken);
 
     /// <summary>读取指定装备的展示图标。</summary>
     public Task<GameAsset?> GetItemIconAsync(int itemId, CancellationToken cancellationToken = default) =>

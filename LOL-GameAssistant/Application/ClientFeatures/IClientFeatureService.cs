@@ -131,6 +131,8 @@ public sealed record ClientRewardSourceStatus(string Source, string Message)
 }
 public sealed record ClientRewardScan(IReadOnlyList<ClientRewardGrant> Rewards, IReadOnlyList<ClientRewardSourceStatus> Sources);
 
+internal sealed class PoroShopClientRequiredException() : InvalidOperationException("当前登录方式不支持在助手内批量兑换");
+
 public enum PoroShopCurrency
 { Silver, Gold }
 

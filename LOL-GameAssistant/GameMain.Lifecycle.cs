@@ -52,6 +52,14 @@ namespace LOL_GameAssistant
             return Task.CompletedTask;
         }
 
+        private async Task RefreshVisibleRosterAsync()
+        {
+            // The page can retain ChampSelect when a transition event has not arrived.
+            await liveGameForm.AddView(force: gameFlowPhase is GameFlowPhase.ChampSelect or GameFlowPhase.GameStart or GameFlowPhase.Reconnect);
+            if (!IsDisposed && IsLiveGamePageVisible && (gameFlowPhase is GameFlowPhase.ChampSelect or GameFlowPhase.InProgress))
+                StartPhaseDataLoad(gameFlowPhase);
+        }
+
         private void StartPhaseDataLoad(GameFlowPhase phase) =>
             _work.Start(GameWork.Roster, PhaseToken, token => LoadPhaseDataAsync(phase, token));
 
@@ -66,7 +74,9 @@ namespace LOL_GameAssistant
                 var settings = _settingsStore.ReadRuntime();
                 return PerformanceManager.HasRosterConsumer(expectedPhase, IsLiveGamePageVisible,
                     settings.GameKdaAnnouncementEnabled, settings.ChampSelectKdaAnnouncementEnabled) &&
-                    (!playing || liveGameForm.NeedsGameAssessmentRoster);
+                    (IsLiveGamePageVisible && liveGameForm.NeedsVisibleRosterRefresh ||
+                     (!playing && settings.ChampSelectKdaAnnouncementEnabled) ||
+                     playing && settings.GameKdaAnnouncementEnabled && liveGameForm.NeedsGameAssessmentRoster);
             }, liveGameForm.AddView, cancellationToken);
         }
 
@@ -180,6 +190,8 @@ namespace LOL_GameAssistant
                 if (selection != null)
                 {
                     _overlays.Observe(selection);
+                    if (gameFlowPhase == GameFlowPhase.ChampSelect && IsLiveGamePageVisible && liveGameForm.NeedsVisibleRosterRefresh)
+                        StartPhaseDataLoad(GameFlowPhase.ChampSelect);
                     RunOnUiThread(() => _ = _skinTools.ObserveChampionSelectionAsync(selection));
                 }
             }
@@ -261,7 +273,7 @@ namespace LOL_GameAssistant
 
                 case GameFlowPhase.Matchmaking:
                     StopPhaseDataLoad();
-                    await liveGameForm.CapturePartyLobbyAsync(PhaseToken);
+                    _ = liveGameForm.CapturePartyLobbyAsync(PhaseToken);
                     break;
 
                 case GameFlowPhase.ReadyCheck:

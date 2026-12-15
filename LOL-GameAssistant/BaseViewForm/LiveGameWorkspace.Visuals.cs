@@ -139,6 +139,7 @@ internal sealed partial class LiveGameWorkspace
         {
             Player = player; _red = red; _self = self; _role = role;
             _scrollIdle.Tick += (_, _) => { _scrollIdle.Stop(); Invalidate(); };
+            VisibleChanged += (_, _) => { if (Parent != null && Visible) Player.EnsureHistoryArtwork(); };
             Cursor = Cursors.Hand;
             SetStyle(ControlStyles.Selectable | ControlStyles.StandardClick | ControlStyles.StandardDoubleClick, true);
             MouseEnter += (_, _) => { _hover = true; Invalidate(); };
@@ -148,6 +149,7 @@ internal sealed partial class LiveGameWorkspace
 
         internal void RefreshData()
         {
+            if (Parent != null && Visible) Player.EnsureHistoryArtwork();
             string role = _role.Length == 0 ? "" : _role + "，";
             AccessibleName = $"{(_self ? "自己" : _red ? "红方" : "蓝方")}，{Player.LayoutName}，{Player.LayoutIdentity}，{role}{Player.LayoutRank}，胜率{Player.LayoutWinRate}，KDA {Player.LayoutKda}";
             string champion = Player.LayoutChampionName;
@@ -319,8 +321,7 @@ internal sealed partial class LiveGameWorkspace
                 float step = Math.Min(26, (W - 14) / games.Count);
                 float size = Math.Min(22, step - 2);
                 for (int i = 0; i < games.Count; i++)
-                    if (Player.LayoutIcon(i) is { } icon)
-                        Canvas.DrawImage(icon, 7 + i * step, y, size, size);
+                    DrawHistoryIcon(i, 7 + i * step, y, size);
                 y += size + 5;
             }
             int count = Math.Min(games.Count, (int)((H - y - 4) / 34));
@@ -342,6 +343,13 @@ internal sealed partial class LiveGameWorkspace
             }
         }
 
+        private void DrawHistoryIcon(int index, float x, float y, float size)
+        {
+            if (size <= 3) return;
+            if (Player.LayoutIcon(index) is { } image) Canvas.DrawImage(image, x, y, size, size);
+            else Box(x, y, size, size, Color.FromArgb(70, Palette.TextSecondary), radius: 3);
+        }
+
         private void DrawMatch(MatchHistoryGame game, int index, float y, float h)
         {
             var p = game.GetParticipant(Player.Puuid);
@@ -359,8 +367,7 @@ internal sealed partial class LiveGameWorkspace
             _rows.Add((new RectangleF(6, y, W - 12, h), $"{mode}  ·  {date}  ·  {result}  ·  {kda}  {honors?.Text}"));
             Box(6, y, W - 12, h, fill, radius: 4);
             float size = Math.Min(29, h - 5);
-            if (Player.LayoutIcon(index) is { } image)
-                Canvas.DrawImage(image, 10, y + (h - size) / 2, size, size);
+            DrawHistoryIcon(index, 10, y + (h - size) / 2, size);
             float left = 14 + size;
             float half = h / 2;
             bool compact = W < 245;

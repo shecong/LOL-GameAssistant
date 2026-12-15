@@ -64,6 +64,30 @@ public sealed class HiddenRosterRecoveryTests
         Assert.Equal(2, session.TeamTwo.Count);
     }
 
+    [Fact]
+    public void CompleteSelectionReplacesAnonymousSlotsInsteadOfLeavingThemLoading()
+    {
+        var data = Data(5, 0, 10, 5);
+        data.TeamTwo = Enumerable.Range(1, 5).Select(_ => new TeamMember { Puuid = "" }).ToList();
+        var session = LegacyLobbyService.MapCurrentSession(new() { GameData = data });
+
+        Assert.Equal(5, session.ExpectedPlayersPerTeam);
+        Assert.Equal(Enumerable.Range(6, 5).Select(i => $"player{i}"), session.TeamTwo.Select(m => m.Puuid));
+        Assert.False(LOL_GameAssistant.Application.LiveGame.VisibleRosterRecovery.Incomplete(session));
+    }
+
+    [Fact]
+    public void UnknownPlayersRemainIncompleteEvenIfTeamHasFiveSlots()
+    {
+        var data = Data(5, 0, 5, 5);
+        data.TeamTwo = Enumerable.Range(1, 5).Select(_ => new TeamMember { Puuid = "" }).ToList();
+        var session = LegacyLobbyService.MapCurrentSession(new() { GameData = data });
+
+        Assert.Equal(5, session.TeamTwo.Count);
+        Assert.All(session.TeamTwo, player => Assert.True(string.IsNullOrWhiteSpace(player.Puuid)));
+        Assert.True(LOL_GameAssistant.Application.LiveGame.VisibleRosterRecovery.Incomplete(session));
+    }
+
     private static object Member(int i) => new { puuid = $"player{i}", championId = i, partyId = "party" };
 
     private static GameData Data(int blue, int red, int selections, int size) => new()

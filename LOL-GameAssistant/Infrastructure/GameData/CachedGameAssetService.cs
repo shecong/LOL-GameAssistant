@@ -36,7 +36,15 @@ internal sealed class CachedGameAssetService : IGameAssetService
 
     /// <summary>读取指定英雄的展示图标。</summary>
     public Task<GameAsset?> GetChampionIconAsync(int id, CancellationToken token = default) =>
-        _icons.GetAsync(Key("champion", id), () => _inner.GetChampionIconAsync(id), token);
+        _icons.GetAsync(Key("champion", id), () => ReadChampionIconAsync(id), token);
+
+    private async Task<GameAsset?> ReadChampionIconAsync(int id)
+    {
+        // Timeout belongs to the shared read; canceling one row does not stop other rows using it.
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+        try { return await _inner.GetChampionIconAsync(id, deadline.Token).WaitAsync(deadline.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested) { return null; }
+    }
 
     /// <summary>读取指定装备的展示图标。</summary>
     public Task<GameAsset?> GetItemIconAsync(int id, CancellationToken token = default) =>

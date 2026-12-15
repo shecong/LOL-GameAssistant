@@ -19,7 +19,6 @@ public sealed partial class LcuClientFeatureService
     private async Task<PoroShopData> ReadPoroShopAsync(CancellationToken token)
     {
         var session = await GetMallSession(token).ConfigureAwait(false);
-        if (!session.HasSkey) throw new InvalidOperationException("魄罗商店目录只接受 skey 登录态，当前客户端已切换为令牌");
         ValidatePoroIdentity(session, await _poroRpc.GetIdentityAsync(token).ConfigureAwait(false));
         string area = session.Area.ToString(CultureInfo.InvariantCulture);
         var wallet = await PoroShopRequestAsync(session, new()
@@ -160,7 +159,9 @@ public sealed partial class LcuClientFeatureService
             or WebSocketException or FormatException or ArgumentException or OverflowException)
         {
             if (current == null && results.Count == 0)
-                return RejectShopBatch(preview, selections, "商店读取或校验失败，未执行兑换，请刷新后重试");
+                return RejectShopBatch(preview, selections, e is PoroShopClientRequiredException
+                    ? "当前登录方式不支持助手内兑换，未提交；请在 LOL 客户端打开「好运魄罗 → 魄罗商店」"
+                    : "商店读取或校验失败，未执行兑换，请刷新后重试");
             if (current != null)
                 results.Add(new(current.ItemId, preview.Items.FirstOrDefault(i => i.Id == current.ItemId)?.Name ?? current.ItemId,
                     current.Quantity, completed, inFlight ? PoroShopExchangeState.Unconfirmed : PoroShopExchangeState.Rejected,
@@ -192,6 +193,10 @@ public sealed partial class LcuClientFeatureService
     private async Task<JObject> PoroShopRequestAsync(MallSession session, Dictionary<string, string> fields, CancellationToken token)
     {
         fields["_biz_code"] = "lol";
+        // 16.24 令牌登录的 relay 只下发 lol.qq.com 的 access_token；官方 luckmall 页面同样带
+        // _need_trans_gopenid=1，网关会用 access_token/openid 换成账号态。缺少该参数时
+        // 钱包返回全 0，目录接口返回 -5801「请您登录后再试」。
+        fields["_need_trans_gopenid"] = "1";
         string query = string.Join("&", fields.Select(p => Uri.EscapeDataString(p.Key) + "=" + Uri.EscapeDataString(p.Value)));
         using var request = new HttpRequestMessage(HttpMethod.Get, "https://apps.game.qq.com/daoju/igw/main/?" + query);
         request.Headers.TryAddWithoutValidation("Cookie", session.Cookie);

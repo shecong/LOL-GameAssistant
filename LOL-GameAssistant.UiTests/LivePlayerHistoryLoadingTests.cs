@@ -397,14 +397,44 @@ public sealed class LivePlayerHistoryLoadingTests
         participants = [new() { participantId = 1, stats = new() { kills = 5, deaths = 2, assists = 8 } }]
     };
 
+    [Fact]
+    public void PanoramicHistoryArtworkSurvivesClassicRowsBeingDisposedAndSharesChampionRead() =>
+        MatchListScrollingTests.OnUiThread(() =>
+        {
+            using var bmp = new Bitmap(8, 8);
+            using var bytes = new MemoryStream();
+            bmp.Save(bytes, System.Drawing.Imaging.ImageFormat.Png);
+            var asset = new GameAsset(bytes.ToArray());
+            var batch = Page(DateTime.UtcNow.Ticks, 2);
+            foreach (var game in batch.Games!.Games)
+                game.Participants = [new() { participantId = 1, championId = 103, stats = new() { kills = 5 } }];
+            int reads = 0;
+            var assets = Service<IGameAssetService>((method, args) =>
+            {
+                Assert.Equal("GetChampionIconAsync", method.Name);
+                Assert.Equal(103, (int)args[0]!);
+                reads++;
+                return Task.FromResult<GameAsset?>(asset);
+            });
+            var card = CreateCard((_, _) => Task.FromResult<MatchHistoryResponse?>(batch), assets: assets);
+            using var form = Mount(card);
+            SecondPhaseRegressionTests.PumpUntil(() => card.LayoutIcon(0) != null);
+
+            Assert.Same(card.LayoutIcon(0), card.LayoutIcon(1));
+            Assert.Equal(1, reads);
+            foreach (var row in Child(card, "panelMatches").Controls.OfType<RecentMatchRow>().ToArray()) row.Dispose();
+            Assert.NotNull(card.LayoutIcon(0));
+            Assert.Same(card.LayoutIcon(0), card.LayoutIcon(1));
+        });
+
     private static LivePlayerForm CreateCard(Func<MethodInfo, object?[], object?> history,
         string? puuid = null, Task<byte[]?>? icon = null, Task<PlayerProfile?>? profile = null,
-        IMatchHistoryService? source = null, int queueId = 430) => new(
+        IMatchHistoryService? source = null, int queueId = 430, IGameAssetService? assets = null) => new(
         puuid ?? Guid.NewGuid().ToString(), "测试玩家", 0, "", false, false, true, queueId, "CLASSIC",
         Service<IPlayerProfileService>((_, _) => profile ?? Task.FromResult<PlayerProfile?>(new("", "测试玩家", "", 1, 100, 0, 0))),
         Service<IProfileIconService>((_, _) => icon ?? Task.FromResult<byte[]?>(null)),
         source ?? Service<IMatchHistoryService>(history),
-        Service<IGameAssetService>((_, _) => Task.FromResult<GameAsset?>(null)));
+        assets ?? Service<IGameAssetService>((_, _) => Task.FromResult<GameAsset?>(null)));
 
     private static T Service<T>(Func<MethodInfo, object?[], object?> handler) where T : class
     {
