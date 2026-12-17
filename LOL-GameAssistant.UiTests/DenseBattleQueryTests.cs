@@ -230,14 +230,15 @@ public sealed class DenseBattleQueryTests
                 using var query = Create((id, _, _) => ++calls == 1 ? pending.Task : Task.FromResult<MatchDetail?>(Detail(id)));
                 Pump(Render(query)); var first = query.SelectMatchAsync(Game(1)); var cache = PlayerHistoryRepository.For(Field<IMatchHistoryService>(query, "_matchHistoryService"));
                 cache.Clear(); pending.SetResult(Detail(1)); Pump(first); Assert.Equal(0, cache.Measure().Entries);
-                Pump(query.SelectMatchAsync(Game(1))); Assert.Equal(2, calls);
+                Pump(query.SelectMatchAsync(Game(1), refresh: true)); Assert.Equal(2, calls);
             });
 
     [Fact]
     public void ClosingWhilePendingDoesNotReopenPanelOrStartOtherMatches() => MatchListScrollingTests.OnUiThread(() =>
             {
                 var pending = new TaskCompletionSource<MatchDetail?>(); using var query = Create((_, _, _) => pending.Task);
-                Pump(Render(query)); var request = query.SelectMatchAsync(Game(1)); query.CloseSelectedDetail();
+                Pump(Render(query)); var request = query.SelectMatchAsync(Game(1));
+                Pump(query.SelectMatchAsync(Game(1))); // the same row toggles closed even while loading
                 pending.SetResult(Detail(1)); Pump(request);
                 Assert.True(Field<SplitContainer>(query, "_matchWorkspace").Panel2Collapsed);
                 Assert.Null(Field<MatchHistoryDetailPane>(query, "_detailPane").Detail);

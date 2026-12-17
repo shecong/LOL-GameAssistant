@@ -15,8 +15,8 @@ internal sealed class UpdateAvailableForm : BorderlessAntdWindow
     {
         Text = UiLanguage.IsEnglish ? "Update available" : "发现新版本";
         StartPosition = FormStartPosition.Manual;
-        ClientSize = new Size(680, 440);
-        MinimumSize = new Size(580, 360);
+        ClientSize = new Size(850, 588);
+        MinimumSize = new Size(720, 440);
         MaximizeBox = false;
         MinimizeBox = false;
         ShowInTaskbar = false;
@@ -24,7 +24,12 @@ internal sealed class UpdateAvailableForm : BorderlessAntdWindow
         var transfer = new AppUpdateTransferControl(release, packageService ?? new(), openUrl, this);
         Controls.Add(transfer);
         FormClosing += (_, e) => { if (transfer.IsInstalling) e.Cancel = true; };
-        AntdWindowChrome.AddHeader(this);
+        var header = AntdWindowChrome.AddHeader(this, useWallpaper: false);
+        header.Text = $"{Text}    {release.TagName}";
+        header.ShowIcon = true;
+        header.Font = new Font(Font.FontFamily, 14, FontStyle.Bold);
+        header.Height = 54;
+        header.Padding = new Padding(22, 0, 0, 0);
         UiTheme.Apply(this);
     }
 

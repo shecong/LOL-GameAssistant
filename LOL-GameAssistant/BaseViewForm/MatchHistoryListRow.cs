@@ -200,11 +200,49 @@ internal sealed class MatchHistoryListRow : UserControl, IThemeAware
     protected override void OnMouseLeave(EventArgs e)
     { _hover = false; Invalidate(); base.OnMouseLeave(e); }
 
+    private bool _keyboardFocus;
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        _keyboardFocus = false;
+        Invalidate();
+        base.OnMouseDown(e);
+    }
+
+    protected override void OnGotFocus(EventArgs e)
+    {
+        _keyboardFocus = MouseButtons == MouseButtons.None;
+        base.OnGotFocus(e);
+        Invalidate();
+    }
+
+    protected override void OnLostFocus(EventArgs e)
+    {
+        base.OnLostFocus(e);
+        Invalidate();
+    }
+
     protected override void OnClick(EventArgs e)
-    { base.OnClick(e); Focus(); Activated?.Invoke(Game); }
+    {
+        base.OnClick(e);
+        Focus();
+        _keyboardFocus = false;
+        Invalidate();
+        Activated?.Invoke(Game);
+    }
 
     protected override void OnKeyDown(KeyEventArgs e)
-    { if (e.KeyCode is Keys.Enter or Keys.Space) { e.Handled = true; e.SuppressKeyPress = true; Activated?.Invoke(Game); } base.OnKeyDown(e); }
+    {
+        if (e.KeyCode is Keys.Enter or Keys.Space)
+        {
+            _keyboardFocus = true;
+            Invalidate();
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+            Activated?.Invoke(Game);
+        }
+        base.OnKeyDown(e);
+    }
 
     protected override void OnPaint(PaintEventArgs e)
     {
@@ -276,7 +314,7 @@ internal sealed class MatchHistoryListRow : UserControl, IThemeAware
             }
         }
         MatchListColumns.Text(e.Graphics, "›", Font, _selected ? p.Accent : p.TextSecondary, new(Width - S(22), 0, S(20), Height));
-        if (Focused) ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(ClientRectangle, -2, -2), p.Accent, BackColor);
+        if (Focused && _keyboardFocus && ShowFocusCues) ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(ClientRectangle, -2, -2), p.Accent, BackColor);
     }
 
     private void DrawIcon(Graphics g, string kind, int id, Rectangle rect)

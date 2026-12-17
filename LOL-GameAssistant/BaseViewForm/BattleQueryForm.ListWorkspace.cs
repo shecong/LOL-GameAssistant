@@ -36,6 +36,7 @@ public partial class BattleQueryForm
     private readonly SplitContainer _matchWorkspace = new() { Dock = DockStyle.Fill, SplitterWidth = 8, Panel1MinSize = 0, Panel2MinSize = 0 };
     private MatchHistoryDetailPane _detailPane = null!;
     private MatchHistoryListHeader _columnHeader = null!;
+    private MatchQueryViewport? _queryViewport;
     private readonly UiRequestScope _detailScope = new();
     private MatchHistoryGame? _selectedGame;
     private readonly AntdUI.Select _championFilter = new() { Width = 150, Height = UiMetrics.ControlHeight };
@@ -81,7 +82,7 @@ public partial class BattleQueryForm
         panelContent.Controls.Add(_matchWorkspace); _matchWorkspace.BringToFront();
         _matchWorkspace.SizeChanged += (_, _) => LayoutMatchWorkspace();
         _matchWorkspace.SplitterMoved += (_, _) => ResizeMatchRows();
-        _columnHeader = new(() => stackMatches.ClientSize.Width) { Dock = DockStyle.Fill };
+        _columnHeader = new(() => stackMatches.ViewportWidth) { Dock = DockStyle.Fill };
 
         // Reuse the existing filters and paging events, but give every region a real layout slot.
         _historyHeader!.Controls.Remove(_historyTitle); _historyHeader.Controls.Remove(_historyHint);
@@ -128,7 +129,8 @@ public partial class BattleQueryForm
         foreach (Control control in new Control[] { _historyHeader, _columnHeader, stackMatches, pagination }) { control.Dock = DockStyle.Fill; control.Margin = Padding.Empty; }
         _historyHeader.Controls.Add(pagination);
         pagination.BringToFront();
-        layout.Controls.Add(_columnHeader, 0, 0); layout.Controls.Add(stackMatches, 0, 1); layout.Controls.Add(_historyHeader, 0, 2);
+        _queryViewport = new MatchQueryViewport(stackMatches) { Dock = DockStyle.Fill, Margin = Padding.Empty };
+        layout.Controls.Add(_columnHeader, 0, 0); layout.Controls.Add(_queryViewport, 0, 1); layout.Controls.Add(_historyHeader, 0, 2);
         panelHistory.Controls.Add(layout);
         panelPlayer.Controls.Add(_recentSummary);
         _sourceLabel.Click += async (_, _) => { if (_currentPlayer != null) await RenderMatchPageAsync(); };
@@ -192,16 +194,27 @@ public partial class BattleQueryForm
     {
         if (IsDisposed || _currentPlayer == null || !_matchWorkspace.Visible ||
             _matchHistory?.Games?.Games.Any(g => g.GameId == game.GameId) != true) return;
+        if (!refresh && _selectedGame?.GameId == game.GameId)
+        {
+            CloseSelectedDetail();
+            return;
+        }
         var source = _matchHistoryService; string puuid = _currentPlayer.Puuid;
         using var request = _detailScope.Begin();
         int previousScroll = -stackMatches.AutoScrollPosition.Y;
         _selectedGame = game;
         foreach (var row in stackMatches.Controls.OfType<MatchHistoryListRow>()) row.Selected = row.Game.GameId == game.GameId;
-        if (_detailPane.Parent != stackMatches) stackMatches.Controls.Add(_detailPane);
-        _detailPane.Visible = true;
-        _detailPane.SetLoading(game, puuid);
-        ResizeMatchRows();
-        stackMatches.AutoScrollPosition = new Point(0, previousScroll);
+        stackMatches.SuspendLayout();
+        try
+        {
+            if (_detailPane.Parent != stackMatches) stackMatches.Controls.Add(_detailPane);
+            _detailPane.SetLoading(game, puuid);
+            _detailPane.Visible = true;
+            ResizeMatchRows();
+        }
+        finally { stackMatches.ResumeLayout(true); }
+        stackMatches.SetViewportOffset(previousScroll);
+        _queryViewport?.RefreshThumb();
         try
         {
             var detail = await PlayerHistoryRepository.For(source).GetSelectedDetailAsync(game.GameId, detail =>
@@ -227,12 +240,18 @@ public partial class BattleQueryForm
 
     internal void CloseSelectedDetail()
     {
+        int? returnToRow = null;
+        if (_detailPane.Parent == stackMatches && _detailPane.Top < 0 && _detailPane.Bottom > 0 &&
+            stackMatches.Controls.OfType<MatchHistoryListRow>().FirstOrDefault(row => row.Game.GameId == _selectedGame?.GameId) is { } selected)
+            returnToRow = Math.Max(0, selected.Top - stackMatches.AutoScrollPosition.Y - 4);
         _detailScope.Cancel(); _selectedGame = null;
         _detailPane.Visible = false;
         if (_detailPane.Parent == stackMatches) _matchWorkspace.Panel2.Controls.Add(_detailPane);
         foreach (var row in stackMatches.Controls.OfType<MatchHistoryListRow>()) row.Selected = false;
         if (!_matchWorkspace.IsDisposed) _matchWorkspace.Panel2Collapsed = true;
         ResizeMatchRows();
+        if (returnToRow is int offset) stackMatches.SetViewportOffset(offset);
+        _queryViewport?.RefreshThumb();
     }
 
     private void UpdateSummaryWidgets(IReadOnlyList<MatchHistoryGame> games, string puuid)

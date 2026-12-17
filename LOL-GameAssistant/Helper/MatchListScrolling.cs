@@ -15,12 +15,12 @@ internal static class MatchListScrolling
         try
         {
             // ClientSize 已扣除可见滚动条，不再重复减去滚动条宽度。
-            int width = Math.Max(1, panel.ClientSize.Width - inset * 2);
+            int width = Math.Max(1, LayoutWidth(panel) - inset * 2);
             foreach (Control row in rows) if (row.Width != width) row.Width = width;
             int contentHeight = inset + rows.Sum(row => row.Height + gap);
             var extent = new Size(0, contentHeight);
             if (panel.AutoScrollMinSize != extent) panel.AutoScrollMinSize = extent;
-            int settledWidth = Math.Max(1, panel.ClientSize.Width - inset * 2);
+            int settledWidth = Math.Max(1, LayoutWidth(panel) - inset * 2);
             if (width != settledWidth)
             {
                 foreach (Control row in rows) if (row.Width != settledWidth) row.Width = settledWidth;
@@ -49,6 +49,9 @@ internal static class MatchListScrolling
         }
         finally { panel.ResumeLayout(true); }
     }
+
+    private static int LayoutWidth(Panel panel) => panel is MatchScrollPanel list
+        ? list.ViewportWidth : panel.ClientSize.Width;
 
     /// <summary>处理鼠标滚轮并在适用时向外层滚动区域传递剩余滚动。</summary>
     public static void ScrollWheel(ScrollableControl panel, MouseEventArgs e, ref int remainder)
@@ -92,6 +95,19 @@ internal class MatchScrollPanel : Panel
 
     /// <summary>初始化 MatchScrollPanel 的实例状态。</summary>
     public MatchScrollPanel() => DoubleBuffered = true;
+
+    internal Func<int>? ClippedLayoutWidth;
+    internal int ViewportWidth => ClippedLayoutWidth?.Invoke() ?? ClientSize.Width;
+    internal void ScrollFromViewport(MouseEventArgs e) => OnMouseWheel(e);
+
+    internal void SetViewportOffset(int value)
+    {
+        int previous = -AutoScrollPosition.Y;
+        AutoScrollPosition = new Point(0, value);
+        int current = -AutoScrollPosition.Y;
+        if (current != previous)
+            OnScroll(new ScrollEventArgs(ScrollEventType.ThumbPosition, previous, current, ScrollOrientation.VerticalScroll));
+    }
 
     /// <summary>将滚轮输入交给战绩区域的滚动规则处理。</summary>
     protected override void OnMouseWheel(MouseEventArgs e)

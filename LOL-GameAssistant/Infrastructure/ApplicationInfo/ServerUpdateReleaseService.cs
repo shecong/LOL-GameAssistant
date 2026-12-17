@@ -26,8 +26,12 @@ internal sealed class ServerUpdateReleaseService : IUpdateReleaseService
         _serverTimeout = serverTimeout ?? TimeSpan.FromSeconds(10);
     }
 
-    private static string FormatReleaseNotes(UpdateIndex index, Version latest)
+    private static UpdateRelease CreateRelease(UpdateIndex index, Version latest)
     {
+        var release = CreateRelease(latest);
+        if (index.ReleaseHistory is not { Count: > 0 })
+            return release with { ReleaseNotes = index.ReleaseNotes ?? "" };
+
         var entries = new SortedDictionary<Version, string>();
         if (!string.IsNullOrWhiteSpace(index.ReleaseNotes))
             entries[latest] = index.ReleaseNotes;
@@ -40,10 +44,12 @@ internal sealed class ServerUpdateReleaseService : IUpdateReleaseService
                 entries[version] = item.Notes.Trim();
         }
 
-        if (index.ReleaseHistory is not { Count: > 0 })
-            return index.ReleaseNotes ?? "";
-
-        return string.Join("\n\n", entries.Reverse().Select(entry => $"v{entry.Key}\n{entry.Value}"));
+        var history = entries.Reverse().Select(e => new UpdateHistoryEntry(e.Key.ToString(), e.Value)).ToArray();
+        return release with
+        {
+            History = history,
+            ReleaseNotes = string.Join("\n\n", history.Select(e => $"v{e.Version}\n{e.Notes}"))
+        };
     }
 
     public async Task<UpdateRelease?> GetLatestAsync(CancellationToken cancellationToken = default)
@@ -77,7 +83,7 @@ internal sealed class ServerUpdateReleaseService : IUpdateReleaseService
                     ?? throw new InvalidDataException("服务器更新配置为空。");
                 if (config.SchemaVersion != 1 || !Version.TryParse(config.Version, out var version) || version.Build < 0 || version.Revision > 0)
                     throw new InvalidDataException("服务器索引格式或版本号无效。");
-                var release = CreateRelease(version) with { ReleaseNotes = FormatReleaseNotes(config, version) };
+                var release = CreateRelease(config, version);
                 return release with { ServerManifestUrl = VersionManifest(server, version), AllowHttpServer = allowHttp };
             }
         }

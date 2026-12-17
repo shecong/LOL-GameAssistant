@@ -213,7 +213,7 @@ namespace LOL_GameAssistant.BaseViewForm
             viewBar.Controls.Add(pageSizeArea);
             var backToTop = new AntdUI.Button { Text = "回到顶部", Dock = DockStyle.Right, Width = 96 };
             _backToTopButton = backToTop;
-            backToTop.Click += (_, _) => stackMatches.AutoScrollPosition = Point.Empty;
+            backToTop.Click += (_, _) => stackMatches.SetViewportOffset(0);
             viewBar.Controls.Add(backToTop);
             _spectateButton.Click += async (_, _) => await TrySpectatePlayerAsync();
             _playerIdentityTip.SetToolTip(_spectateButton, "尝试观战当前查询的玩家（无需好友）；仅支持当前大区，目标须有可观战对局。");
@@ -480,6 +480,7 @@ namespace LOL_GameAssistant.BaseViewForm
                     if (clientWidth == stackMatches.ClientSize.Width) break;
                 }
                 _columnHeader?.Invalidate();
+                _queryViewport?.RefreshThumb();
                 LoadVisibleMatchIcons();
             }
             finally { _resizingMatchRows = false; }
@@ -1011,7 +1012,8 @@ namespace LOL_GameAssistant.BaseViewForm
                 control.Dispose();
             }
             stackMatches.AutoScrollMinSize = Size.Empty;
-            stackMatches.AutoScrollPosition = Point.Empty;
+            stackMatches.SetViewportOffset(0);
+            _queryViewport?.RefreshThumb();
         }
 
         /// <summary>响应页码变化，加载对应的战绩页。</summary>
