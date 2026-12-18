@@ -25,6 +25,8 @@ public sealed class ForeignSkinForm : UserControl, IThemeAware
     private readonly AntdUI.Button _browse = new() { Name = "ForeignSkinBrowse", Text = "浏览…", Width = 90, Height = 40 };
     private readonly AntdUI.Label _status = new() { Name = "ForeignSkinStatus", TextMultiLine = true };
     private readonly AntdUI.Label _lastFailure = new() { Name = "ForeignSkinLastFailure", TextMultiLine = true, Visible = false };
+    private readonly AntdUI.Label _vanguardState = new() { Name = "ForeignSkinVanguardState", AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft };
+    private readonly AntdUI.Button _uninstallVanguard = new() { Name = "ForeignSkinUninstallVanguard", Text = "卸载 Vanguard", Width = 136, Height = 40 };
     private readonly AntdUI.Label _champion = new() { Name = "ForeignSkinChampion", AutoEllipsis = true, Text = "尚未读取当前英雄" };
     private readonly AntdUI.Select _skins = new()
     {
@@ -39,6 +41,7 @@ public sealed class ForeignSkinForm : UserControl, IThemeAware
         TextMultiLine = true,
         Text = "仅使用客户端自带的皮肤，无需额外下载资源，也不向游戏进程注入。\r\n"
             + "应用时会修改外服 Game 目录中的英雄 WAD 文件，对局结束或关闭开关时自动还原。\r\n"
+            + "Vanguard 会拦截落盘换肤修改游戏文件；启用 Vanguard 的客户端可先卸载 Vanguard，卸载后需重启电脑。\r\n"
             + "开启后会同时启用国际区 Pengu Loader 的选人页解锁，可选择未拥有的皮肤。必要时会提示重启客户端。"
     };
     private readonly Panel _body = new() { Dock = DockStyle.Fill, AutoScroll = true };
@@ -49,6 +52,7 @@ public sealed class ForeignSkinForm : UserControl, IThemeAware
     private string? _error;
     private bool _syncingEnabled;
     private bool _busy;
+    private bool _vanguardInstalled;
     private bool _disposed;
 
     public ForeignSkinForm(IForeignSkinService foreign, ISkinEngineCoordinator engines, IApplicationSettingsStore settings)
@@ -66,14 +70,16 @@ public sealed class ForeignSkinForm : UserControl, IThemeAware
         _refresh.Click += async (_, _) => await RefreshCatalogAsync();
         _apply.Click += async (_, _) => await ApplyAsync();
         _restore.Click += (_, _) => Restore();
+        _uninstallVanguard.Click += async (_, _) => await UninstallVanguardAsync();
         _random.CheckedChanged += (_, _) => { if (!_syncingEnabled) SaveModes(); };
         _historic.CheckedChanged += (_, _) => { if (!_syncingEnabled) SaveModes(); };
         _threshold.SelectedIndexChanged += (_, _) => { if (!_syncingEnabled) SaveThreshold(); };
         _foreign.Changed += ForeignChanged;
         _engines.Changed += SyncFromEngines;
-        VisibleChanged += (_, _) => { if (Visible) SyncFromEngines(); };
+        VisibleChanged += (_, _) => { if (Visible) { SyncFromEngines(); RefreshVanguardState(); } };
         ApplyTheme(UiTheme.Palette);
         SyncFromEngines();
+        RefreshVanguardState();
     }
 
     private void BuildLayout()
@@ -99,7 +105,7 @@ public sealed class ForeignSkinForm : UserControl, IThemeAware
         var title = Label("外服换肤", 17);
         var enableLabel = Label("启用外服换肤");
         _content.Controls.AddRange([title, enableLabel, _enabled]);
-        var directory = Card("游戏目录", _path, _detect, _browse, _status, _lastFailure);
+        var directory = Card("游戏目录", _path, _detect, _browse, _status, _lastFailure, _vanguardState, _uninstallVanguard);
         var selection = Card("英雄与皮肤", _champion, _skins, _refresh, _apply, _restore);
         var randomLabel = Label("随机皮肤");
         var historicLabel = Label("历史皮肤");
@@ -150,6 +156,10 @@ public sealed class ForeignSkinForm : UserControl, IThemeAware
                     _lastFailure.SetBounds(pad, y + D(4), inside, Measure(_lastFailure, inside));
                     y = _lastFailure.Bottom;
                 }
+                int vanguardY = y + D(4);
+                _uninstallVanguard.SetBounds(width - pad - D(136), vanguardY, D(136), D(40));
+                _vanguardState.SetBounds(pad, vanguardY, Math.Max(D(80), inside - D(146)), D(40));
+                y = Math.Max(_vanguardState.Bottom, _uninstallVanguard.Bottom);
                 directory.SetBounds(0, D(54), width, y + D(14));
 
                 bool split = width >= D(900);
@@ -187,6 +197,7 @@ public sealed class ForeignSkinForm : UserControl, IThemeAware
         DpiChangedAfterParent += (_, _) => Arrange();
         _status.TextChanged += (_, _) => Arrange();
         _lastFailure.TextChanged += (_, _) => Arrange();
+        _vanguardState.TextChanged += (_, _) => Arrange();
         _hint.TextChanged += (_, _) => Arrange();
         Arrange();
     }
@@ -372,7 +383,61 @@ public sealed class ForeignSkinForm : UserControl, IThemeAware
         _restore.Enabled = !_busy;
         _detect.Enabled = !_busy;
         _browse.Enabled = !_busy;
+        _uninstallVanguard.Enabled = !_busy && _vanguardInstalled;
         _enabled.Enabled = !_busy;
+    }
+
+    private void RefreshVanguardState()
+    {
+        _vanguardInstalled = VanguardUninstaller.IsInstalled;
+        _vanguardState.Text = _vanguardInstalled
+            ? "已检测到 Riot Vanguard，可在下方卸载；卸载后需重启电脑"
+            : "未检测到 Riot Vanguard";
+        _uninstallVanguard.Enabled = !_busy && _vanguardInstalled;
+    }
+
+    private async Task UninstallVanguardAsync()
+    {
+        if (_busy || !_vanguardInstalled) return;
+        if (!DownloadLocationControl.Confirm(this, "卸载 Vanguard",
+            "将调用 Riot Vanguard 官方卸载程序卸载反作弊组件。\r\n"
+            + "请先退出 Riot 客户端和游戏；卸载完成后需要重启电脑。\r\n"
+            + "重启后再次启动 Riot 客户端时，会自动重新安装 Vanguard。是否继续？")) return;
+        _busy = true;
+        UpdateButtons();
+        try
+        {
+            var restored = _foreign.Restore("卸载 Vanguard");
+            if (!restored.Succeeded)
+            {
+                _error = "卸载前还原官方文件失败：" + restored.Message;
+                _status.Text = _error;
+                return;
+            }
+            _error = null;
+            _status.Text = "正在启动 Vanguard 卸载程序，请按系统提示确认…";
+            int exitCode = await VanguardUninstaller.UninstallAsync(_lifetime.Token).ConfigureAwait(true);
+            RefreshVanguardState();
+            _status.Text = exitCode is 0 or 3010
+                ? "Vanguard 卸载已完成。请重启电脑后再启动 Riot 客户端。"
+                : $"Vanguard 卸载程序已退出（代码 {exitCode}），请确认卸载是否完成。";
+        }
+        catch (OperationCanceledException) { }
+        catch (System.ComponentModel.Win32Exception error) when (error.NativeErrorCode == 1223)
+        {
+            _status.Text = "已取消 Vanguard 卸载。";
+        }
+        catch (Exception error)
+        {
+            _error = "卸载 Vanguard 失败：" + error.Message;
+            _status.Text = _error;
+        }
+        finally
+        {
+            _busy = false;
+            RefreshVanguardState();
+            UpdateButtons();
+        }
     }
 
     protected override void Dispose(bool disposing)
