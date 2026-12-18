@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.Json;
 using LOL_GameAssistant.Application.TeamUp;
 using LOL_GameAssistant.Domain.TeamUp;
 using LOL_GameAssistant.Infrastructure.WeGame;
@@ -113,6 +115,111 @@ public sealed class TeamUpService : ITeamUpService
             LastStatus = "进房失败：" + ex.Message;
             return new TeamUpJoinResult(false, partyId,
                 $"进房失败（party_id={partyId}，key={usedKey}）：{ex.Message}");
+        }
+    }
+
+    public async Task<TeamUpCreateRoomResult> CreateRoomAsync(
+        TeamUpCreateRoomRequest request, CancellationToken cancellationToken = default)
+    {
+        if (request is null || string.IsNullOrWhiteSpace(request.RoomName))
+            return FailCreate("请输入房间名称");
+        string roomName = request.RoomName.Trim();
+        if (roomName.Length > 30) roomName = roomName[..30];
+        if (request.Mode <= 0) return FailCreate("请选择游戏模式");
+
+        WeGameCookie? cookie = _provider.Cookie;
+        if (cookie is null || !cookie.IsUsable) return FailCreate("未连接");
+        TeamUpApiClient client = TeamUpApiClient.Create(cookie, _area);
+        try
+        {
+            TeamUpRoom? self = await client.GetSelfRoomAsync(cancellationToken).ConfigureAwait(false);
+            if (self is not null) return FailCreate("当前已在招募小队中，请先退出后再创建");
+
+            await client.CheckRoomAsync(roomName, cancellationToken).ConfigureAwait(false);
+
+            // Pallas 的顺序：先 LCU 建房（产生 party_id），再 TeamUp/CreateRoom 登记。
+            string lobbyJson = await Game_Api.CreateTeamUpLobbyAsync(request.Mode, cancellationToken).ConfigureAwait(false);
+            string partyId = ExtractPartyId(lobbyJson);
+            if (!Guid.TryParse(partyId, out _))
+                return FailCreate("游戏大厅已创建，但未返回有效的队伍 partyId");
+
+            long hostId = await Game_Api.GetCurrentSummonerIdAsync(cancellationToken).ConfigureAwait(false);
+            if (hostId <= 0) return FailCreate("未获取到当前召唤师 ID，请确认已登录英雄联盟客户端");
+
+            var roomInfo = new Dictionary<string, object?>
+            {
+                ["mode"] = request.Mode,
+                ["room_name"] = roomName,
+                ["max_val"] = request.MaxRank,
+                ["min_val"] = request.MinRank,
+                ["owner"] = hostId.ToString(CultureInfo.InvariantCulture),
+                ["room_id"] = TeamUpCrypto.EncryptPartyId(partyId, hostId),
+            };
+            JsonElement root = await client.CreateRoomAsync(_area, roomInfo, cancellationToken).ConfigureAwait(false);
+            TeamUpRoom? created = root.ValueKind == JsonValueKind.Object &&
+                root.TryGetProperty("room", out JsonElement roomElement)
+                ? TeamUpRoomParser.Parse(roomElement) : null;
+
+            // 服务端建好后列表/自房索引有约 3 秒延迟，和 WeGame 前端一样轮询 GetSelfRoom。
+            for (int attempt = 0; created is null && attempt < 6; attempt++)
+            {
+                await Task.Delay(500, cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    created = await client.GetSelfRoomAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (TeamUpApiException)
+                {
+                    break;
+                }
+            }
+
+            LastStatus = created is not null
+                ? $"已创建房间「{created.Title}」"
+                : $"已创建房间「{roomName}」，列表稍后刷新";
+            return new TeamUpCreateRoomResult(true, created, LastStatus);
+        }
+        catch (TeamUpApiException ex) when (ex.IsAuthExpired)
+        {
+            _provider.Clear();
+            LastStatus = "凭据已过期，请重新获取";
+            return new TeamUpCreateRoomResult(false, null, LastStatus);
+        }
+        catch (TeamUpApiException ex)
+        {
+            LastStatus = ex.Message;
+            return new TeamUpCreateRoomResult(false, null, LastStatus);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException or ArgumentException or JsonException)
+        {
+            LastStatus = ex is TaskCanceledException
+                ? "创建房间超时，请检查游戏客户端状态后重试"
+                : "创建房间失败：" + ex.Message;
+            return new TeamUpCreateRoomResult(false, null, LastStatus);
+        }
+    }
+
+    private TeamUpCreateRoomResult FailCreate(string message)
+    {
+        LastStatus = message;
+        return new TeamUpCreateRoomResult(false, null, message);
+    }
+
+    private static string ExtractPartyId(string lobbyJson)
+    {
+        if (string.IsNullOrWhiteSpace(lobbyJson)) return "";
+        try
+        {
+            using JsonDocument doc = JsonDocument.Parse(lobbyJson);
+            return doc.RootElement.ValueKind == JsonValueKind.Object &&
+                   doc.RootElement.TryGetProperty("partyId", out JsonElement party) &&
+                   party.ValueKind == JsonValueKind.String
+                ? party.GetString() ?? ""
+                : "";
+        }
+        catch (JsonException)
+        {
+            return "";
         }
     }
 

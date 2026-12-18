@@ -144,9 +144,30 @@ public sealed class TeamUpApiClient
     /// <summary>建房前校验房名与门槛。</summary>
     public async Task CheckRoomAsync(string roomName, CancellationToken cancellationToken = default)
     {
-        Dictionary<string, object?> body = BaseBody();
-        body["room_name"] = roomName ?? "";
+        var body = new Dictionary<string, object?>
+        {
+            ["app_id"] = AppId,
+            ["room_name"] = roomName ?? "",
+            ["from_src"] = FromSrc,
+        };
         await PostAsync("CheckRoom", body, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 登记人才市场房间：Pallas 先通过 LCU 创建 party，再把 room_info（含房主 roleid、
+    /// 用 roleid 加密 party_id 得到的 room_id）提交到 TeamUp/CreateRoom。
+    /// </summary>
+    public async Task<JsonElement> CreateRoomAsync(
+        int area, IReadOnlyDictionary<string, object?> roomInfo, CancellationToken cancellationToken = default)
+    {
+        var body = new Dictionary<string, object?>
+        {
+            ["room"] = new Dictionary<string, object?> { ["room_info"] = roomInfo },
+            ["area"] = area > 0 ? area : Area,
+            ["app_id"] = AppId,
+            ["from_src"] = "wegame_client",
+        };
+        return await PostAsync("CreateRoom", body, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>进房失败打点（对应前端 Report）。</summary>

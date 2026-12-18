@@ -64,6 +64,13 @@ public sealed partial class LoungeForm
         Text = "刷新",
         Dock = DockStyle.Fill,
     };
+    private readonly AntdUI.Button _teamUpCreate = new()
+    {
+        Name = "teamUpCreateRoom",
+        Text = "创建房间",
+        Dock = DockStyle.Fill,
+        Type = AntdUI.TTypeMini.Primary,
+    };
     private readonly AntdUI.Label _teamUpStatus = new()
     {
         Name = "teamUpStatus",
@@ -86,6 +93,9 @@ public sealed partial class LoungeForm
         Padding = new Padding(2, 6, 2, 2),
     };
     private readonly List<TeamUpCard> _teamUpCards = [];
+    private readonly List<TeamUpRoom> _teamUpRooms = [];
+    private string? _teamUpPinnedRoomId;
+    private bool _teamUpPinnedIsOwn;
     private bool _teamUpBusy;
     private bool _teamUpLoaded;
     private bool _teamUpHasRoomList;
@@ -119,15 +129,17 @@ public sealed partial class LoungeForm
         foreach (KeyValuePair<int, string> mode in TeamUpModes) _teamUpMode.Items.Add(mode.Value);
         _teamUpMode.SelectedIndex = 0;
 
-        var bar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1 };
+        var bar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 1 };
         bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 132));
-        bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 172));
+        bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 160));
         bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96));
+        bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 104));
+        bar.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 84));
         bar.Controls.Add(_teamUpArea, 0, 0);
         bar.Controls.Add(_teamUpMode, 1, 0);
         bar.Controls.Add(_teamUpSearch, 2, 0);
-        bar.Controls.Add(_teamUpRefresh, 3, 0);
+        bar.Controls.Add(_teamUpCreate, 3, 0);
+        bar.Controls.Add(_teamUpRefresh, 4, 0);
         root.Controls.Add(bar, 0, 1);
 
         root.Controls.Add(_teamUpFlow, 0, 2);
@@ -140,6 +152,7 @@ public sealed partial class LoungeForm
 
         _teamUpConnect.Click += async (_, _) => await ConnectTeamUpAsync(manual: true);
         _teamUpRefresh.Click += async (_, _) => await ReloadTeamUpAsync();
+        _teamUpCreate.Click += async (_, _) => await CreateTeamUpRoomAsync();
         _teamUpMode.SelectedIndexChanged += (_, _) => ApplyTeamUpFilters();
         _teamUpSearch.TextChanged += (_, _) => ApplyTeamUpFilters();
         _teamUpArea.SelectedIndexChanged += async (_, _) =>
@@ -221,6 +234,8 @@ public sealed partial class LoungeForm
         if (IsDisposed) return;
         _teamUpConnect.Enabled = !busy;
         _teamUpArea.Enabled = !busy;
+        _teamUpCreate.Enabled = !busy;
+        _teamUpRefresh.Enabled = !busy;
     }
 
     private async Task LoadTeamUpRoomsAsync()
@@ -234,14 +249,31 @@ public sealed partial class LoungeForm
 
     private void RenderTeamUpRooms(IReadOnlyList<TeamUpRoom> rooms)
     {
+        TeamUpRoom[] snapshot = rooms.ToArray();
+        _teamUpRooms.Clear();
+        _teamUpRooms.AddRange(snapshot);
         _teamUpFlow.SuspendLayout();
         foreach (Control control in _teamUpFlow.Controls.Cast<Control>().ToArray()) control.Dispose();
         _teamUpFlow.Controls.Clear();
         _teamUpCards.Clear();
 
-        foreach (TeamUpRoom room in rooms)
+        IEnumerable<TeamUpRoom> ordered = snapshot;
+        if (!string.IsNullOrEmpty(_teamUpPinnedRoomId))
         {
-            var card = new TeamUpCard(room);
+            TeamUpRoom? pinned = snapshot.FirstOrDefault(room =>
+                string.Equals(room.RoomId, _teamUpPinnedRoomId, StringComparison.Ordinal));
+            if (pinned is not null)
+            {
+                ordered = new[] { pinned }.Concat(snapshot.Where(room =>
+                    !ReferenceEquals(room, pinned) &&
+                    !string.Equals(room.RoomId, _teamUpPinnedRoomId, StringComparison.Ordinal)));
+            }
+        }
+        foreach (TeamUpRoom room in ordered)
+        {
+            bool joined = !string.IsNullOrEmpty(_teamUpPinnedRoomId) &&
+                string.Equals(room.RoomId, _teamUpPinnedRoomId, StringComparison.Ordinal);
+            var card = new TeamUpCard(room, joined, joined && _teamUpPinnedIsOwn);
             card.JoinRequested += async (_, r) => await JoinTeamUpRoomAsync(r);
             card.ApplyTheme(UiTheme.Palette);
             _teamUpCards.Add(card);
@@ -284,13 +316,76 @@ public sealed partial class LoungeForm
         try
         {
             TeamUpJoinResult result = await _teamUp.JoinAsync(room);
-            _teamUpStatus.Text = result.Ok
-                ? $"{result.Message} · party {result.PartyId[..8]}…"
-                : result.Message;
+            if (result.Ok)
+            {
+                _teamUpPinnedRoomId = room.RoomId;
+                _teamUpPinnedIsOwn = false;
+                RenderTeamUpRooms(_teamUpRooms);
+                TeamUpCard? pinnedCard = _teamUpCards.FirstOrDefault(card =>
+                    string.Equals(card.Room.RoomId, room.RoomId, StringComparison.Ordinal));
+                if (pinnedCard is { Visible: true }) _teamUpFlow.ScrollControlIntoView(pinnedCard);
+                _teamUpStatus.Text = result.PartyId.Length >= 8
+                    ? $"{result.Message} · party {result.PartyId[..8]}…"
+                    : result.Message;
+            }
+            else
+            {
+                _teamUpStatus.Text = result.Message;
+            }
         }
         catch (Exception ex)
         {
             _teamUpStatus.Text = "进房异常：" + ex.Message;
+        }
+        finally
+        {
+            SetTeamUpBusy(false);
+        }
+    }
+
+    private async Task CreateTeamUpRoomAsync()
+    {
+        if (_teamUpBusy) return;
+        if (!_teamUp.IsConnected)
+        {
+            _teamUpStatus.Text = "请先连接 WeGame 凭据再创建房间";
+            return;
+        }
+        using var dialog = new TeamUpCreateRoomDialog();
+        if (dialog.ShowDialog(FindForm()) != DialogResult.OK || dialog.SelectedRequest is null) return;
+        TeamUpCreateRoomRequest request = dialog.SelectedRequest;
+        SetTeamUpBusy(true);
+        _teamUpStatus.Text = $"正在创建房间「{request.RoomName}」…";
+        try
+        {
+            TeamUpCreateRoomResult result = await _teamUp.CreateRoomAsync(request);
+            if (!result.Ok)
+            {
+                _teamUpStatus.Text = result.Message;
+                return;
+            }
+            if (result.Room is not null)
+            {
+                _teamUpPinnedRoomId = result.Room.RoomId;
+                _teamUpPinnedIsOwn = true;
+            }
+            await LoadTeamUpRoomsAsync();
+            if (_teamUpPinnedRoomId is not null &&
+                !_teamUpRooms.Any(room => string.Equals(room.RoomId, _teamUpPinnedRoomId, StringComparison.Ordinal)) &&
+                result.Room is not null)
+            {
+                var rooms = new List<TeamUpRoom>(_teamUpRooms.Count + 1) { result.Room };
+                rooms.AddRange(_teamUpRooms);
+                RenderTeamUpRooms(rooms);
+            }
+            TeamUpCard? pinnedCard = _teamUpCards.FirstOrDefault(card =>
+                string.Equals(card.Room.RoomId, _teamUpPinnedRoomId, StringComparison.Ordinal));
+            if (pinnedCard is { Visible: true }) _teamUpFlow.ScrollControlIntoView(pinnedCard);
+            _teamUpStatus.Text = result.Message;
+        }
+        catch (Exception ex)
+        {
+            _teamUpStatus.Text = "创建房间异常：" + ex.Message;
         }
         finally
         {

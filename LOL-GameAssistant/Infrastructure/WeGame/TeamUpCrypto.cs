@@ -32,6 +32,21 @@ public static class TeamUpCrypto
         return Convert.ToHexString(hash).ToLowerInvariant()[..16];
     }
 
+    /// <summary>用当前房主 roleid 把 LCU party_id 加密成人才市场 room_id。</summary>
+    public static string EncryptPartyId(string partyId, long hostId)
+    {
+        if (!IsUuid(partyId)) throw new ArgumentException("party_id 必须是 UUID 形式", nameof(partyId));
+        using Aes aes = Aes.Create();
+        aes.KeySize = 128;
+        aes.Mode = CipherMode.CBC;
+        aes.Padding = PaddingMode.PKCS7;
+        aes.Key = Encoding.ASCII.GetBytes(KeyForHost(hostId));
+        aes.IV = Encoding.ASCII.GetBytes(DefaultKey);
+        byte[] plain = Encoding.ASCII.GetBytes(partyId.ToLowerInvariant());
+        byte[] cipher = aes.CreateEncryptor().TransformFinalBlock(plain, 0, plain.Length);
+        return Convert.ToBase64String(cipher);
+    }
+
     /// <summary>用房主 roleid 解 room_id，成功返回 party_id（UUID）。</summary>
     public static bool TryDecryptPartyId(string? roomId, long hostId, out string partyId)
         => TryDecryptPartyId(roomId, hostId, out partyId, out _);

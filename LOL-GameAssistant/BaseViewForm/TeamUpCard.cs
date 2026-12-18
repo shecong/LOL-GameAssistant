@@ -12,19 +12,34 @@ public sealed class TeamUpCard : GradientPanel
     private readonly AntdUI.Label _rank;
     private readonly AntdUI.Label _meta;
     private readonly AntdUI.Button _join;
+    private readonly AntdUI.Label _joinedBadge;
+    private readonly bool _joined;
 
-    public TeamUpCard(TeamUpRoom room)
+    public TeamUpCard(TeamUpRoom room, bool joined = false, bool isOwn = false)
     {
         Room = room;
+        _joined = joined;
         Size = new Size(340, 156);
         Margin = new Padding(6, 6, 6, 0);
         CornerRadius = 10;
         DrawBorder = true;
         Angle = 90F;
 
-        _mode = MakeLabel(room.ModeName, new Rectangle(14, 12, 170, 20), 9F, bold: true);
+        _mode = MakeLabel(room.ModeName, new Rectangle(14, 12, joined ? 104 : 170, 20), 9F, bold: true);
         _state = MakeLabel(room.StateName, new Rectangle(214, 12, 112, 20), 9F);
         _state.TextAlign = ContentAlignment.MiddleRight;
+        _joinedBadge = new AntdUI.Label
+        {
+            Name = "TeamUpJoinedBadge",
+            Text = isOwn ? "我的房间" : "已加入",
+            Bounds = new Rectangle(122, 10, 72, 22),
+            TextAlign = ContentAlignment.MiddleCenter,
+            AutoEllipsis = false,
+            Visible = joined,
+            BackColor = Color.FromArgb(38, 148, 86),
+            ForeColor = Color.White,
+            Font = new Font(UiMetrics.FontFamily, 8F, FontStyle.Bold),
+        };
 
         _title = MakeLabel(room.Title, new Rectangle(14, 36, 312, 24), 11.5F, bold: true);
         _title.AutoEllipsis = true;
@@ -36,10 +51,10 @@ public sealed class TeamUpCard : GradientPanel
 
         _join = new AntdUI.Button
         {
-            Text = room.IsJoinable ? "进房" : "不可加入",
+            Text = joined ? "已加入" : room.IsJoinable ? "进房" : "不可加入",
             Bounds = new Rectangle(250, 118, 76, 30),
             Type = AntdUI.TTypeMini.Primary,
-            Enabled = room.IsJoinable,
+            Enabled = !joined && room.IsJoinable,
         };
         _join.Click += (_, _) => JoinRequested?.Invoke(this, Room);
 
@@ -48,10 +63,12 @@ public sealed class TeamUpCard : GradientPanel
             new Rectangle(14, 122, 200, 22), 8.5F);
         hint.ForeColor = Color.Gray;
 
-        Controls.AddRange([_mode, _state, _title, _rank, _meta, hint, _join]);
+        Controls.AddRange([_joinedBadge, _mode, _state, _title, _rank, _meta, hint, _join]);
     }
 
     public TeamUpRoom Room { get; }
+
+    public bool IsJoined => _joined;
 
     public event EventHandler<TeamUpRoom>? JoinRequested;
 
@@ -67,9 +84,20 @@ public sealed class TeamUpCard : GradientPanel
 
     public void ApplyTheme(ThemePalette palette)
     {
-        StartColor = palette.IsDark ? palette.SurfaceRaised : Color.FromArgb(252, 253, 255);
-        EndColor = palette.IsDark ? palette.Surface : Color.White;
-        BorderColor = palette.Border;
+        if (_joined)
+        {
+            StartColor = palette.IsDark ? Color.FromArgb(34, 56, 46) : Color.FromArgb(232, 247, 238);
+            EndColor = palette.IsDark ? Color.FromArgb(24, 40, 32) : Color.FromArgb(244, 252, 247);
+            BorderColor = palette.IsDark ? Color.FromArgb(93, 191, 134) : Color.FromArgb(46, 160, 95);
+            _joinedBadge.BackColor = palette.IsDark ? Color.FromArgb(52, 160, 98) : Color.FromArgb(38, 148, 86);
+            _joinedBadge.ForeColor = Color.White;
+        }
+        else
+        {
+            StartColor = palette.IsDark ? palette.SurfaceRaised : Color.FromArgb(252, 253, 255);
+            EndColor = palette.IsDark ? palette.Surface : Color.White;
+            BorderColor = palette.Border;
+        }
         Invalidate();
 
         _mode.ForeColor = palette.Accent;

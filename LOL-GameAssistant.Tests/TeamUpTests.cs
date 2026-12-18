@@ -223,3 +223,19 @@ public sealed class TeamUpApiExceptionTests
         Assert.Contains("建房门槛", TeamUpApiException.Describe(8256202));
     }
 }
+
+public sealed class TeamUpCryptoEncryptTests
+{
+    [Theory]
+    [InlineData(4012044355L)]
+    [InlineData(3286626263524768L)]
+    public void EncryptPartyIdRoundTripsWithVerifiedKeyDerivation(long hostId)
+    {
+        string partyId = Guid.NewGuid().ToString();
+        string roomId = TeamUpCrypto.EncryptPartyId(partyId, hostId);
+
+        Assert.Equal(64, roomId.Length);
+        Assert.True(TeamUpCrypto.TryDecryptPartyId(roomId, hostId, out string decrypted));
+        Assert.Equal(partyId, decrypted);
+    }
+}

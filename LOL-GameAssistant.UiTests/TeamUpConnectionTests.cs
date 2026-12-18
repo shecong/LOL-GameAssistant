@@ -132,6 +132,8 @@ public sealed class TeamUpConnectionTests
         }
 
         public Task<TeamUpJoinResult> JoinAsync(TeamUpRoom room, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<TeamUpCreateRoomResult> CreateRoomAsync(TeamUpCreateRoomRequest request, CancellationToken cancellationToken)
+            => Task.FromResult(new TeamUpCreateRoomResult(false, null, "未实现"));
         public void Disconnect() { }
     }
 }
