@@ -39,10 +39,9 @@ namespace LOL_GameAssistant.Entity
         /// <summary>外服换肤开关与路径，独立于内存换肤。</summary>
         public bool ForeignSkinEnabled { get; set; }
         public string ForeignSkinGamePath { get; set; } = "";
-        /// <summary>随机皮肤：英雄锁定后从客户端自带皮肤里随机挑一套。</summary>
-        public bool RandomSkinEnabled { get; set; }
-        /// <summary>历史皮肤：优先使用该英雄上次应用成功的皮肤。</summary>
-        public bool HistoricSkinEnabled { get; set; }
+        // 保留旧版公开接口，忽略旧配置中的选项，保存时不再写入。
+        [JsonIgnore] public bool RandomSkinEnabled { get => false; set { } }
+        [JsonIgnore] public bool HistoricSkinEnabled { get => false; set { } }
         /// <summary>落盘换肤的写盘阈值：倒计时剩多少毫秒写入（Rose 的 injection_threshold）。</summary>
         public int SkinWriteThresholdMs { get; set; } = 750;
         public LOL_GameAssistant.Domain.Skins.SkinInjectionChannel ForeignSkinChannel { get; set; }

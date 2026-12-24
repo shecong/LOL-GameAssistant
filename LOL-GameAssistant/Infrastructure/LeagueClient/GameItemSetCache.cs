@@ -5,6 +5,22 @@ using Newtonsoft.Json.Linq;
 
 namespace LOL_GameAssistant.Infrastructure.LeagueClient;
 
+/// <summary>读取当前连接的客户端所报告的安装目录，不使用本机历史配置。</summary>
+internal static class ClientInstallDirectory
+{
+    internal static async Task<string?> ReadAsync(ILcuRequestSender lcu, CancellationToken token)
+    {
+        string? response = await lcu.GetStringAsync("/data-store/v1/install-dir", token).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(response)) return null;
+        try
+        {
+            var value = JToken.Parse(response);
+            return value is JValue { Value: string path } && Path.IsPathFullyQualified(path) ? path : null;
+        }
+        catch (JsonException) { return Path.IsPathFullyQualified(response.Trim()) ? response.Trim() : null; }
+    }
+}
+
 /// <summary>清理客户端写入物品集后留在游戏商店目录中的旧助手方案。</summary>
 internal sealed class GameItemSetCache(ILcuRequestSender lcu, Func<string?> fallbackGameDirectory)
 {
@@ -24,8 +40,7 @@ internal sealed class GameItemSetCache(ILcuRequestSender lcu, Func<string?> fall
         int unreadable = 0;
         try
         {
-            string? installDirectory = await lcu.GetStringAsync("/data-store/v1/install-dir", token).ConfigureAwait(false);
-            string? clientPath = ReadInstallPath(installDirectory);
+            string? clientPath = await ClientInstallDirectory.ReadAsync(lcu, token).ConfigureAwait(false);
             string? gameDirectory = (clientPath == null ? null : CslolSkinService.ResolveGameDirectory(clientPath))
                 ?? fallbackGameDirectory();
             if (gameDirectory == null) return "；未定位游戏目录，局内旧装备缓存未清理";
@@ -81,17 +96,6 @@ internal sealed class GameItemSetCache(ILcuRequestSender lcu, Func<string?> fall
 
         string summary = removed > 0 ? $"；已清理 {removed} 份局内旧助手装备缓存" : "";
         return unreadable > 0 ? summary + "；部分局内旧装备缓存未能检查或清理" : summary;
-    }
-
-    private static string? ReadInstallPath(string? response)
-    {
-        if (string.IsNullOrWhiteSpace(response)) return null;
-        try
-        {
-            var value = JToken.Parse(response);
-            return value is JValue { Value: string path } && Path.IsPathFullyQualified(path) ? path : null;
-        }
-        catch (JsonException) { return Path.IsPathFullyQualified(response.Trim()) ? response.Trim() : null; }
     }
 
     private static IEnumerable<string> ConfigDirectories(string gameDirectory)

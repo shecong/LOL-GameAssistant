@@ -131,6 +131,9 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- 这些分部类共用 GameMain.resx，设计器生成的空资源也会映射到同一个 GameMain.resources。 -->
+    <EmbeddedResource Remove="GameMain.Automation.resx;GameMain.Lifecycle.resx;GameMain.LiveLayouts.resx" />
+    <EmbeddedResource Update="GameMain.resx" DependentUpon="GameMain.cs" ManifestResourceName="LOL_GameAssistant.GameMain" />
     <EmbeddedResource Include="Resources\augment-names.json" LogicalName="LOL_GameAssistant.Resources.AugmentNames.json" />
     <EmbeddedResource Include="Resources\cslol-names.zh-CN.json" LogicalName="LOL_GameAssistant.Resources.CslolNamesZhCN.json" WithCulture="false" />
     <EmbeddedResource Include="Resources\file-skin-qualities.json" LogicalName="LOL_GameAssistant.Resources.FileSkinQualities.json" />

@@ -257,12 +257,15 @@ namespace LOL_GameAssistant
             _headerIconImage = AppIcon.Shared.ToBitmap();
             HeadContent.Icon = _headerIconImage;
             gameFlowPhaseName.Text = gameFlowPhase.GetChineseName();
+            gameFlowPhaseName.AutoEllipsis = true;
             UpdateBadge.AddToHeader(HeadContent);
+            HeadContent.ClientSizeChanged += (_, _) => LayoutHeader();
+            HeadContent.DpiChangedAfterParent += (_, _) => LayoutHeader();
+            LayoutHeader();
             tabs1.Pages.Remove(tabPageFriends);
             tabs1.Controls.Remove(tabPageFriends);
             tabs1.Font = new Font(UiMetrics.FontFamily, 11F, FontStyle.Bold);
-            tabs1.ItemSize = 112;
-            tabs1.Gap = 12;
+            tabs1.TypExceed = AntdUI.TabTypExceed.LR;
             _coachTab = new AntdUI.TabPage { Text = "智能建议", Dock = DockStyle.Fill };
             _skinTab = new AntdUI.TabPage { Text = "高级功能", Dock = DockStyle.Fill };
             _skinTools = new SkinToolsForm(_shell.SkinCoreService, _settingsStore, engines: _shell.SkinEngines);
@@ -277,6 +280,9 @@ namespace LOL_GameAssistant
             tabs1.Controls.Add(_loungeTab);
             tabs1.Pages.Add(_loungeTab);
             tabs1.Pages.Add(tabPage4);
+            tabs1.ClientSizeChanged += (_, _) => LayoutNavigation();
+            tabs1.DpiChangedAfterParent += (_, _) => LayoutNavigation();
+            LayoutNavigation();
             ConfigureLiveLayoutSelector();
             _windowHoldController = new WindowHoldController(this);
             _windowHoldController.ConfigureBattleOverlay(
@@ -349,6 +355,28 @@ namespace LOL_GameAssistant
         private void UiLanguageChanged(object? sender, EventArgs e)
         {
             if (_trayIcon != null) _trayIcon.Text = UiLanguage.T("sc助手 运行中");
+            LayoutNavigation();
+        }
+
+        private void LayoutHeader()
+        {
+            if (HeadContent.ClientSize.Width <= 0 || WindowState == FormWindowState.Minimized) return;
+            // 为左侧标题和更新提示、右侧刷新和窗口按钮留出空间。
+            int width = Math.Clamp(WindowLayout.LogicalWidth(HeadContent) - 460, 0, 230);
+            int pixels = WindowLayout.Px(HeadContent, width);
+            if (gameFlowPhaseName.Width != pixels) gameFlowPhaseName.Width = pixels;
+        }
+
+        private void LayoutNavigation()
+        {
+            if (tabs1.ClientSize.Width <= 0 || WindowState == FormWindowState.Minimized) return;
+            // 空间不足或英文标题较长时按文字宽度排版，超出部分用页签自带的左右按钮访问。
+            const int fullWidth = 112, fullGap = 12;
+            bool compact = WindowLayout.LogicalWidth(tabs1) < tabs1.Pages.Count * (fullWidth + 2 * fullGap);
+            int? itemSize = compact || UiLanguage.IsEnglish ? null : fullWidth;
+            int gap = compact ? 8 : fullGap;
+            if (tabs1.ItemSize != itemSize) tabs1.ItemSize = itemSize;
+            if (tabs1.Gap != gap) tabs1.Gap = gap;
         }
 
         /// <summary>Reapply the semantic palette to all pages already attached to the main window.</summary>
@@ -401,6 +429,7 @@ namespace LOL_GameAssistant
         /// <summary>启动主界面并初始化客户端连接、托盘和后台跟踪。</summary>
         public void GameMain_Load(object sender, EventArgs e)
         {
+            if (UiDesignMode.IsActive(this)) return;
             using var startup = new StartupDiagnostics("主窗口 Load");
             // 托盘与窗口事件先挂好：它们不依赖 LCU/网络，
             // 若放在 await 之后，客户端探测卡住时这段时间窗口既没有托盘图标也没有关闭拦截。
@@ -422,6 +451,15 @@ namespace LOL_GameAssistant
             // 设置页并不一定会被用户打开；在主窗体启动时立即恢复已保存的快捷键，
             // 使快捷消息不依赖设置页的 Load 事件才开始注册。
             AssistantSettings startupSettings = _settingsStore.Load();
+            MinimumSize = new Size(WindowLayout.Px(this, 620), WindowLayout.Px(this, 360));
+            // 极小工作区让内容滚动，标题栏和主导航始终保留在视口内。
+            foreach (AntdUI.TabPage page in tabs1.Pages)
+            {
+                void FitPage() => page.AutoScrollMinSize = new Size(WindowLayout.Px(page, 600), WindowLayout.Px(page, 470));
+                page.DpiChangedAfterParent += (_, _) => FitPage();
+                FitPage();
+            }
+            WindowLayout.ApplyMainResolution(this, startupSettings.Resolution, center: true);
             SettingForm.ApplyStartupSetting(startupSettings.LaunchOnStartup);
             using (new StartupDiagnostics("窗口设置与快捷键")) ApplyWindowSettings(startupSettings);
             _recommendationCoordinator.Start(startupSettings);
@@ -546,7 +584,7 @@ namespace LOL_GameAssistant
             if (!IsDisposed && pause && _loungeOnlineTimer.Enabled) _loungeOnlineTimer.Stop();
             if (!IsDisposed && !pause && _loungeOpened && !_loungeOnlineTimer.Enabled)
             {
-                // 首次打开后保持计时，导航继续使用原来的固定宽度。
+                // 首次打开后保持计时，在线人数只更新徽标。
                 _loungeOnlineTimer.Start();
                 _ = RefreshLoungeOnlineCountAsync();
             }
@@ -875,10 +913,10 @@ namespace LOL_GameAssistant
 
         private void GameMain_Resize(object? sender, EventArgs e)
         {
-            UpdateLoungeMessageActivity();
             if (_rosterWindowState != WindowState)
             {
                 _rosterWindowState = WindowState;
+                UpdateLoungeMessageActivity();
                 liveGameForm.NotifyRosterActivity();
             }
             // 从托盘恢复时会先改 WindowState 再 Show()，这一瞬间不能把窗口又藏回去

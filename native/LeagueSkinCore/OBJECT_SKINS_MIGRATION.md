@@ -78,7 +78,7 @@
 - `native/object_core.h`：当前版本对象适配、目录、预验证、刷新和读回。
 - `native/object_probe.h`：只读诊断命令；候选字段明确保留 candidate 命名。
 - `LOL-GameAssistant/Infrastructure/Skins/NativeSkinCoreService.cs`：串行调度、基线、恢复与停用。
-- `LOL-GameAssistant/BaseViewForm/SkinToolsForm.Objects.cs`：新卡片。
+- `LOL-GameAssistant/BaseViewForm/Skins/SkinToolsForm.Objects.cs` 包含新卡片。
 
 命令：`object-catalog`；`objects <session> <minion-theme-index-or--1> <ward-id-or--1>`；`objects-restore <session> <original-minion-id-or--1> <original-ward-id-or--1>`。手动诊断恢复必须使用先前捕获的基线，不根据混合对象状态猜测原编号。
 

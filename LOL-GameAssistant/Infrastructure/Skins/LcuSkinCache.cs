@@ -21,39 +21,81 @@ public sealed class LcuSkinCache(ILcuRequestSender lcu)
 {
     private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan OwnedLifetime = TimeSpan.FromMinutes(5);
-    private readonly Dictionary<int, (LcuChampionSkins Data, DateTime Expires)> _cache = new();
+    // 目录只存公共数据。带拥有标记的视图仅在本次库存有效期间复用。
+    private readonly Dictionary<int, (LcuChampionSkins Data, DateTime Expires)> _catalog = new();
+    private readonly Dictionary<int, LcuChampionSkins> _views = new();
+    private readonly object _sync = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly SemaphoreSlim _ownedGate = new(1, 1);
     private HashSet<int>? _ownedSkins;
     private DateTime _ownedExpiry;
+    private long _generation;
+
+    /// <summary>账号、选人会话或客户端切换时立即作废，旧请求完成后不得重新填充缓存。</summary>
+    internal void Invalidate()
+    {
+        lock (_sync)
+        {
+            _generation++;
+            _catalog.Clear();
+            _views.Clear();
+            _ownedSkins = null;
+            _ownedExpiry = default;
+        }
+    }
 
     public async Task<LcuChampionSkins?> GetAsync(int championId, CancellationToken token)
     {
         if (championId <= 0) return null;
-        if (TryGet(championId, out var cached)) return cached;
+        long generation;
+        lock (_sync)
+        {
+            if (PeekLocked(championId) is { } cached) return cached;
+            generation = _generation;
+        }
         await _gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            if (TryGet(championId, out cached)) return cached;
-            string? json = await lcu.GetStringAsync($"/lol-game-data/assets/v1/champions/{championId}.json", token)
-                .ConfigureAwait(false);
-            if (string.IsNullOrWhiteSpace(json)) return null;
-            var data = Parse(championId, JObject.Parse(json));
-            if (data is null) return null;
-            var owned = await GetOwnedSkinsAsync(token).ConfigureAwait(false);
-            if (owned is { Count: > 0 })
+            LcuChampionSkins? data;
+            lock (_sync)
             {
-                data = data with
-                {
-                    Skins = data.Skins.Select(item => item with { Owned = owned.Contains(item.SkinId) }).ToArray(),
-                    Chromas = data.Chromas.Select(item => item with { Owned = owned.Contains(item.ChromaId) }).ToArray()
-                };
+                if (generation != _generation) return null;
+                if (PeekLocked(championId) is { } cached) return cached;
+                data = _catalog.TryGetValue(championId, out var entry) && entry.Expires > DateTime.UtcNow
+                    ? entry.Data : null;
             }
-            _cache[championId] = (data, DateTime.UtcNow + Lifetime);
-            return data;
+            bool refreshCatalog = data is null;
+            if (data is null)
+            {
+                string? json = await lcu.GetStringAsync($"/lol-game-data/assets/v1/champions/{championId}.json", token)
+                    .ConfigureAwait(false);
+                if (string.IsNullOrWhiteSpace(json)) return null;
+                data = Parse(championId, JObject.Parse(json));
+            }
+            lock (_sync)
+            {
+                if (generation != _generation) return null;
+                if (refreshCatalog)
+                {
+                    _catalog[championId] = (data, DateTime.UtcNow + Lifetime);
+                    _views.Remove(championId);
+                }
+                if (_ownedSkins is not null && _ownedExpiry > DateTime.UtcNow)
+                    return _views[championId] = WithOwnership(data, _ownedSkins);
+            }
+            var owned = await GetOwnedSkinsAsync(token).ConfigureAwait(false);
+            lock (_sync)
+            {
+                if (generation != _generation) return null;
+                _views.Clear();
+                _ownedSkins = owned;
+                // 读取失败只返回公共目录，下次查询会重试，绝不沿用过期账号的拥有信息。
+                if (owned is null) return data;
+                _ownedExpiry = DateTime.UtcNow + OwnedLifetime;
+                return _views[championId] = WithOwnership(data, owned);
+            }
         }
         catch (Exception error) when (error is HttpRequestException or Newtonsoft.Json.JsonException
-            or OperationCanceledException or InvalidOperationException)
+            or OperationCanceledException or InvalidOperationException or FormatException or OverflowException)
         {
             return null;
         }
@@ -63,48 +105,47 @@ public sealed class LcuSkinCache(ILcuRequestSender lcu)
         }
     }
 
-    public LcuChampionSkins? Peek(int championId) => TryGet(championId, out var data) ? data : null;
-
-    private bool TryGet(int championId, out LcuChampionSkins? data)
+    public LcuChampionSkins? Peek(int championId)
     {
-        data = null;
-        if (!_cache.TryGetValue(championId, out var item) || item.Expires <= DateTime.UtcNow) return false;
-        data = item.Data;
-        return true;
+        lock (_sync) return PeekLocked(championId);
     }
+
+    private LcuChampionSkins? PeekLocked(int championId)
+    {
+        DateTime now = DateTime.UtcNow;
+        return _ownedExpiry > now && _catalog.TryGetValue(championId, out var entry) && entry.Expires > now
+            ? _views.GetValueOrDefault(championId) : null;
+    }
+
+    private static LcuChampionSkins WithOwnership(LcuChampionSkins data, HashSet<int> owned) => data with
+    {
+        Skins = data.Skins.Select(item => item with { Owned = owned.Contains(item.SkinId) }).ToArray(),
+        Chromas = data.Chromas.Select(item => item with { Owned = owned.Contains(item.ChromaId) }).ToArray()
+    };
 
     /// <summary>Rose 的 <c>owned_skins()</c>：/lol-inventory/v2/inventory/CHAMPION_SKIN 的 itemId。</summary>
     private async Task<HashSet<int>?> GetOwnedSkinsAsync(CancellationToken token)
     {
-        if (_ownedSkins is not null && _ownedExpiry > DateTime.UtcNow) return _ownedSkins;
-        await _ownedGate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            if (_ownedSkins is not null && _ownedExpiry > DateTime.UtcNow) return _ownedSkins;
             string? json = await lcu.GetStringAsync("/lol-inventory/v2/inventory/CHAMPION_SKIN", token)
                 .ConfigureAwait(false);
-            if (string.IsNullOrWhiteSpace(json)) return _ownedSkins;
+            if (string.IsNullOrWhiteSpace(json)) return null;
             var ids = new HashSet<int>();
             foreach (JObject item in JArray.Parse(json).OfType<JObject>())
             {
                 if (item.Value<int?>("itemId") is int id && id > 0) ids.Add(id);
             }
-            _ownedSkins = ids;
-            _ownedExpiry = DateTime.UtcNow + OwnedLifetime;
             return ids;
         }
         catch (Exception error) when (error is HttpRequestException or Newtonsoft.Json.JsonException
-            or OperationCanceledException or InvalidOperationException)
+            or InvalidOperationException or FormatException or OverflowException)
         {
-            return _ownedSkins;
-        }
-        finally
-        {
-            _ownedGate.Release();
+            return null;
         }
     }
 
-    private static LcuChampionSkins? Parse(int championId, JObject data)
+    private static LcuChampionSkins Parse(int championId, JObject data)
     {
         string alias = data.Value<string>("alias") ?? "";
         string name = data.Value<string>("name") ?? alias;
@@ -113,15 +154,15 @@ public sealed class LcuSkinCache(ILcuRequestSender lcu)
         var seenSkins = new HashSet<int>();
         var seenChromas = new HashSet<int>();
 
-        void AddSkin(int id, string itemName, bool owned)
+        void AddSkin(int id, string itemName)
         {
             if (id <= 0 || !seenSkins.Add(id)) return;
-            skins.Add(new LcuSkinEntry(id, id % 1000, itemName, id % 1000 == 0, owned));
+            skins.Add(new LcuSkinEntry(id, id % 1000, itemName, id % 1000 == 0, false));
         }
-        void AddChroma(int id, int parent, string itemName, bool owned)
+        void AddChroma(int id, int parent, string itemName)
         {
             if (id <= 0 || parent <= 0 || !seenChromas.Add(id)) return;
-            chromas.Add(new LcuChromaEntry(id, parent, itemName, owned));
+            chromas.Add(new LcuChromaEntry(id, parent, itemName, false));
         }
 
         if (data["skins"] is JArray skinArray)
@@ -130,13 +171,11 @@ public sealed class LcuSkinCache(ILcuRequestSender lcu)
             {
                 int id = skin.Value<int>("id");
                 string skinName = skin.Value<string>("name") ?? "";
-                bool skinOwned = skin["ownership"]?["owned"]?.Value<bool?>() ?? false;
-                AddSkin(id, skinName, skinOwned);
+                AddSkin(id, skinName);
                 if (skin["chromas"] is not JArray nested) continue;
                 foreach (JObject chroma in nested.OfType<JObject>())
                     AddChroma(chroma.Value<int>("id"), chroma.Value<int?>("parentSkinId") ?? id,
-                        chroma.Value<string>("name") ?? "",
-                        chroma["ownership"]?["owned"]?.Value<bool?>() ?? false);
+                        chroma.Value<string>("name") ?? "");
             }
         }
         if (data["chromas"] is JArray chromaArray)
@@ -144,8 +183,7 @@ public sealed class LcuSkinCache(ILcuRequestSender lcu)
             foreach (JObject chroma in chromaArray.OfType<JObject>())
             {
                 int parent = chroma.Value<int?>("parentSkinId") ?? 0;
-                AddChroma(chroma.Value<int>("id"), parent, chroma.Value<string>("name") ?? "",
-                    chroma["ownership"]?["owned"]?.Value<bool?>() ?? false);
+                AddChroma(chroma.Value<int>("id"), parent, chroma.Value<string>("name") ?? "");
             }
         }
         return new LcuChampionSkins(championId, alias, name, skins, chromas);

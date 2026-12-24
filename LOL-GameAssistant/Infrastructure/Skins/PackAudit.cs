@@ -275,12 +275,17 @@ public static class PackAudit
     static Selection State(string root)
     {
         string file = Path.Combine(root, "selection.json");
-        return File.Exists(file) ? JsonSerializer.Deserialize<Selection>(File.ReadAllText(file))! : new(null, null);
+        if (!File.Exists(file)) return new(null, null);
+        return JsonSerializer.Deserialize<Selection>(File.ReadAllText(file))
+            ?? throw new InvalidDataException("资源版本记录为空，请重新生成资源");
     }
     public static string? Selected(string work)
     {
         string library = Path.Combine(work, "verified-packs");
-        string? id = State(library).Current;
+        return ResolveRelease(library, State(library).Current);
+    }
+    private static string? ResolveRelease(string library, string? id)
+    {
         if (id is null) return null;
         Require(DateTime.TryParseExact(id, "yyyyMMdd-HHmmss-fff", System.Globalization.CultureInfo.InvariantCulture,
             System.Globalization.DateTimeStyles.None, out _), "Invalid library pointer");
@@ -291,9 +296,12 @@ public static class PackAudit
     public static void Rollback() => Restore(Library);
     internal static void Restore(string library)
     {
+        Require(Directory.Exists(library), "没有可恢复的版本");
         using var gate = File.Open(Path.Combine(library, "build.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
         var state = State(library);
         Require(state.Current != null || state.Previous != null, "没有可恢复的版本");
+        // Previous 为空代表回到原始资源。已发布版本须先确认完整，再切换指针。
+        ResolveRelease(library, state.Previous);
         Save(Path.Combine(library, "selection.json"), new Selection(state.Previous, state.Current));
     }
     public static string Resolve(string dir, string game, string hero, string id, string parent)

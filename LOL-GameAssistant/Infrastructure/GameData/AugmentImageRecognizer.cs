@@ -4,7 +4,9 @@ using Sdcb.SimdPaddleOCR;
 using System.Buffers;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 
 namespace LOL_GameAssistant.Infrastructure.GameData;
 
@@ -15,6 +17,12 @@ internal static class AugmentImageRecognizer
     private static readonly int[] FourCenters = [213, 404, 596, 787];
     private static readonly (int Top, int Height)[] FallbackBands = [(38, 8), (32, 10), (44, 10), (28, 10), (50, 10)];
 
+    // Only retain the last completed scan per model. Store the OCR text, never the
+    // screenshot or resolved IDs: the dictionary and user corrections can change.
+    private readonly record struct ImageKey(int Width, int Height, string Digest);
+    private readonly record struct Reading(string Text, string MatchText);
+    private static readonly ConditionalWeakTable<PaddleOcrAll, Dictionary<ImageKey, Reading>> Previous = new();
+
     // Keep in sync with the DX11 capture region in native/GameOverlay/overlay.cpp.
     internal static Rectangle CaptureRegion(Size game) =>
         new(game.Width * 8 / 100, game.Height * 28 / 100, game.Width * 84 / 100, game.Height * 32 / 100);
@@ -23,6 +31,10 @@ internal static class AugmentImageRecognizer
         (int Id, string Name)[] names, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        Previous.TryGetValue(engine, out var previousScan);
+        var readings = new Dictionary<ImageKey, Reading>();
+        var matchCache = new Dictionary<string, AugmentNameMatch?>(StringComparer.Ordinal);
+        var catalog = new AugmentNameMatcher.PreparedNames(names);
         var region = CaptureRegion(game);
         // An overlay already loaded in the game can still return the old capture.
         int captureLeft = screenshot.Width == game.Width * 2 / 3 ? game.Width / 6 : region.X;
@@ -38,7 +50,7 @@ internal static class AugmentImageRecognizer
             if (Math.Max(threeEvidence.Exact, fourEvidence.Exact) < 2 || threeEvidence == fourEvidence)
             {
                 foreach (var card in three.Concat(four))
-                    if (Best(card)?.Score != 1) ReadBand(card, 15, 38, 7, titleOnly: true);
+                    if (!HasExactMatch(card)) ReadBand(card, 15, 38, 7, titleOnly: true);
                 threeEvidence = Evidence(three);
                 fourEvidence = Evidence(four);
             }
@@ -55,7 +67,7 @@ internal static class AugmentImageRecognizer
         {
             foreach ((int top, int height) in FallbackBands)
             {
-                if (Best(card, ids)?.Score == 1) break;
+                if (HasExactMatch(card, ids)) break;
                 ReadBand(card, chosen.Length == 4 ? 16 : 19, top, height, titleOnly: false, ids);
             }
             var ranked = Rank(card, ids);
@@ -70,6 +82,8 @@ internal static class AugmentImageRecognizer
         var result = orderedIds.Length == 0
             ? new AugmentScanResult(orderedIds, "没有识别到增幅选项；请在增幅卡片完整显示时重试。", text)
             : new AugmentScanResult(orderedIds, $"已识别 {orderedIds.Length} 个增幅选项。", text);
+        cancellationToken.ThrowIfCancellationRequested();
+        Previous.AddOrUpdate(engine, readings);
         return result with { Cards = cards };
 
         CardReading[] Probe(int[] centers) => centers.Select(center =>
@@ -98,27 +112,52 @@ internal static class AugmentImageRecognizer
                 new Rectangle(Point.Empty, screenshot.Size));
             if (crop.Width <= 0 || crop.Height <= 0) return;
             using var scaled = Scale(screenshot, crop, game.Height);
-            Read(card, scaled);
-            if (Best(card, excluded)?.Score == 1) return;
-            if (!titleOnly)
+            int w = scaled.Width, h = scaled.Height;
+            byte[] pixels = RentPixels(scaled, out int stride);
+            byte[]? contrast = null;
+            try
             {
-                using var contrast = PrepareTitle(scaled, binary: false);
-                Read(card, contrast);
-                if (Best(card, excluded)?.Score == 1) return;
+                Read(card, pixels, w, h, stride);
+                if (HasExactMatch(card, excluded)) return;
+                if (!titleOnly) contrast = ArrayPool<byte>.Shared.Rent(stride * h);
+                PrepareTitles(pixels, contrast, w, h, stride);
+                if (contrast != null)
+                {
+                    Read(card, contrast, w, h, stride);
+                    if (HasExactMatch(card, excluded)) return;
+                }
+                Read(card, pixels, w, h, stride);
             }
-            using var threshold = PrepareTitle(scaled, binary: true);
-            Read(card, threshold);
+            finally
+            {
+                if (contrast != null) ArrayPool<byte>.Shared.Return(contrast);
+                ArrayPool<byte>.Shared.Return(pixels);
+            }
         }
 
-        void Read(CardReading card, Bitmap image)
+        void Read(CardReading card, byte[] pixels, int width, int height, int stride)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            PaddleOcrResult reading = ReadImage(image, engine);
+            var input = pixels.AsSpan(0, stride * height);
+            var key = new ImageKey(width, height, Convert.ToHexString(SHA256.HashData(input)));
+            if (!readings.TryGetValue(key, out var reading))
+            {
+                if (previousScan == null || !previousScan.TryGetValue(key, out reading))
+                {
+                    var ocr = engine.Run(input, width, height, stride, ImagePixelFormat.Bgr24);
+                    reading = new(ocr.Text, string.Join("\n", ocr.Lines
+                        .Where(line => line.RecognitionScore >= 0.7f).Select(line => line.Text)));
+                }
+                readings.Add(key, reading);
+            }
             cancellationToken.ThrowIfCancellationRequested();
+            // Repeated passes still contribute to support counts and correction keys.
             card.Readings.Add(reading.Text);
-            string cardText = string.Join("\n", reading.Lines
-                .Where(line => line.RecognitionScore >= 0.7f).Select(line => line.Text));
-            var candidate = AugmentNameMatcher.MatchCard(cardText, names);
+            if (!matchCache.TryGetValue(reading.MatchText, out var candidate))
+            {
+                candidate = catalog.MatchCard(reading.MatchText);
+                matchCache.Add(reading.MatchText, candidate);
+            }
             if (candidate == null) return;
             card.Support[candidate.Id] = card.Support.GetValueOrDefault(candidate.Id) + 1;
             if (!card.Candidates.TryGetValue(candidate.Id, out var previous) || candidate.Score > previous.Score)
@@ -127,7 +166,12 @@ internal static class AugmentImageRecognizer
 
         static AugmentNameMatch[] Rank(CardReading card, HashSet<int>? excluded = null) => card.Candidates.Values
             .Where(match => excluded?.Contains(match.Id) != true).OrderByDescending(match => match.Score).Take(2).ToArray();
-        static AugmentNameMatch? Best(CardReading card, HashSet<int>? excluded = null) => Rank(card, excluded).FirstOrDefault();
+        static bool HasExactMatch(CardReading card, HashSet<int>? excluded = null)
+        {
+            foreach (var candidate in card.Candidates.Values)
+                if (candidate.Score == 1 && excluded?.Contains(candidate.Id) != true) return true;
+            return false;
+        }
 
         AugmentNameMatch? Resolve(AugmentNameMatch[] ranked, CardReading card)
         {
@@ -151,23 +195,45 @@ internal static class AugmentImageRecognizer
     /// <summary>直接传递 BGR 像素，避免 PNG 编码及外部文件依赖。</summary>
     internal static PaddleOcrResult ReadImage(Bitmap image, PaddleOcrAll engine)
     {
-        BitmapData data = image.LockBits(new Rectangle(Point.Empty, image.Size), ImageLockMode.ReadOnly,
-            PixelFormat.Format24bppRgb);
-        byte[]? pixels = null;
+        byte[] pixels = RentPixels(image, out int stride);
         try
         {
-            int stride = Math.Abs(data.Stride);
-            int length = checked(stride * image.Height);
-            pixels = ArrayPool<byte>.Shared.Rent(length);
-            // Row copies also handle bitmaps whose storage uses a negative stride.
-            for (int y = 0; y < image.Height; y++)
-                Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), pixels, y * stride, stride);
-            return engine.Run(pixels.AsSpan(0, length), image.Width, image.Height, stride, ImagePixelFormat.Bgr24);
+            return engine.Run(pixels.AsSpan(0, stride * image.Height), image.Width, image.Height, stride, ImagePixelFormat.Bgr24);
         }
-        finally
+        finally { ArrayPool<byte>.Shared.Return(pixels); }
+    }
+
+    private static byte[] RentPixels(Bitmap image, out int stride)
+    {
+        int width = image.Width, height = image.Height;
+        int rowBytes = checked(width * 3);
+        stride = checked(rowBytes + 3) & ~3;
+        int length = checked(stride * height);
+        byte[] pixels = ArrayPool<byte>.Shared.Rent(length);
+        try
         {
-            if (pixels != null) ArrayPool<byte>.Shared.Return(pixels);
-            image.UnlockBits(data);
+            var data = image.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+            try
+            {
+                if (data.Stride == rowBytes && stride == rowBytes)
+                    Marshal.Copy(data.Scan0, pixels, 0, length);
+                else
+                {
+                    // Normalize negative strides and exclude uninitialized GDI padding from the key.
+                    for (int y = 0; y < height; y++)
+                    {
+                        Marshal.Copy(data.Scan0 + y * data.Stride, pixels, y * stride, rowBytes);
+                        pixels.AsSpan(y * stride + rowBytes, stride - rowBytes).Clear();
+                    }
+                }
+            }
+            finally { image.UnlockBits(data); }
+            return pixels;
+        }
+        catch
+        {
+            ArrayPool<byte>.Shared.Return(pixels);
+            throw;
         }
     }
 
@@ -181,30 +247,21 @@ internal static class AugmentImageRecognizer
         return result;
     }
 
-    /// <summary>调整标题图像的亮度或阈值，以减少背景对 OCR 的干扰。</summary>
-    private static Bitmap PrepareTitle(Bitmap source, bool binary)
+    // The original pass has finished. Produce both variants from the same BGR
+    // luminance, overwriting the original with the thresholded pass.
+    private static void PrepareTitles(byte[] pixels, byte[]? contrast, int width, int height, int stride)
     {
-        var result = source.Clone(new Rectangle(Point.Empty, source.Size), PixelFormat.Format24bppRgb);
-        BitmapData data = result.LockBits(new Rectangle(Point.Empty, result.Size), ImageLockMode.ReadWrite,
-            PixelFormat.Format24bppRgb);
-        try
+        for (int y = 0; y < height; y++)
         {
-            byte[] row = new byte[result.Width * 3];
-            for (int y = 0; y < result.Height; y++)
+            int end = y * stride + width * 3;
+            for (int i = y * stride; i < end; i += 3)
             {
-                IntPtr address = IntPtr.Add(data.Scan0, y * data.Stride);
-                Marshal.Copy(address, row, 0, row.Length);
-                for (int x = 0; x < row.Length; x += 3)
-                {
-                    int luminance = (row[x + 2] * 299 + row[x + 1] * 587 + row[x] * 114) / 1000;
-                    byte value = binary ? (byte)(luminance >= 150 ? 0 : 255)
-                        : (byte)(255 - Math.Clamp((luminance - 65) * 255 / 150, 0, 255));
-                    row[x] = row[x + 1] = row[x + 2] = value;
-                }
-                Marshal.Copy(row, 0, address, row.Length);
+                int luminance = (pixels[i + 2] * 299 + pixels[i + 1] * 587 + pixels[i] * 114) / 1000;
+                if (contrast != null)
+                    contrast[i] = contrast[i + 1] = contrast[i + 2] = (byte)(255 - Math.Clamp((luminance - 65) * 255 / 150, 0, 255));
+                pixels[i] = pixels[i + 1] = pixels[i + 2] = (byte)(luminance >= 150 ? 0 : 255);
             }
+            if (contrast != null) contrast.AsSpan(end, stride - width * 3).Clear();
         }
-        finally { result.UnlockBits(data); }
-        return result;
     }
 }

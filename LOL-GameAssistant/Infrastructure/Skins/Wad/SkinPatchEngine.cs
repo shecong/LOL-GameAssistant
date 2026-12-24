@@ -2,6 +2,7 @@ using LOL_GameAssistant.Application.ClientFeatures;
 using LOL_GameAssistant.Application.LeagueClient;
 using LOL_GameAssistant.Helper;
 using Newtonsoft.Json.Linq;
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 
 namespace LOL_GameAssistant.Infrastructure.Skins.Wad;
@@ -19,7 +20,14 @@ public sealed class SkinPatchEngine
     private readonly Func<bool> _gameRunning;
     private readonly Func<int, CancellationToken, Task<string?>>? _championKeyResolver;
     private readonly Func<int, int, int, CancellationToken, Task<SkinSlotResolution>>? _selectionResolver;
-    private readonly object _gate = new();
+    // 不同区域的配置有可能指向同一安装目录，读写与还原需要共用同一把锁。
+    private static readonly object Gate = new();
+    private bool _recoveryPending;
+    private bool _needsRepair;
+    private bool _recordSeen;
+    private bool _disposed;
+    private DateTime _retryAt = DateTime.MaxValue;
+    private const string RepairHint = "请使用对应的官方客户端修复游戏（外服为 Riot Client，国服为 WeGame）";
     private Status _status = new(false, "未应用");
     private System.Threading.Timer? _watch;
     private bool _gameSeen;
@@ -43,49 +51,57 @@ public sealed class SkinPatchEngine
 
     public Status Current
     {
-        get { lock (_gate) return _status; }
+        get { lock (Gate) return _status; }
     }
 
     public bool IsApplied
     {
-        get { lock (_gate) return _status.Applied; }
+        get { lock (Gate) return _status.Applied; }
     }
 
-    /// <summary>启动先跑一次：上次异常退出留下的补丁在这里还原。</summary>
-    public ClientFeatureResult RestoreOnStartup()
+    internal bool RecoveryPending
     {
-        lock (_gate)
+        get { lock (Gate) return _recoveryPending; }
+    }
+
+    internal bool CanConfirmRepair
+    {
+        get { lock (Gate) return _recoveryPending && _needsRepair && !_disposed; }
+    }
+
+    internal ClientFeatureResult ConfirmRepair()
+    {
+        lock (Gate)
         {
-            if (!_store.TryLoad(out var journal, out var applied) || journal is null || applied is null)
+            if (!CanConfirmRepair || GameMayBeRunning())
+                return ClientFeatureResult.Failure("请先退出对局，并核对当前恢复状态。");
+            try
             {
-                _status = new(false, "未应用");
-                return ClientFeatureResult.Success("没有残留补丁");
-            }
-            // 游戏还在跑时绝不改正在被游戏读的 WAD：登记成“已应用”，等进程退出再还原。
-            if (_gameRunning())
-            {
-                _status = new(true, "检测到上次留下的补丁；游戏运行中，退出后自动还原");
-                StartWatch();
-                _gameSeen = true;
-                _appliedAt = DateTime.UtcNow;
-                RuntimeDiagnostics.Report("落盘换肤", "启动恢复延后", "游戏进程仍在运行");
+                string? archive = _store.ArchiveAfterRepair();
+                _needsRepair = _recordSeen = _recoveryPending = false;
+                _status = new(false, archive is null ? "已确认官方修复，没有可归档的记录。" : "旧恢复记录已归档至 " + archive);
                 Notify();
                 return ClientFeatureResult.Success(_status.Message);
             }
-            var result = RestoreLocked(journal, applied, "启动恢复");
-            RuntimeDiagnostics.Report("落盘换肤", "启动恢复", result.Message);
-            return result;
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                return ClientFeatureResult.Failure("归档失败，保留待还原状态。" + error.Message);
+            }
         }
     }
+
+    public ClientFeatureResult RestoreOnStartup() => Restore("启动恢复");
 
     /// <summary>按英雄数字 ID 写入（意图通道只有数字 ID，英雄键从客户端目录解析）。</summary>
     public async Task<ClientFeatureResult> ApplyAsync(int championId, int skinId, int chromaId, CancellationToken token = default, bool allowWhileRunning = false)
     {
+        token.ThrowIfCancellationRequested();
         if (_championKeyResolver is null) return ClientFeatureResult.Failure("未配置英雄目录");
         string? key;
         try { key = await _championKeyResolver(championId, token).ConfigureAwait(false); }
         catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException or Newtonsoft.Json.JsonException)
         { key = null; }
+        token.ThrowIfCancellationRequested();
         if (string.IsNullOrEmpty(key)) return ClientFeatureResult.Failure("未识别当前英雄，未写入换肤");
         int slot;
         int chroma = chromaId;
@@ -102,17 +118,18 @@ public sealed class SkinPatchEngine
             }
             catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException or Newtonsoft.Json.JsonException)
             {
-                slot = (chromaId > 0 ? chromaId : skinId) % 1000;
+                token.ThrowIfCancellationRequested();
+                return ClientFeatureResult.Failure("无法确认当前选择，已取消换肤");
             }
         }
         else
         {
             slot = (chromaId > 0 ? chromaId : skinId) % 1000;
         }
-        if (slot <= 0 && parentSlot <= 0) return ClientFeatureResult.Success("基础皮肤/已拥有皮肤，无需补丁");
+        token.ThrowIfCancellationRequested();
         RuntimeDiagnostics.Report("落盘换肤", "解析选择",
             $"champion={championId} clicked={skinId}/{chromaId} slot={slot} parent={parentSlot} chroma={chroma}");
-        return Apply(key, championId, skinId, chroma, slot, parentSlot, allowWhileRunning);
+        return ApplyCore(key, championId, skinId, chroma, slot, parentSlot, token);
     }
 
     /// <summary>客户端目录里查英雄 alias（例如 266 → Aatrox）。</summary>
@@ -127,34 +144,29 @@ public sealed class SkinPatchEngine
     /// <summary>应用一套官方皮肤；同一时间只保留一套补丁。</summary>
     public ClientFeatureResult Apply(string championKey, int championId, int skinId, int chromaId, int slot, int parentSlot,
         bool allowWhileRunning = false)
+        => ApplyCore(championKey, championId, skinId, chromaId, slot, parentSlot, CancellationToken.None);
+
+    private ClientFeatureResult ApplyCore(string championKey, int championId, int skinId, int chromaId, int slot,
+        int parentSlot, CancellationToken token)
     {
-        lock (_gate)
+        lock (Gate)
         {
-            // 自动换肤在 FINALIZATION 最后 1 秒写盘时，游戏进程可能已经在启动（还在加载），
-            // 这时不能按“对局进行中”拒绝；手动换肤仍保持拒绝。
-            if (_gameRunning() && !allowWhileRunning) return ClientFeatureResult.Failure("请先退出对局，再切换换肤");
-            if (slot <= 0 && parentSlot <= 0)
-            {
-                // 切回基础皮肤：先把上一套补丁还原，再按“无需补丁”返回。
-                if (_store.TryLoad(out var baseJournal, out var baseApplied)
-                    && baseJournal is not null && baseApplied is not null)
-                {
-                    var restoredBase = RestoreLocked(baseJournal, baseApplied, "切回基础皮肤");
-                    if (!restoredBase.Succeeded) return restoredBase;
-                }
-                _status = new(false, "基础皮肤/已拥有，无需补丁");
-                return ClientFeatureResult.Success("基础皮肤/已拥有皮肤，无需补丁");
-            }
+            token.ThrowIfCancellationRequested();
+            if (_disposed) return ClientFeatureResult.Failure("换肤服务已关闭");
+            // 保留原公开参数以兼容调用方，任何入口都不允许改动运行中的游戏文件。
+            if (slot <= 0 && parentSlot <= 0) return Restore("切回基础皮肤");
+            if (GameMayBeRunning()) return ClientFeatureResult.Failure("请先退出对局，再切换换肤");
             string? directory = _gameDirectory();
             if (directory is null) return ClientFeatureResult.Failure("未找到游戏目录，请先在设置里选择 Game 目录");
 
-            if (_store.TryLoad(out var previousJournal, out var previousApplied)
-                && previousJournal is not null && previousApplied is not null)
+            if (ReadRecovery(out var previousJournal, out var previousApplied) is { } failure) return failure;
+            if (previousJournal is not null && previousApplied is not null)
             {
                 bool same = string.Equals(previousApplied.GameDirectory, directory, StringComparison.OrdinalIgnoreCase)
                     && string.Equals(previousApplied.ChampionKey, championKey, StringComparison.OrdinalIgnoreCase)
                     && previousApplied.SkinId == skinId && previousApplied.ChromaId == chromaId;
-                if (same && _status.Applied) return ClientFeatureResult.Success("当前已经应用这套皮肤");
+                if (same && _status.Applied && !_recoveryPending)
+                    return ClientFeatureResult.Success("当前已经应用这套皮肤");
                 var restored = RestoreLocked(previousJournal, previousApplied, "切换皮肤");
                 if (!restored.Succeeded) return restored;
             }
@@ -181,9 +193,9 @@ public sealed class SkinPatchEngine
             if (writes.Count == 0) return ClientFeatureResult.Failure("换肤写盘方案为空");
             var plans = new List<PlannedWrite>(writes.Count);
             bool recorded = false;
-            var written = new List<PlannedWrite>(writes.Count);
             try
             {
+                RequireStoppedGame(token);
                 // 1) 预读并校验所有目标槽位；全部通过才记录 journal。
                 foreach (var group in writes.GroupBy(write => write.WadPath, StringComparer.OrdinalIgnoreCase))
                 {
@@ -219,7 +231,9 @@ public sealed class SkinPatchEngine
                     primary.Length, (int)primary.Write.EntryOffset, primary.EntryBytes, primary.OriginalChunk,
                     primary.HeaderChecksum, primary.Mtime, primary.EntryBytes, primarySha, parts);
                 // 顺序对齐 Rose：先把原始字节和记录落盘，再原地覆盖槽位。
+                RequireStoppedGame(token);
                 _store.Save(journal, applied);
+                _recordSeen = true;
                 recorded = true;
 
                 // 2) 原地写入；每个槽位写完立刻回读，并确认 TOC/头部没被动过。
@@ -231,7 +245,7 @@ public sealed class SkinPatchEngine
                         if (!wad.EntryBytesAt(plan.Write.EntryIndex).AsSpan().SequenceEqual(plan.EntryBytes)
                             || !wad.HeaderChecksumBytes().AsSpan().SequenceEqual(plan.HeaderChecksum))
                             throw new InvalidDataException("记录后 WAD 被其它程序修改");
-                        written.Add(plan);
+                        RequireStoppedGame(token);
                         wad.WriteStoredAt(plan.Write.EntryOffset, plan.Write.Stored);
                         byte[] readBack = wad.ReadStoredAt(plan.Write.EntryOffset, plan.Write.Stored.Length);
                         if (!readBack.AsSpan().SequenceEqual(plan.Write.Stored))
@@ -242,7 +256,10 @@ public sealed class SkinPatchEngine
                     }
                 }
                 foreach (var group in plans.GroupBy(plan => plan.Write.WadPath, StringComparer.OrdinalIgnoreCase))
+                {
+                    RequireStoppedGame(token);
                     File.SetLastWriteTimeUtc(group.Key, new DateTime(group.First().Mtime, DateTimeKind.Utc));
+                }
 
                 _status = new(true, $"已写入 {build.ChampionKey} 皮肤 {build.SkinNumber}（{BuildNote(build)}）", build.ChampionKey, skinId);
                 RuntimeDiagnostics.Report("落盘换肤", "写入",
@@ -252,27 +269,23 @@ public sealed class SkinPatchEngine
                 Notify();
                 return ClientFeatureResult.Success(_status.Message + "；进入游戏后生效");
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                or InvalidDataException or OperationCanceledException)
             {
-                // 原地写失败或被中断：尽量把原字节写回槽位，写回成功才清记录。
-                bool rolledBack = true;
-                foreach (var plan in written.AsEnumerable().Reverse())
+                // 与正常还原共用版本检查和进程保护。游戏已经启动时，保留完整记录等待退出。
+                string message = "已停止换肤：" + exception.Message;
+                if (recorded)
                 {
-                    try
-                    {
-                        using var rollback = GameWad.Open(plan.Write.WadPath);
-                        rollback.WriteStoredAt(plan.Write.EntryOffset, plan.OriginalChunk);
-                    }
-                    catch (Exception rollbackError) when (rollbackError is IOException or UnauthorizedAccessException or InvalidDataException)
-                    {
-                        rolledBack = false;
-                        RuntimeDiagnostics.Report("落盘换肤", "回滚失败", rollbackError.Message);
-                    }
+                    var rollback = Restore("取消操作");
+                    message += "；" + rollback.Message;
                 }
-                if (recorded && (rolledBack || written.Count == 0)) _store.Clear();
-                _status = new(false, "写入失败：" + exception.Message);
-                RuntimeDiagnostics.Report("落盘换肤", "写入失败", exception.Message);
-                return ClientFeatureResult.Failure("写入失败：" + exception.Message + "；请使用 WeGame 修复游戏");
+                else
+                {
+                    _status = new(false, message);
+                }
+                RuntimeDiagnostics.Report("落盘换肤", "写入失败", message);
+                token.ThrowIfCancellationRequested();
+                return ClientFeatureResult.Failure(message);
             }
         }
     }
@@ -280,12 +293,54 @@ public sealed class SkinPatchEngine
     private sealed record PlannedWrite(SkinChannelWrite Write, long Mtime, long Length,
         byte[] OriginalChunk, byte[] EntryBytes, byte[] HeaderChecksum);
 
-    /// <summary>还原官方文件；游戏退出、关闭换肤、启动恢复都走这里。</summary>
+    private sealed class GameRunningException() : IOException("游戏可能仍在运行，确认退出对局后自动还原") { }
+
+    private bool GameMayBeRunning()
+    {
+        try { return _gameRunning(); }
+        catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception
+            or UnauthorizedAccessException)
+        {
+            // 无法查询进程时同样不改动游戏文件，下一次监测会重新确认。
+            return true;
+        }
+    }
+
+    private void RequireStoppedGame(CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        if (GameMayBeRunning()) throw new GameRunningException();
+    }
+
+    private ClientFeatureResult? ReadRecovery(out SkinPatchStore.Journal? journal, out SkinPatchStore.Applied? applied)
+    {
+        var state = _store.Load(out journal, out applied, out string error);
+        if (state is SkinPatchStore.RecordState.Ready or SkinPatchStore.RecordState.Invalid) _recordSeen = true;
+        // 启动时若目录本身暂不可读，恢复可读后首次确认确实没有记录，应解除等待状态。
+        if (state == SkinPatchStore.RecordState.Empty && !_recordSeen && _recoveryPending)
+        {
+            _watch?.Change(Timeout.Infinite, Timeout.Infinite);
+            _recoveryPending = false;
+            _status = new(false, "当前没有补丁需要还原");
+            Notify();
+        }
+        return state switch
+        {
+            SkinPatchStore.RecordState.Empty when _recordSeen =>
+                Pending("未找到之前的恢复记录，请核对游戏文件。" + RepairHint),
+            SkinPatchStore.RecordState.Invalid => Pending(error + "。" + RepairHint),
+            SkinPatchStore.RecordState.Unavailable => Pending(error, retry: true),
+            _ => null
+        };
+    }
+
+    /// <summary>关闭、切换、取消、退出与启动恢复都由这里核对记录和游戏状态。</summary>
     public ClientFeatureResult Restore(string reason = "手动还原")
     {
-        lock (_gate)
+        lock (Gate)
         {
-            if (!_store.TryLoad(out var journal, out var applied) || journal is null || applied is null)
+            if (ReadRecovery(out var journal, out var applied) is { } failure) return failure;
+            if (journal is null || applied is null)
             {
                 _status = new(false, "未应用");
                 return ClientFeatureResult.Success("当前没有补丁需要还原");
@@ -294,146 +349,176 @@ public sealed class SkinPatchEngine
         }
     }
 
-    /// <summary>对局结束后自动还原：只在确实写过补丁时调用。</summary>
-    public ClientFeatureResult RestoreAfterGame()
-    {
-        lock (_gate)
-        {
-            if (!_store.TryLoad(out var journal, out var applied) || journal is null || applied is null) return ClientFeatureResult.Success("没有补丁");
-            var result = RestoreLocked(journal, applied, "对局结束");
-            RuntimeDiagnostics.Report("落盘换肤", "对局结束还原", result.Message);
-            return result;
-        }
-    }
+    public ClientFeatureResult RestoreAfterGame() => Restore("对局结束");
 
-    private ClientFeatureResult RestoreLocked(SkinPatchStore.Journal? journal, SkinPatchStore.Applied applied, string reason)
+    private ClientFeatureResult RestoreLocked(SkinPatchStore.Journal journal, SkinPatchStore.Applied applied, string reason)
     {
         try
         {
-            if (journal is null) return ClientFeatureResult.Failure("缺少原始字节记录，请使用 WeGame 修复游戏");
-            if (!File.Exists(journal.WadPath))
-            {
-                _store.Clear();
-                _status = new(false, "游戏目录已变化");
-                return ClientFeatureResult.Failure("原文件不存在：" + journal.WadPath);
-            }
+            RequireStoppedGame();
             if (journal.Parts is { Count: > 0 } parts)
             {
-                // 新版多槽位 journal：可能同时改了 Global.wad.client 和英雄 WAD。
-                var mtimes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
-                foreach (var part in parts)
-                {
-                    if (!File.Exists(part.WadPath))
-                    {
-                        _store.Clear();
-                        _status = new(false, "游戏目录已变化");
-                        return ClientFeatureResult.Failure("原文件不存在：" + part.WadPath);
-                    }
-                    using (var wad = GameWad.Open(part.WadPath))
-                    {
-                        if (!wad.EntryBytesAt(part.EntryIndex).AsSpan().SequenceEqual(part.EntryBytes)
-                            || !wad.HeaderChecksumBytes().AsSpan().SequenceEqual(part.HeaderChecksum))
-                        {
-                            _store.Clear();
-                            _status = new(false, "WAD 已被更新或修复");
-                            return ClientFeatureResult.Failure("游戏文件已被更新或修复，未按旧记录还原；请使用 WeGame 修复游戏");
-                        }
-                        byte[] current = wad.ReadStoredAt(part.ChunkOffset, part.ChunkBytes.Length);
-                        mtimes[part.WadPath] = part.OriginalMtimeUtcTicks;
-                        if (current.AsSpan().SequenceEqual(part.ChunkBytes)) continue; // 还没写或已还原
-                        string currentSha = Convert.ToHexString(SHA256.HashData(current));
-                        if (!string.Equals(currentSha, part.AppliedChunkSha256, StringComparison.OrdinalIgnoreCase))
-                        {
-                            _store.Clear();
-                            _status = new(false, "文件已被其它程序修改");
-                            return ClientFeatureResult.Failure("游戏文件已被其它程序修改，未按旧记录还原；请使用 WeGame 修复游戏");
-                        }
-                        wad.WriteStoredAt(part.ChunkOffset, part.ChunkBytes);
-                    }
-                }
-                foreach (var pair in mtimes)
-                    File.SetLastWriteTimeUtc(pair.Key, new DateTime(pair.Value, DateTimeKind.Utc));
-                _store.Clear();
-                _status = new(false, reason + "：已还原官方文件");
-                _missingSince = DateTime.MinValue;
-                Notify();
-                return ClientFeatureResult.Success(_status.Message);
+                if (!parts.Any(part => part is not null && part.EntryIndex == journal.EntryIndex
+                    && string.Equals(journal.WadPath, part.WadPath, StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidDataException("恢复记录缺少主文件");
+                RestoreParts(parts, applied.GameDirectory);
             }
-            using (var wad = GameWad.Open(journal.WadPath))
+            else if (journal.AppliedChunkSha256 is not null)
             {
-                if (journal.AppliedChunkSha256 is not null)
-                {
-                    // 新版：TOC/头部/文件长度都没动，只换过槽位字节。先确认 WAD 还是打补丁时的版本。
-                    if (!wad.EntryBytesAt(journal.EntryIndex).AsSpan().SequenceEqual(journal.EntryBytes)
-                        || !wad.HeaderChecksumBytes().AsSpan().SequenceEqual(journal.HeaderChecksum))
-                    {
-                        _store.Clear();
-                        _status = new(false, "WAD 已被更新或修复");
-                        return ClientFeatureResult.Failure("游戏文件已被更新或修复，未按旧记录还原；请使用 WeGame 修复游戏");
-                    }
-                    byte[] current = wad.ReadStoredAt(journal.ChunkOffset, journal.ChunkBytes.Length);
-                    if (current.AsSpan().SequenceEqual(journal.ChunkBytes))
-                    {
-                        // 记录先落盘、槽位还没写就被打断，或者之前已经还原过。
-                        _store.Clear();
-                        _status = new(false, reason + "：文件已是官方原版");
-                        Notify();
-                        return ClientFeatureResult.Success(_status.Message);
-                    }
-                    string currentSha = Convert.ToHexString(SHA256.HashData(current));
-                    if (!string.Equals(currentSha, journal.AppliedChunkSha256, StringComparison.OrdinalIgnoreCase))
-                    {
-                        _store.Clear();
-                        _status = new(false, "文件已被其它程序修改");
-                        return ClientFeatureResult.Failure("游戏文件已被其它程序修改，未按旧记录还原；请使用 WeGame 修复游戏");
-                    }
-                    wad.WriteStoredAt(journal.ChunkOffset, journal.ChunkBytes);
-                }
-                else
-                {
-                    // 旧版 journal（追加 chunk + 改 TOC 的写法），按旧逻辑还原。
-                    byte[] current = ReadEntryBytes(journal.WadPath, journal.EntryIndex);
-                    if (current.AsSpan().SequenceEqual(journal.EntryBytes))
-                    {
-                        _store.Clear();
-                        _status = new(false, "补丁未落盘，已清理记录");
-                        return ClientFeatureResult.Success(_status.Message);
-                    }
-                    if (!current.AsSpan().SequenceEqual(journal.AppliedEntryBytes))
-                    {
-                        _store.Clear();
-                        _status = new(false, "文件已被其它程序修改");
-                        return ClientFeatureResult.Failure("游戏文件已被更新或修复，未按旧记录还原；请使用 WeGame 修复游戏");
-                    }
-                    wad.Restore(new GameWad.CommitResult(journal.EntryIndex, journal.OriginalLength,
-                        journal.EntryBytes, journal.ChunkBytes, journal.HeaderChecksum));
-                }
+                RestoreParts([new SkinPatchStore.JournalPart(journal.EntryIndex, journal.WadPath, journal.OriginalLength,
+                    journal.ChunkOffset, journal.EntryBytes, journal.ChunkBytes, journal.HeaderChecksum,
+                    journal.OriginalMtimeUtcTicks, journal.AppliedEntryBytes, journal.AppliedChunkSha256)], applied.GameDirectory);
             }
-            File.SetLastWriteTimeUtc(journal.WadPath, new DateTime(journal.OriginalMtimeUtcTicks, DateTimeKind.Utc));
+            else
+            {
+                RestoreLegacy(journal, applied);
+            }
+
             _store.Clear();
+            _recordSeen = false;
+            _watch?.Change(Timeout.Infinite, Timeout.Infinite);
+            _recoveryPending = false;
             _status = new(false, reason + "：已还原官方文件");
-            _missingSince = DateTime.MinValue;
+            RuntimeDiagnostics.Report("落盘换肤", "还原完成", _status.Message);
             Notify();
             return ClientFeatureResult.Success(_status.Message);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
+        catch (GameRunningException error)
         {
-            _status = new(true, "还原失败：" + exception.Message);
-            RuntimeDiagnostics.Report("落盘换肤", "还原失败", exception.Message);
-            return ClientFeatureResult.Failure("还原失败：" + exception.Message + "；请使用 WeGame 修复游戏");
+            return Pending(error.Message, waitForExit: true);
+        }
+        catch (Exception error) when (error is InvalidDataException or ArgumentException or NotSupportedException
+            or DirectoryNotFoundException or FileNotFoundException or EndOfStreamException)
+        {
+            return Pending("还原未完成：" + error.Message + "。已保留恢复记录。" + RepairHint);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return Pending("还原失败：" + error.Message, retry: true);
         }
     }
 
-    private static byte[] ReadEntryBytes(string wadPath, int index)
+    private static void CheckTarget(string directory, string path, long ticks)
     {
-        if (index < 0) return [];
-        using var stream = new FileStream(wadPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        long position = GameWad.HeaderSize + (long)index * GameWad.EntrySize;
-        if (position + GameWad.EntrySize > stream.Length) return [];
-        stream.Position = position;
-        var buffer = new byte[GameWad.EntrySize];
-        stream.ReadExactly(buffer);
-        return buffer;
+        if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(directory) || !Path.IsPathFullyQualified(path)
+            || !Path.GetFullPath(path).StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory))
+                + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+            || ticks < DateTime.MinValue.Ticks || ticks > DateTime.MaxValue.Ticks)
+            throw new InvalidDataException("恢复记录中的目录或时间无效");
+    }
+
+    private void RestoreParts(IReadOnlyList<SkinPatchStore.JournalPart> parts, string directory)
+    {
+        // 先核对整组文件，任何一项冲突都保留全部记录。重试时已恢复的部分会自然跳过。
+        var files = new Dictionary<string, GameWad>(StringComparer.OrdinalIgnoreCase);
+        var pending = new List<SkinPatchStore.JournalPart>();
+        try
+        {
+            foreach (var part in parts)
+            {
+                if (part is null || part.ChunkBytes is not { Length: > 0 })
+                    throw new InvalidDataException("恢复记录缺少原始数据");
+                CheckTarget(directory, part.WadPath, part.OriginalMtimeUtcTicks);
+                if (!files.TryGetValue(part.WadPath, out var wad))
+                {
+                    RequireStoppedGame();
+                    files.Add(part.WadPath, wad = GameWad.Open(part.WadPath));
+                }
+                if (wad.Length != part.OriginalLength
+                    || !wad.EntryBytesAt(part.EntryIndex).AsSpan().SequenceEqual(part.EntryBytes)
+                    || !wad.HeaderChecksumBytes().AsSpan().SequenceEqual(part.HeaderChecksum))
+                    throw new InvalidDataException("游戏文件版本已变化，未覆盖：" + part.WadPath);
+                var entry = wad.Entries[part.EntryIndex];
+                // 旧记录使用 int 保存 WAD 的 uint 偏移，2 GiB 之后的条目要按原始位模式核对。
+                if (entry.Offset != unchecked((uint)part.ChunkOffset) || entry.CompressedSize != part.ChunkBytes.Length)
+                    throw new InvalidDataException("恢复记录与原始文件位置不符");
+                byte[] current = wad.ReadStoredAt(entry.Offset, part.ChunkBytes.Length);
+                if (current.AsSpan().SequenceEqual(part.ChunkBytes)) continue;
+                if (!string.Equals(Convert.ToHexString(SHA256.HashData(current)), part.AppliedChunkSha256, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException("游戏文件已被其他程序修改，未覆盖：" + part.WadPath);
+                pending.Add(part);
+            }
+
+            foreach (var part in pending)
+            {
+                var wad = files[part.WadPath];
+                long offset = wad.Entries[part.EntryIndex].Offset;
+                RequireStoppedGame();
+                wad.WriteStoredAt(offset, part.ChunkBytes);
+                if (!wad.ReadStoredAt(offset, part.ChunkBytes.Length).AsSpan().SequenceEqual(part.ChunkBytes))
+                    throw new IOException("还原后文件校验失败：" + part.WadPath);
+            }
+        }
+        finally
+        {
+            foreach (var wad in files.Values) wad.Dispose();
+        }
+        foreach (var part in parts.DistinctBy(item => item.WadPath, StringComparer.OrdinalIgnoreCase))
+        {
+            RequireStoppedGame();
+            File.SetLastWriteTimeUtc(part.WadPath, new DateTime(part.OriginalMtimeUtcTicks, DateTimeKind.Utc));
+        }
+    }
+
+    private void RestoreLegacy(SkinPatchStore.Journal journal, SkinPatchStore.Applied applied)
+    {
+        CheckTarget(applied.GameDirectory, journal.WadPath, journal.OriginalMtimeUtcTicks);
+        if (journal.EntryBytes is not { Length: GameWad.EntrySize } || journal.HeaderChecksum is not { Length: 8 }
+            || journal.AppliedEntryBytes is not { Length: GameWad.EntrySize } || journal.ChunkBytes is not { Length: > 0 })
+            throw new InvalidDataException("旧版恢复记录不完整");
+        using (var wad = GameWad.Open(journal.WadPath))
+        {
+            // 旧版只追加一个数据块。截断前必须确认原始数据仍在原位置，尾部没有其他条目引用。
+            long originalOffset = BinaryPrimitives.ReadUInt32LittleEndian(journal.EntryBytes.AsSpan(8));
+            int originalSize = BinaryPrimitives.ReadInt32LittleEndian(journal.EntryBytes.AsSpan(12));
+            long appendedOffset = BinaryPrimitives.ReadUInt32LittleEndian(journal.AppliedEntryBytes.AsSpan(8));
+            int appendedSize = BinaryPrimitives.ReadInt32LittleEndian(journal.AppliedEntryBytes.AsSpan(12));
+            long tableEnd = GameWad.HeaderSize + (long)wad.Count * GameWad.EntrySize;
+            if (originalOffset < tableEnd || originalOffset != unchecked((uint)journal.ChunkOffset)
+                || originalSize != journal.ChunkBytes.Length || originalOffset + originalSize > journal.OriginalLength
+                || appendedOffset != journal.OriginalLength || appendedSize <= 0
+                || appendedOffset + appendedSize != applied.AppliedLength
+                || !journal.EntryBytes.AsSpan(0, 8).SequenceEqual(journal.AppliedEntryBytes.AsSpan(0, 8))
+                || wad.Entries.Any(entry => entry.Index != journal.EntryIndex
+                    && (entry.CompressedSize < 0 || entry.Offset + (long)entry.CompressedSize > journal.OriginalLength))
+                || !wad.ReadStoredAt(originalOffset, originalSize).AsSpan().SequenceEqual(journal.ChunkBytes))
+                throw new InvalidDataException("旧版恢复记录与原始文件范围或内容不符，已取消还原");
+            byte[] current = wad.EntryBytesAt(journal.EntryIndex);
+            if (current.AsSpan().SequenceEqual(journal.EntryBytes) && wad.Length == journal.OriginalLength
+                && wad.HeaderChecksumBytes().AsSpan().SequenceEqual(journal.HeaderChecksum)) return;
+            if (wad.Length != applied.AppliedLength || !current.AsSpan().SequenceEqual(journal.AppliedEntryBytes))
+                throw new InvalidDataException("游戏文件已更新或修复，未覆盖");
+            RequireStoppedGame();
+            wad.Restore(new GameWad.CommitResult(journal.EntryIndex, journal.OriginalLength,
+                journal.EntryBytes, journal.ChunkBytes, journal.HeaderChecksum));
+        }
+        RequireStoppedGame();
+        File.SetLastWriteTimeUtc(journal.WadPath, new DateTime(journal.OriginalMtimeUtcTicks, DateTimeKind.Utc));
+    }
+
+    private ClientFeatureResult Pending(string message, bool waitForExit = false, bool retry = false)
+    {
+        if (retry) message += "。将自动重试";
+        _recoveryPending = true;
+        _needsRepair = !waitForExit && !retry;
+        if (waitForExit || retry)
+        {
+            StartWatch();
+            _gameSeen = waitForExit;
+            if (retry) _retryAt = DateTime.UtcNow.AddSeconds(15);
+        }
+        else
+        {
+            _retryAt = DateTime.MaxValue;
+            _watch?.Change(Timeout.Infinite, Timeout.Infinite);
+        }
+        if (!_status.Applied || _status.Message != message)
+        {
+            _status = new(true, message);
+            RuntimeDiagnostics.Report("落盘换肤", "待恢复", message);
+            Notify();
+        }
+        return ClientFeatureResult.Failure(message);
     }
 
     private static string BuildNote(SkinChannelBuild build) =>
@@ -443,52 +528,54 @@ public sealed class SkinPatchEngine
     /// <summary>写盘后盯游戏进程：真正起来过再退出就还原；没起来则 5 分钟后还原。</summary>
     private void StartWatch()
     {
+        if (_disposed) return;
         _gameSeen = false;
         _missingSince = DateTime.MinValue;
         _appliedAt = DateTime.UtcNow;
-        try { _watch ??= new System.Threading.Timer(_ => WatchTick(), null, Timeout.Infinite, Timeout.Infinite); }
-        catch (ObjectDisposedException) { return; }
+        _retryAt = DateTime.MaxValue;
+        _watch ??= new System.Threading.Timer(_ => WatchTick(), null, Timeout.Infinite, Timeout.Infinite);
         _watch.Change(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
     }
 
     private void WatchTick()
     {
-        lock (_gate)
+        lock (Gate)
         {
-            if (!_status.Applied)
-            {
-                _watch?.Change(Timeout.Infinite, Timeout.Infinite);
-                return;
-            }
-            if (_gameRunning()) { _gameSeen = true; _missingSince = DateTime.MinValue; return; }
+            if (_disposed || !_status.Applied) return;
+            if (GameMayBeRunning()) { _gameSeen = true; _missingSince = DateTime.MinValue; return; }
             if (_gameSeen)
             {
-                // 重连/掉线时游戏进程会短暂消失再起来：Rose 在这里重新枚举进程，
-                // 并对 None 给 180 秒宽限。等够 20 秒都没有新进程才还原。
+                // 重连时进程可能短暂消失，连续 20 秒没有新进程才还原。
                 if (_missingSince == DateTime.MinValue) { _missingSince = DateTime.UtcNow; return; }
                 if (DateTime.UtcNow - _missingSince < TimeSpan.FromSeconds(20)) return;
-                _missingSince = DateTime.MinValue;
                 RestoreAfterGame();
-                _watch?.Change(Timeout.Infinite, Timeout.Infinite);
-                return;
             }
-            if (DateTime.UtcNow - _appliedAt > TimeSpan.FromMinutes(5))
+            else if (_recoveryPending)
+            {
+                if (DateTime.UtcNow >= _retryAt) Restore("重试还原");
+            }
+            else if (DateTime.UtcNow - _appliedAt > TimeSpan.FromMinutes(5))
             {
                 Restore("没有进入游戏");
-                _watch?.Change(Timeout.Infinite, Timeout.Infinite);
             }
         }
     }
 
     public void Dispose()
     {
-        lock (_gate)
+        lock (Gate)
         {
-            try { _watch?.Dispose(); } catch (ObjectDisposedException) { }
+            if (_disposed) return;
+            _disposed = true;
+            _watch?.Dispose();
             _watch = null;
+            if (!GameMayBeRunning()) Restore("助手退出");
         }
-        if (!_gameRunning()) Restore("助手退出");
     }
 
-    private void Notify() => Changed?.Invoke();
+    private void Notify()
+    {
+        try { Changed?.Invoke(); }
+        catch (Exception error) { RuntimeDiagnostics.WriteException(error); }
+    }
 }

@@ -6,13 +6,15 @@ using System.Text.Json;
 namespace LOL_GameAssistant.Infrastructure.GameData;
 
 /// <summary>只保存用户确认的卡片文本匹配修正，不保存截图或替用户选择游戏内增幅。</summary>
-internal sealed class AugmentReviewScanner(IAugmentScanner inner, Func<IReadOnlyList<AugmentCatalogChoice>> catalog, string? file = null) : IAugmentScanner, IAugmentReviewService
+internal sealed class AugmentReviewScanner(IAugmentScanner inner, Func<IReadOnlyList<AugmentCatalogChoice>> catalog, string? file = null) : IAugmentScanner, IAugmentReviewService, IAugmentScannerWarmup
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly string _file = file ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "augment-corrections.json");
     private Dictionary<string, int>? _corrections;
     public AugmentScanResult? LastScan { get; private set; }
     public IReadOnlyList<AugmentCatalogChoice> Choices => catalog();
+
+    void IAugmentScannerWarmup.WarmUp() => (inner as IAugmentScannerWarmup)?.WarmUp();
 
     private static string Key(AugmentCardScan card) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(card.Text.Trim())));
 

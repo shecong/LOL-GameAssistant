@@ -15,7 +15,7 @@ const BADGE_ATTR = 'data-lol-game-assistant-tier-badge';
 const POSITION_ATTR = 'data-lol-game-assistant-original-position';
 const NOTICE_ID = 'lol-game-assistant-loaded-notice';
 const NOTICE_SEEN_KEY = 'lol-game-assistant.notice.shown.v1';
-const VERSION = '0.6.37';
+const VERSION = '0.6.39';
 const SKIN_INTENT_FILE = 'skin-intent.json';
 let managedConfig = null;
 let managedText = '';
@@ -28,8 +28,6 @@ let lastIntentSkinId = '';
 let lastIntentAt = 0;
 let skinIntent = null;
 let hookState = { phase: 'idle' };
-let skinModes = { random: false, historic: false };
-let modeHotkeysInstalled = false;
 
 /**
  * Champion-select skin clicks end up as a PATCH on my-selection with selectedSkinId.
@@ -1057,26 +1055,267 @@ function scanUnlockWindows(win, depth, prefix, results) {
 }
 
 
+// 库存角标只读助手发来的短期标记，独立于客户端轮播的可用状态和选肤事件。
+const SKIN_TILE = '.skin-selection-item:not(.skin-selection-item-placeholder) .skin-selection-thumbnail';
+const CHROMA_TILE = '.jade-chroma-flyout-chroma-container .jade-chroma-flyout-chroma-image';
+let ownership = null;
+let revokedOwnershipUntil = 0;
+
+function ownershipPath(value) {
+  if (typeof value !== 'string' || !value.trim()) return '';
+  try {
+    const url = new URL(value.trim(), 'https://localhost/');
+    return url.host ? decodeURI(url.pathname).toLowerCase() : '';
+  } catch { return ''; }
+}
+
+function ownershipTilePath(node) {
+  const css = node.ownerDocument.defaultView.getComputedStyle(node).backgroundImage;
+  const match = /^url\(\s*(?:"([^"]+)"|'([^']+)'|([^"'()]+))\s*\)$/i.exec(css);
+  return match ? ownershipPath(match[1] || match[2] || match[3]) : '';
+}
+
+async function ownedTilePaths(hint, puuid) {
+  const catalog = await fetchJson('/lol-game-data/assets/v1/champions/' + hint.championId + '.json');
+  const paths = new Map();
+  function add(item) {
+    const id = Number(item?.id);
+    for (const source of [item?.tilePath, item?.chromaPath]) {
+      const path = ownershipPath(source);
+      if (!path) continue;
+      // 多个条目共用图片时无法确认缩略图的归属。
+      paths.set(path, paths.has(path) && paths.get(path) !== id ? 0 : id);
+    }
+  }
+  for (const skin of catalog.skins || []) {
+    add(skin);
+    for (const chroma of skin.chromas || []) add(chroma);
+  }
+  for (const chroma of catalog.chromas || []) add(chroma);
+  const marks = new Set(hint.marks);
+  const encoder = new TextEncoder();
+  const owned = new Set();
+  await Promise.all(Array.from(paths, async ([path, id]) => {
+    if (!Number.isSafeInteger(id) || Math.floor(id / 1000) !== hint.championId || id % 1000 === 0) return;
+    const bytes = encoder.encode(hint.until + ':' + puuid + ':' + id);
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    if (marks.has(btoa(String.fromCharCode(...new Uint8Array(digest))))) owned.add(path);
+  }));
+  return owned;
+}
+
+function verifiedOwnership(state) {
+  return active && state && state === ownership && managedConfig?.enabled !== false &&
+    managedConfig?.unlockLockedSkins !== false && state.hint.until > Date.now() &&
+    Date.now() - state.verifiedAt < 5000 && state.paths?.size > 0;
+}
+
+function clearSkinOwnership() {
+  const state = ownership;
+  if (!state) return;
+  ownership = null;
+  window.clearTimeout(state.expiry);
+  state.observer.disconnect();
+  for (const badge of state.badges.values()) badge.remove();
+  if (active && state.rendered) void reportRuntime();
+}
+
+function revokeSkinOwnership() {
+  // 注销与配置更新可能不同步，下一轮轮询也不能重新接受同一份旧标识。
+  revokedOwnershipUntil = managedConfig?.skinOwnership?.until || 0;
+  clearSkinOwnership();
+}
+
+function renderSkinOwnership(state) {
+  if (ownership !== state) return;
+  state.observer.disconnect();
+  const visible = new Set();
+  function scan(win, depth) {
+    if (depth > 4) return;
+    let doc;
+    try {
+      doc = win.document;
+      if (depth && !win.frameElement?.getClientRects().length) return;
+    } catch { return; }
+    for (const node of deepQueryAll(doc, SKIN_TILE + ',' + CHROMA_TILE)) {
+      if (!visibleOwnedTile(state, node)) continue;
+      const chroma = node.matches(CHROMA_TILE);
+      let badge = state.badges.get(node);
+      if (!badge || badge.parentNode !== node) {
+        badge?.remove();
+        badge = doc.createElement('span');
+        badge.setAttribute('data-lga-skin-owned', '');
+        badge.setAttribute('aria-label', '已拥有');
+        badge.textContent = chroma ? '✓' : '✓ 已拥有';
+        badge.style.cssText = 'position:absolute;pointer-events:none!important;user-select:none;z-index:8;' +
+          'background:#106346;color:white;font:bold 11px/16px sans-serif;white-space:nowrap;text-align:center;' +
+          (chroma ? 'border-radius:50%;width:16px;' : 'border-radius:4px;padding:0 4px;margin:3px;');
+        if (win.getComputedStyle(node).position !== 'static') {
+          badge.style.top = '0';
+          badge.style.left = '0';
+        }
+        node.prepend(badge);
+        state.badges.set(node, badge);
+      }
+      if (!badge.isConnected || !badge.getClientRects().length) continue;
+      visible.add(node);
+      state.observer.observe(node, { attributes: true, attributeFilter: ['style', 'class'], childList: true });
+      const item = node.closest('.skin-selection-item,.jade-chroma-flyout-chroma-container');
+      if (item) state.observer.observe(item, { attributes: true, attributeFilter: ['class'], childList: true });
+    }
+    for (let i = 0; i < win.frames.length; i++) scan(win.frames[i], depth + 1);
+  }
+  if (verifiedOwnership(state)) {
+    try { scan(window, 0); } catch { visible.clear(); }
+  }
+  for (const [node, badge] of state.badges) {
+    if (visible.has(node)) continue;
+    badge.remove();
+    state.badges.delete(node);
+  }
+  if (state.rendered !== (visible.size > 0)) {
+    state.rendered = visible.size > 0;
+    void reportRuntime();
+  }
+}
+
+function visibleOwnedTile(state, node) {
+  return node.isConnected && node.getClientRects().length &&
+    node.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) !== false &&
+    state.paths.has(ownershipTilePath(node));
+}
+
+// 客户端复用缩略图节点时立即移除失效标记，不在每次动画改动时遍历整个文档。
+function pruneSkinOwnership(state) {
+  if (state !== ownership) return;
+  for (const [node, badge] of state.badges) {
+    try {
+      if (verifiedOwnership(state) && badge.parentNode === node &&
+          node.matches(SKIN_TILE + ',' + CHROMA_TILE) && visibleOwnedTile(state, node)) continue;
+    } catch { /* 子窗口可能已关闭。 */ }
+    state.badges.delete(node);
+    badge.remove();
+  }
+  if (state.rendered && !state.badges.size) {
+    state.rendered = false;
+    void reportRuntime();
+  }
+}
+
+function ownershipMember(session) {
+  if (!Number.isInteger(session?.localPlayerCellId) || session.localPlayerCellId < 0 || !Array.isArray(session.myTeam)) return null;
+  return session.myTeam.find(member => member?.cellId === session.localPlayerCellId);
+}
+
+async function verifySkinOwnership(state) {
+  state.checking = true;
+  state.requestedAt = Date.now();
+  try {
+    const [summoner, session] = await Promise.all([
+      fetchJson('/lol-summoner/v1/current-summoner'), fetchJson('/lol-champ-select/v1/session'),
+    ]);
+    if (state !== ownership) return;
+    const puuid = summoner?.puuid?.trim().toLowerCase();
+    const member = ownershipMember(session);
+    if (!validPlayerId(puuid) || member?.championId !== state.hint.championId ||
+        (member.puuid && member.puuid.trim().toLowerCase() !== puuid) || (state.puuid && state.puuid !== puuid)) {
+      state.verifiedAt = 0;
+      state.puuid = '';
+      state.paths = null;
+      return;
+    }
+    state.puuid = puuid;
+    if (!state.paths) {
+      const paths = await ownedTilePaths(state.hint, puuid);
+      if (state !== ownership) return;
+      const confirmed = await fetchJson('/lol-summoner/v1/current-summoner');
+      if (confirmed?.puuid?.trim().toLowerCase() !== puuid || state !== ownership) return;
+      state.paths = paths;
+    }
+    state.verifiedAt = state.requestedAt;
+  } catch {
+    state.verifiedAt = 0;
+  } finally {
+    state.checking = false;
+    renderSkinOwnership(state);
+  }
+}
+
+// 复用托管设置的每秒轮询，目录和摘要每份提示只计算一次。
+function syncSkinOwnership() {
+  const hint = managedConfig?.skinOwnership;
+  if (!active || managedConfig?.enabled === false || managedConfig?.unlockLockedSkins === false ||
+      !Number.isSafeInteger(hint?.championId) || hint.championId <= 0 ||
+      !Number.isSafeInteger(hint.until) || hint.until === revokedOwnershipUntil ||
+      hint.until <= Date.now() || hint.until > Date.now() + 25000 ||
+      !Array.isArray(hint.marks) ||
+      !hint.marks.length || !globalThis.crypto?.subtle || typeof TextEncoder !== 'function') {
+    clearSkinOwnership();
+    return;
+  }
+  const key = ownership?.hint === hint ? ownership.key : JSON.stringify(hint);
+  if (ownership?.key !== key) {
+    clearSkinOwnership();
+    const state = ownership = {
+      hint, key, badges: new Map(), rendered: false, verifiedAt: 0, requestedAt: 0,
+      observer: new MutationObserver(() => pruneSkinOwnership(state)),
+      expiry: window.setTimeout(() => { if (ownership === state) clearSkinOwnership(); }, hint.until - Date.now()),
+    };
+  }
+  renderSkinOwnership(ownership);
+  if (!ownership.checking && Date.now() - ownership.requestedAt >= 3000) void verifySkinOwnership(ownership);
+}
+
+function observeSkinIdentity() {
+  if (!context?.socket?.observe) return;
+  // 身份变化即撤销。新提示仍须通过本机账号和选人会话的读取校验。
+  const handlers = {
+    '/lol-login/v1/session': revokeSkinOwnership,
+    '/lol-summoner/v1/current-summoner': (data) => {
+      if (ownership && (!ownership.puuid || String(data?.puuid || '').trim().toLowerCase() !== ownership.puuid))
+        revokeSkinOwnership();
+    },
+    '/lol-champ-select/v1/session': (data) => {
+      const member = ownershipMember(data);
+      if (ownership && (member?.championId !== ownership.hint.championId ||
+          (member.puuid && ownership.puuid && String(member.puuid).trim().toLowerCase() !== ownership.puuid)))
+        clearSkinOwnership();
+    },
+  };
+  for (const [uri, handler] of Object.entries(handlers)) {
+    try {
+      subscriptions.push(context.socket.observe(uri, event => {
+        if (event?.eventType === 'Delete') revokeSkinOwnership();
+        else if (event) handler(event.data ?? event);
+      }));
+    } catch { /* 旧 Loader 由轮询复核。 */ }
+  }
+}
+
 function pollManagedConfig() {
   if (!context?.visualControl || !active) return;
   try {
     const text = context.visualControl.readConfig();
-    if (!text) return;
-    if (text === managedText) { configError = ''; return; }
+    if (!text) { clearSkinOwnership(); return; }
+    if (text === managedText) { configError = ''; syncSkinOwnership(); return; }
     const config = JSON.parse(text);
     if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('invalid config');
     const forceRefresh = config.refreshNonce && config.refreshNonce !== managedConfig?.refreshNonce;
+    // 只有角标续期时不重复刷新壁纸、战绩或英雄评级。
+    const visualSettings = value => JSON.stringify(value, (key, field) => key === 'skinOwnership' ? undefined : field);
+    const visualsChanged = !managedConfig || visualSettings(config) !== visualSettings(managedConfig);
     managedConfig = config;
     managedText = text;
     configError = '';
-    applyVisuals();
+    syncSkinOwnership();
+    if (visualsChanged) applyVisuals();
     if (forceRefresh) {
       counterCache.clear(); counterIndexAt = 0; closeCounter();
       void detectMode(); refreshTiers(true); void refreshPlayerSession(true);
       applyWallpaper(readConfig().wallpaperUrl, true);
     }
     void reportRuntime();
-  } catch { configError = '无法读取 sc助手视觉设置，继续使用上次设置'; }
+  } catch { clearSkinOwnership(); configError = '无法读取 sc助手视觉设置，继续使用上次设置'; }
 }
 
 const CACHE_TTL = 30 * 60 * 1000;
@@ -1192,6 +1431,7 @@ export function load() {
     if (context?.fs?.write) {
       try { void context.fs.write('runtime.json', JSON.stringify(runtimeSnapshot())); } catch { /* ignore */ }
     }
+    observeSkinIdentity();
     pollManagedConfig();
     configTimer = window.setInterval(pollManagedConfig, 1000);
   } else mountPanel();
@@ -1221,7 +1461,6 @@ export function load() {
   // 炫彩 UI 全部交还客户端，插件不再绘制。
   installSkinIntentHook();
   installChampSelectSocketHook();
-  installModeHotkeys();
   document.addEventListener('click', onUnlockSkinClick, true);
   void detectMode();
   refreshTimer = window.setInterval(() => {
@@ -1237,6 +1476,7 @@ export function load() {
 
 export function unload() {
   active = false;
+  clearSkinOwnership();
   intentRestore?.();
   intentRestore = null;
   intentInstalled = false;
@@ -1523,12 +1763,17 @@ async function selectLocalWallpaper(file) {
 }
 
 function runtimeSnapshot() {
+  const renderedHint = verifiedOwnership(ownership) && ownership.rendered &&
+    Array.from(ownership.badges.values()).some(badge => badge.isConnected) ? ownership.hint : null;
   return {
     managed: Boolean(context?.visualControl), revision: managedConfig?.revision || '',
     wallpaper: wallpaperStatus, configError, enabled: managedConfig?.enabled !== false,
     version: VERSION, active, timestamp: new Date().toISOString(),
     panelMounted: Boolean(document.getElementById(ROOT_ID)), mode: selectedMode(), queue: detectedQueue,
     badgesEnabled: readConfig().showBadges,
+    skinOwnershipBadges: true,
+    skinOwnershipUntil: renderedHint?.until || 0,
+    skinOwnershipChampion: renderedHint?.championId || 0,
     targets: document.querySelectorAll(BADGE_TARGET_SELECTOR).length,
     badges: document.querySelectorAll(`[${BADGE_ATTR}]`).length,
     countersEnabled: readConfig().showCounters, counterMounted: Boolean(counterRoot?.isConnected),
@@ -1554,21 +1799,6 @@ function updateStatus() {
     heartbeatError,
   ].filter(Boolean).join('\n');
   if (output.textContent !== text) output.textContent = text;
-}
-
-function writeSkinModes() {
-  if (!context?.fs?.write) return;
-  try { void context.fs.write('modes.json', JSON.stringify(skinModes)); } catch { /* ignore */ }
-}
-
-function installModeHotkeys() {
-  if (modeHotkeysInstalled) return;
-  modeHotkeysInstalled = true;
-  document.addEventListener('keydown', (event) => {
-    if (!event.altKey || event.ctrlKey || event.metaKey) return;
-    if (event.key === 'r' || event.key === 'R') { skinModes.random = !skinModes.random; writeSkinModes(); }
-    else if (event.key === 'h' || event.key === 'H') { skinModes.historic = !skinModes.historic; writeSkinModes(); }
-  }, true);
 }
 
 function reportRuntime() {

@@ -164,7 +164,7 @@ internal class MatchFlowPanel : FlowLayoutPanel
 
     internal void RevealScrollBar()
     {
-        if (IsDisposed || !VerticalScroll.Visible) return;
+        if (IsDisposed || !VerticalScroll.Visible || UiDesignMode.IsActive(this)) return;
         _idle.Stop();
         _idle.Start();
         InvalidateIndicator();

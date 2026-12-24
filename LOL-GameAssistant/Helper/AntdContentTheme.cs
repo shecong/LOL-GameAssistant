@@ -26,8 +26,3 @@ internal static class AntdContentTheme
         foreach (Control child in root.Controls) Apply(child, palette);
     }
 }
-
-internal sealed class AntdContentWindow : BorderlessAntdWindow, IThemeAware
-{
-    public void ApplyTheme(ThemePalette palette) => AntdContentTheme.Apply(this, palette);
-}

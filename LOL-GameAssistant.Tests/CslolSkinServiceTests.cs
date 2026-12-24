@@ -169,33 +169,41 @@ public sealed class CslolSkinServiceTests
             }
             return ms.ToArray();
         }
-        static byte[] Wad(int slot, byte marker)
+        static Dictionary<ulong, byte[]> Slot(int slot, byte marker)
+        {
+            uint id = SkinPackKeys.Fnv1a32(SkinPackKeys.Key1Path("shaco", slot));
+            return new()
+            {
+                [Hash($"data/characters/shaco/skins/skin{slot}.bin")] = Bin(id, marker, (uint)(123 + slot)),
+                [Hash($"data/characters/shaco/animations/skin{slot}.bin")] = Bin((uint)(789 + slot), marker, null)
+            };
+        }
+        static byte[] Wad(Dictionary<ulong, byte[]> chunks)
         {
             using var ms = new MemoryStream();
             using var writer = new BinaryWriter(ms);
             writer.Write(new byte[] { 82, 87, 3, 0 });
             writer.Write(new byte[WadFile.TocCountOffset - 4]);
-            writer.Write(2);
-            uint id = SkinPackKeys.Fnv1a32(SkinPackKeys.Key1Path("shaco", slot));
-            var def = Bin(id, marker, (uint)(123 + slot));
-            var anim = Bin((uint)(789 + slot), marker, null);
-            int offset = WadFile.TocStart + 2 * WadFile.EntrySize;
-            foreach (var (part, data) in new[] { ("skins", def), ("animations", anim) })
+            writer.Write(chunks.Count);
+            int offset = WadFile.TocStart + chunks.Count * WadFile.EntrySize;
+            foreach (var (key, data) in chunks)
             {
-                writer.Write(Hash($"data/characters/shaco/{part}/skin{slot}.bin"));
+                writer.Write(key);
                 writer.Write(offset); writer.Write(data.Length); writer.Write(data.Length); writer.Write(0);
                 writer.Write(XxHash3.HashToUInt64(data)); offset += data.Length;
             }
-            writer.Write(def); writer.Write(anim);
+            foreach (var data in chunks.Values) writer.Write(data);
             return ms.ToArray();
         }
         var wad = Path.Combine(fixture.Game, "DATA", "FINAL", "Champions", "Shaco.wad.client");
         Directory.CreateDirectory(Path.GetDirectoryName(wad)!);
-        byte[] original = Wad(6, 1);
+        var originals = Slot(0, 1);
+        foreach (var pair in Slot(6, 1)) originals.Add(pair.Key, pair.Value);
+        byte[] original = Wad(originals);
         File.WriteAllBytes(wad, original);
         string package = Path.Combine(fixture.Root, "shaco.fantome");
         using (var zip = System.IO.Compression.ZipFile.Open(package, System.IO.Compression.ZipArchiveMode.Create))
-        using (var stream = zip.CreateEntry("WAD/Shaco.wad.client").Open()) stream.Write(Wad(0, 42));
+        using (var stream = zip.CreateEntry("WAD/Shaco.wad.client").Open()) stream.Write(Wad(Slot(0, 42)));
         var entry = fixture.Entry with { ChampionKey = "Shaco", SkinId = 35071, SkinNum = 71, FileName = "shaco.fantome",
             Size = new FileInfo(package).Length, Sha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(package))) };
         File.WriteAllText(fixture.Manifest, JsonSerializer.Serialize(new { files = new[] { entry } }));
@@ -203,18 +211,22 @@ public sealed class CslolSkinServiceTests
         int slotImports = 0;
         fixture.Runner.Result = args =>
         {
-            if (args[0] == "import" && Path.GetFileName(args[1]) == "slot.zip")
+            if (args[0] == "import")
             {
-                slotImports++;
+                if (Path.GetFileName(args[1]) == "slot.zip") slotImports++;
                 using var zip = System.IO.Compression.ZipFile.OpenRead(args[1]);
                 using var stream = zip.GetEntry("WAD/Shaco.wad.client")!.Open();
                 using var output = File.Create(Path.Combine(args[2], "WAD", "Shaco.wad.client"));
                 stream.CopyTo(output);
             }
-            if (args[0] == "mkoverlay" && slotImports != 0)
+            if (args[0] == "mkoverlay")
             {
                 var dir = Directory.CreateDirectory(Path.Combine(args[2], "DATA", "FINAL", "Champions"));
-                File.Copy(Path.Combine(args[1], "mod_0", "WAD", "Shaco.wad.client"), Path.Combine(dir.FullName, "Shaco.wad.client"));
+                string mod = Path.Combine(args[1], "mod_0", "WAD", "Shaco.wad.client");
+                var merged = new Dictionary<ulong, byte[]>(originals);
+                foreach (var chunk in WadFile.Read(mod).Entries)
+                    merged[chunk.Hash] = PackAudit.Read(mod, chunk, importedArchive: true);
+                File.WriteAllBytes(Path.Combine(dir.FullName, "Shaco.wad.client"), Wad(merged));
             }
             return new(true, "");
         };
@@ -224,12 +236,13 @@ public sealed class CslolSkinServiceTests
         var manual = await service.ApplyForSlotAsync(fixture.Game, catalog[0], 6);
         Assert.True(ordinary.Ok, ordinary.Message);
         Assert.True(manual.Ok, manual.Message);
-        Assert.Null(ordinary.ResourceReview);
+        Assert.Equal(new SlotResourceReview(0, true, true, 0, 0, 0), ordinary.ResourceReview);
         Assert.Equal(new SlotResourceReview(6, true, true, 0, 0, 0)
             { EffectNote = "特效新匹配 0，未匹配 0，未解析表 1" }, manual.ResourceReview);
         var outputFile = Path.Combine(manual.OverlayPath, "DATA", "FINAL", "Champions", "Shaco.wad.client");
         var table = WadFile.Read(outputFile);
-        Assert.Equal(2, table.Count);
+        Assert.Equal(4, table.Count);
+        foreach (var (key, data) in Slot(0, 1)) Assert.Equal(data, PackAudit.Read(outputFile, table.ByHash[key]));
         var definition = table.ByHash[Hash("data/characters/shaco/skins/skin6.bin")];
         var animation = table.ByHash[Hash("data/characters/shaco/animations/skin6.bin")];
         Assert.Equal(Bin(SkinPackKeys.Fnv1a32(SkinPackKeys.Key1Path("shaco", 6)), 42, 129),
@@ -401,6 +414,36 @@ public sealed class CslolSkinServiceTests
     }
 
     [Fact]
+    public async Task DisklessUpdateInvalidatesSameLengthSameTimestampOverlay()
+    {
+        using var fixture = new Fixture();
+        using var service = fixture.Service();
+        var entries = await service.LoadCatalogAsync();
+        Assert.True((await service.ApplyAsync(fixture.Game, entries)).Ok);
+        await service.StopAsync();
+        string wad = Path.Combine(fixture.Game, "DATA", "FINAL", "Champions", "Annie.wad.client");
+        DateTime originalTime = File.GetLastWriteTimeUtc(wad);
+        long length = new FileInfo(wad).Length;
+        fixture.Runner.WriteWad(wad, 2);
+        File.SetLastWriteTimeUtc(wad, originalTime);
+        Assert.Equal(length, new FileInfo(wad).Length);
+        Assert.True((await service.ApplyAsync(fixture.Game, entries)).Ok);
+        Assert.Equal(2, fixture.Runner.Calls.Count(args => args[0] == "mkoverlay"));
+    }
+
+    [Fact]
+    public async Task UnchangedDefaultDefinitionDoesNotStartAnOverlay()
+    {
+        using var fixture = new Fixture();
+        using var service = fixture.Service();
+        fixture.Runner.WriteWad(Path.Combine(fixture.Game, "DATA", "FINAL", "Champions", "Annie.wad.client"));
+        var result = await service.ApplyAsync(fixture.Game, await service.LoadCatalogAsync());
+        Assert.False(result.Ok);
+        Assert.Equal("slot-review", result.Stage);
+        Assert.DoesNotContain(fixture.Runner.Calls, call => call[0] == "runoverlay");
+    }
+
+    [Fact]
     public async Task OrdinaryApplyReusesCompleteOverlayWithoutRewritingWad()
     {
         using var fixture = new Fixture(); using var service = fixture.Service();
@@ -556,8 +599,6 @@ public sealed class CslolSkinServiceTests
     {
         using var fixture = new Fixture();
         var wad = Path.Combine(fixture.Game, "DATA", "FINAL", "Champions", "Annie.wad.client");
-        Directory.CreateDirectory(Path.GetDirectoryName(wad)!);
-        await File.WriteAllTextAsync(wad, "complete original WAD payload");
         bool failed = false;
         fixture.Runner.Result = args =>
         {
@@ -612,7 +653,7 @@ public sealed class CslolSkinServiceTests
     [Fact]
     public async Task MissingGameResourcesReportMirrorFailureInsteadOfStartingOverlay()
     {
-        using var fixture = new Fixture();
+        using var fixture = new Fixture(includeGameResources: false);
         fixture.Runner.Result = _ => new(false, "Not a valid Game folder");
         using var service = fixture.Service();
         var result = await service.ApplyAsync(fixture.Game, await service.LoadCatalogAsync());
@@ -681,10 +722,15 @@ public sealed class CslolSkinServiceTests
         public CslolSkinEntry Entry { get; }
         public Runner Runner { get; } = new();
 
-        public Fixture()
+        public Fixture(bool includeGameResources = true)
         {
             Directory.CreateDirectory(Game); Directory.CreateDirectory(Path.Combine(Game, "DATA"));
             File.WriteAllText(Path.Combine(Game, "League of Legends.exe"), "fixture");
+            if (includeGameResources)
+            {
+                var folder = Directory.CreateDirectory(Path.Combine(Game, "DATA", "FINAL", "Champions"));
+                Runner.WriteWad(Path.Combine(folder.FullName, "Annie.wad.client"), 1);
+            }
             Directory.CreateDirectory(Path.Combine(Root, "tools"));
             foreach (var name in new[] { "mod-tools.exe", "cslol-dll.dll", "hashes.game.txt" }) File.WriteAllText(Path.Combine(Root, "tools", name), "fixture");
             Entry = new()
@@ -724,7 +770,7 @@ public sealed class CslolSkinServiceTests
     {
         public string Champion = "Annie";
         public List<string[]> Calls { get; } = [];
-        public Session Session { get; } = new();
+        public Session Session { get; private set; } = new();
         public Func<CancellationToken, Task>? Import;
         public Func<IReadOnlyList<string>, CslolToolResult>? Result;
 
@@ -748,23 +794,23 @@ public sealed class CslolSkinServiceTests
             return result;
         }
 
-        private static void WriteWad(string path)
+        internal void WriteWad(string path, byte marker = 42)
         {
             using var writer = new BinaryWriter(File.Create(path));
             writer.Write(new byte[] { (byte)'R', (byte)'W', 3, 0 });
             writer.Write(new byte[WadFile.TocCountOffset - 4]);
             writer.Write(1u);
-            writer.Write(1ul);
+            writer.Write(XxHash64.HashToUInt64(Encoding.UTF8.GetBytes($"data/characters/{Champion.ToLowerInvariant()}/skins/skin0.bin")));
             writer.Write((uint)(WadFile.TocStart + WadFile.EntrySize));
             writer.Write(1u);
             writer.Write(1u);
             writer.Write(0u);
-            writer.Write(1ul);
-            writer.Write((byte)42);
+            writer.Write(XxHash3.HashToUInt64(new byte[] { marker }));
+            writer.Write(marker);
         }
 
         public Task<ICslolOverlaySession> StartOverlayAsync(IReadOnlyList<string> args, Action<string> status, CancellationToken token)
-        { Calls.Add(args.ToArray()); return Task.FromResult<ICslolOverlaySession>(Session); }
+        { Calls.Add(args.ToArray()); Session = new(); return Task.FromResult<ICslolOverlaySession>(Session); }
     }
 
     private sealed class Session : ICslolOverlaySession

@@ -171,14 +171,37 @@ public sealed class PenguPluginService(string bundleDirectory, string settingsFi
     {
         string target = Target();
         // The client can write a heartbeat after uninstalling the entry files.
-        if (InstalledFiles.Any(name => File.Exists(Path.Combine(target, name)))) VerifyOwned(target);
+        string? installed = InstalledFiles.Any(name => File.Exists(Path.Combine(target, name))) ? VerifyOwned(target) : null;
+        var (source, version) = SelectBundle();
+        // 保留更高版本和带自定义版本号的安装。旧版清单可能没有版本号，仍允许修复。
+        if (installed != null && (!Version.TryParse(installed, out var current) ||
+            !Version.TryParse(version, out var incoming) || incoming < current)) return;
+
         // Read the complete payload before touching an existing installation.
-        string source = bundleProvider?.Invoke() ?? bundleDirectory;
         var files = Payload.ToDictionary(name => name, name => File.ReadAllText(Path.Combine(source, name)));
         bool disabled = File.Exists(Path.Combine(target, "index.js.disabled")) && !File.Exists(Path.Combine(target, "index.js"));
+        string entry = disabled ? "index.js.disabled" : "index.js";
+        // 同版本下入口不同可能是用户的本地修改。
+        if (installed != null && installed == version && File.ReadAllText(Path.Combine(target, entry)) != files["index.js"]) return;
         Directory.CreateDirectory(target);
         foreach (var (name, content) in files)
-            AtomicWrite(Path.Combine(target, name == "index.js" && disabled ? "index.js.disabled" : name), content);
+            AtomicWrite(Path.Combine(target, name == "index.js" ? entry : name), content);
+    }
+
+    private (string Directory, string? Version) SelectBundle()
+    {
+        static bool Complete(string path) => Payload.All(name => File.Exists(Path.Combine(path, name)));
+
+        string? local = bundleProvider?.Invoke();
+        if (string.IsNullOrWhiteSpace(local) || !Complete(local))
+            return (bundleDirectory, VerifyOwned(bundleDirectory));
+
+        // Loader 的发行包可能滞后于助手。仅当随应用发布的插件明确更新时才优先使用它。
+        string? localVersion = VerifyOwned(local);
+        if (Version.TryParse(localVersion, out var provided) && Complete(bundleDirectory) &&
+            Version.TryParse(VerifyOwned(bundleDirectory), out var bundled) && bundled > provided)
+            return (bundleDirectory, bundled.ToString());
+        return (local, localVersion);
     }
 
     public void SetEnabled(bool enabled)

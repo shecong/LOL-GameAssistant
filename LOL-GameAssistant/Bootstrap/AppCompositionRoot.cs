@@ -79,6 +79,9 @@ public static class AppCompositionRoot
 
     static AppCompositionRoot()
     {
+        // 设计器创建嵌套页面时不注册进程级事件，也不执行启动恢复。
+        if (UiDesignMode.IsActive()) return;
+
         System.Windows.Forms.Application.ApplicationExit += (_, _) => TclsLoginLauncher.Cancel();
         System.Windows.Forms.Application.ApplicationExit += (_, _) => RankBorderLoading.Dispose();
         System.Windows.Forms.Application.ApplicationExit += (_, _) => (CslolSkins as IDisposable)?.Dispose();
@@ -88,6 +91,11 @@ public static class AppCompositionRoot
         System.Windows.Forms.Application.ApplicationExit += (_, _) => ReleaseRegionalLoaders();
         RankBorderLoading.Changed += update => LOL_GameAssistant.Helper.RuntimeDiagnostics.Report("加载边框", update.Status, update.Message);
         SkinPatch.RestoreOnStartup();
+        Infrastructure.LeagueClient.ChampionSelectSessionCache.Shared.Changed += () =>
+        {
+            if (!Infrastructure.LeagueClient.ChampionSelectSessionCache.Shared.TryGetCurrent(out _))
+                SkinSelections.Cache.Invalidate();
+        };
         MatchAnalysisSettings.Policy = () =>
         {
             var settings = ApplicationSettingsStore.Load();
@@ -131,15 +139,22 @@ public static class AppCompositionRoot
             memoryAllowed: () => (ApplicationSettingsStore.Load().SkinEngineMode is LOL_GameAssistant.Domain.Skins.SkinEngineMode.Memory
                 or LOL_GameAssistant.Domain.Skins.SkinEngineMode.Foreign) && CslolSkins?.IsRunning != true);
 
-    /// <summary>外服换肤：与内存换肤共用内核，但固定内核中继并独立管理外服安装目录。</summary>
+    private static readonly ILcuRequestSender LcuRequestSender = new LcuHttpRequestSender();
+    internal static SkinOwnershipBadges StartSkinOwnershipBadges(GameMain main) =>
+        new(main, ApplicationSettingsStore, SkinEngines, LeagueClientEventStream,
+            new Infrastructure.Skins.SkinOwnershipReader(LcuRequestSender),
+            new Infrastructure.Skins.SkinOwnershipBridge(LcuRequestSender, () => PenguPlugin.PluginsDirectory));
+
+    /// <summary>游戏外换肤在应用前核对当前客户端安装目录。</summary>
     public static ICslolSkinService CslolSkins { get; } = new LOL_GameAssistant.Infrastructure.Skins.OptionalCslolSkinService(
         AppContext.BaseDirectory,
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "FileSkinResources"),
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "Cslol"),
         Path.Combine(AppContext.BaseDirectory, "update-source.json"),
-        memoryEnabled: () => SkinCoreService.Enabled || ApplicationSettingsStore.Load().SkinEngineMode != LOL_GameAssistant.Domain.Skins.SkinEngineMode.File);
-
-    private static readonly ILcuRequestSender LcuRequestSender = new LcuHttpRequestSender();
+        memoryEnabled: () => SkinCoreService.Enabled || ApplicationSettingsStore.Load().SkinEngineMode != LOL_GameAssistant.Domain.Skins.SkinEngineMode.File)
+    {
+        ReadClientInstallDirectory = token => ClientInstallDirectory.ReadAsync(LcuRequestSender, token)
+    };
 
     /// <summary>LCU 皮肤目录缓存 + 选择解析（Rose 的 ChampionSkinCache / chroma_id_map）。</summary>
     public static Infrastructure.Skins.SkinSelectionResolver SkinSelections { get; } = new(new Infrastructure.Skins.LcuSkinCache(LcuRequestSender));

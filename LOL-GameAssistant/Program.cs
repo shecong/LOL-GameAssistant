@@ -66,6 +66,7 @@ namespace LOL_GameAssistant
             UiLanguage.SetMode(startupSettings.LanguageMode);
             Bootstrap.AppCompositionRoot.SkinIntentAutoApply.Start();
             using (new StartupDiagnostics("创建主窗口")) GameMain = new GameMain();
+            using var ownershipBadges = Bootstrap.AppCompositionRoot.StartSkinOwnershipBadges(GameMain);
             // A replacement request may arrive while the main window is being created.
             GameMain.Shown += (_, _) =>
             {

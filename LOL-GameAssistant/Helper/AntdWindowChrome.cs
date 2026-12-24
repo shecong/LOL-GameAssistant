@@ -3,7 +3,8 @@ using System.Runtime.InteropServices;
 
 namespace LOL_GameAssistant.Helper;
 
-public abstract class BorderlessAntdWindow : AntdUI.Window
+// WinForms 设计器需要实例化被编辑窗体的直接基类。
+public class BorderlessAntdWindow : AntdUI.Window
 {
     protected override CreateParams CreateParams
     {
@@ -26,6 +27,8 @@ internal static class AntdWindowChrome
     {
         window.FormBorderStyle = FormBorderStyle.None;
         ((Form)window).FormBorderStyle = FormBorderStyle.None;
+        if (UiDesignMode.IsActive(window)) return;
+
         // 同一窗体只注册一次；重复配置不会叠加句柄事件，也不会重复安装原生消息处理。
         Registrations.GetValue(window, owner => new WindowRegistration(owner, fitWorkingArea));
         if (fitWorkingArea && useWallpaper && window is not GameMain)
@@ -62,6 +65,10 @@ internal static class AntdWindowChrome
         private readonly AntdUI.Window _window;
         private Size? _restoreClientSize;
         private bool _updatingStyles;
+        private Rectangle _workingArea;
+        private int _dpi;
+        private bool _moving;
+        private bool _fitPending;
 
         /// <summary>初始化 WindowRegistration 的实例状态，并保存传入的依赖或数据。</summary>
         internal WindowRegistration(AntdUI.Window window, bool fitWorkingArea)
@@ -77,7 +84,10 @@ internal static class AntdWindowChrome
             {
                 window.Load += PlaceWindow;
                 window.Shown += FitWindow;
-                window.DpiChanged += DpiChanged;
+                window.DpiChanged += ScheduleFit;
+                window.LocationChanged += ScheduleFit;
+                window.ResizeEnd += ScheduleFit;
+                window.VisibleChanged += ScheduleFit;
             }
             if (window.IsHandleCreated) HandleCreated(window, EventArgs.Empty);
         }
@@ -99,6 +109,7 @@ internal static class AntdWindowChrome
         /// <summary>解除已销毁句柄的绑定，避免继续向旧句柄发送消息。</summary>
         private void HandleDestroyed(object? sender, EventArgs e)
         {
+            _moving = _fitPending = false;
             if (!_window.Disposing && _window.WindowState == FormWindowState.Normal)
                 _restoreClientSize = _window.ClientSize;
             ReleaseHandle();
@@ -120,7 +131,10 @@ internal static class AntdWindowChrome
             _window.Disposed -= WindowDisposed;
             _window.Shown -= FitWindow;
             _window.Load -= PlaceWindow;
-            _window.DpiChanged -= DpiChanged;
+            _window.DpiChanged -= ScheduleFit;
+            _window.LocationChanged -= ScheduleFit;
+            _window.ResizeEnd -= ScheduleFit;
+            _window.VisibleChanged -= ScheduleFit;
             ReleaseHandle();
         }
 
@@ -137,14 +151,23 @@ internal static class AntdWindowChrome
         private void FitWindow(object? sender, EventArgs args)
         {
             WindowLayout.FitToWorkingArea(_window);
-            if (!_window.IsDisposed && _window.IsHandleCreated)
-                _window.BeginInvoke(() => WindowLayout.FitToWorkingArea(_window));
+            ScheduleFit(sender, args);
         }
 
-        private void DpiChanged(object? sender, DpiChangedEventArgs args)
+        private void ScheduleFit(object? sender, EventArgs args)
         {
-            if (!_window.IsDisposed && _window.IsHandleCreated)
-                _window.BeginInvoke(() => WindowLayout.FitToWorkingArea(_window));
+            if (_moving || _fitPending || !_window.IsHandleCreated || !_window.Visible || _window.Disposing) return;
+            _fitPending = true;
+            _window.BeginInvoke(() =>
+            {
+                _fitPending = false;
+                if (_moving || !_window.IsHandleCreated || _window.Disposing || _window.WindowState != FormWindowState.Normal) return;
+                var area = Screen.FromControl(_window).WorkingArea;
+                if (area == _workingArea && _dpi == _window.DeviceDpi) return;
+                _workingArea = area;
+                _dpi = _window.DeviceDpi;
+                WindowLayout.FitToWorkingArea(_window, area, _dpi);
+            });
         }
 
         /// <summary>处理当前窗口关注的原生消息，其余消息继续交给基类。</summary>
@@ -156,6 +179,9 @@ internal static class AntdWindowChrome
                 return;
             }
 
+            // 拖动结束后一次性更新尺寸限制，避免跨屏过程中窗口被拉回旧工作区。
+            if (m.Msg == 0x0231) _moving = true;  // WM_ENTERSIZEMOVE
+            if (m.Msg == 0x0232) _moving = false; // WM_EXITSIZEMOVE
             base.WndProc(ref m);
             switch (m.Msg)
             {
@@ -168,6 +194,10 @@ internal static class AntdWindowChrome
 
                 case 0x02E0: // WM_DPICHANGED
                     if (_window.IsHandleCreated) ApplyStyles(forceFrameRefresh: true);
+                    break;
+                case 0x007E: // WM_DISPLAYCHANGE
+                case 0x001A when m.WParam == 0x002F: // WM_SETTINGCHANGE / SPI_SETWORKAREA
+                    if (!_workingArea.IsEmpty) ScheduleFit(_window, EventArgs.Empty);
                     break;
             }
         }

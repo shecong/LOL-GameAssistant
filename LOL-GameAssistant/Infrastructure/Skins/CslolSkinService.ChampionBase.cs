@@ -49,6 +49,7 @@ public sealed partial class CslolSkinService
             if (_gameRunning()) return Fail("game-running", "请先退出对局，应用文件皮肤后再进入游戏");
             if (_memoryEnabled()) return Fail("engine-conflict", "请先关闭内存换肤引擎");
             if (entry.ChampionKey.Length == 0) return null;
+            using var resources = OpenLibraryLease(_workRoot);
             if (_catalog.Length == 0) await LoadCatalogAsync(token).ConfigureAwait(false);
             if (!_catalog.Contains(entry)) return Fail("catalog", "所选皮肤不属于当前目录，请重新加载");
             try { await GameSkinLoaderIsolation.DisableResourceLoaderAsync(gamePath, _gameRunning, token).ConfigureAwait(false); }
@@ -142,11 +143,18 @@ public sealed partial class CslolSkinService
 
                 EnsureAllowed();
                 Status("正在启动文件换肤，等待进入对局");
-                ICslolOverlaySession session = await StartOverlayOnAsync(gamePath, info!.OverlayDirectory, token).ConfigureAwait(false);
-                info = Bases.Record(info, patchedCount, appendedBytes);
+                ICslolOverlaySession session = await StartOverlayOnAsync(gamePath, info!.OverlayDirectory, revision, token).ConfigureAwait(false);
                 _fastKey = key;
-                Bases.CleanupPrevious(info, _pinnedOverlay);
-                Bases.Prune(BaseBudgetBytes, entry.ChampionKey);
+                try
+                {
+                    info = Bases.Record(info, patchedCount, appendedBytes);
+                    Bases.CleanupPrevious(info, _pinnedOverlay);
+                    Bases.Prune(BaseBudgetBytes, entry.ChampionKey);
+                }
+                catch (Exception error) when (IsResourceError(error) || error is InvalidOperationException or ArgumentException)
+                {
+                    Status("已跳过英雄缓存整理：" + error.Message);
+                }
 
                 return new()
                 {
@@ -213,6 +221,7 @@ public sealed partial class CslolSkinService
             if (gamePath.Length == 0) return Fail("precheck", "游戏目录无效");
             if (_gameRunning() || _memoryEnabled()) return new() { Ok = false, Stage = "busy", Message = "预热跳过" };
             if (entry.ChampionKey.Length == 0) return null;
+            using var resources = OpenLibraryLease(_workRoot);
             if (_catalog.Length == 0) await LoadCatalogAsync(token).ConfigureAwait(false);
             if (!_catalog.Contains(entry)) return null;
 
@@ -314,7 +323,7 @@ public sealed partial class CslolSkinService
         return Path.Combine(_workRoot, "chunks", sha256.ToLowerInvariant());
     }
 
-    private async Task<ICslolOverlaySession> StartOverlayOnAsync(string gamePath, string overlay, CancellationToken token)
+    private async Task<ICslolOverlaySession> StartOverlayOnAsync(string gamePath, string overlay, long revision, CancellationToken token)
     {
         if (HotPatchWithoutRestart)
         {
@@ -324,15 +333,7 @@ public sealed partial class CslolSkinService
                 string.Equals(_pinnedOverlay, overlay, StringComparison.OrdinalIgnoreCase)) return running;
         }
         StopOverlay();
-        ICslolOverlaySession session = await _runner.StartOverlayAsync(
-            ["runoverlay", overlay, overlay + ".config", "--game:" + gamePath, "--opts:none"], Status, token).ConfigureAwait(false);
-        lock (_sync)
-        {
-            if (token.IsCancellationRequested || _disposed) { session.Dispose(); throw new OperationCanceledException(); }
-            _overlay = session;
-            _pinnedOverlay = overlay;
-        }
-        return session;
+        return await StartAndPinOverlayAsync(gamePath, overlay, overlay, revision, token).ConfigureAwait(false);
     }
 
     private static string? FindOverlayWad(string overlay, string fileName)
@@ -346,11 +347,11 @@ public sealed partial class CslolSkinService
         return null;
     }
 
-    private static bool ValidateOverlayOutput(string overlay, CancellationToken token, string? championKey = null)
+    private static bool ValidateOverlayOutput(string overlay, CancellationToken token, params string[] champions)
     {
         try
         {
-            bool any = false, championFound = championKey is null;
+            var missing = champions.Select(key => key + ".wad.client").ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (string path in Directory.EnumerateFiles(overlay, "*.wad.client", SearchOption.AllDirectories))
             {
                 token.ThrowIfCancellationRequested();
@@ -359,11 +360,9 @@ public sealed partial class CslolSkinService
                 long dataStart = WadFile.TocStart + (long)table.Count * WadFile.EntrySize;
                 if (table.Entries.Any(chunk => chunk.CompressedSize != 0 &&
                     (chunk.Offset < dataStart || (long)chunk.Offset + chunk.CompressedSize > length))) return false;
-                any = true;
-                if (string.Equals(Path.GetFileName(path), championKey + ".wad.client", StringComparison.OrdinalIgnoreCase))
-                    championFound = true;
+                if (table.Count > 0) missing.Remove(Path.GetFileName(path));
             }
-            return any && championFound;
+            return champions.Length > 0 && missing.Count == 0;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
         { return false; }
@@ -374,14 +373,15 @@ public sealed partial class CslolSkinService
     {
         string root = Path.Combine(_workRoot, "champions");
         if (!Directory.Exists(root)) return;
+        if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0)
+            throw new IOException("英雄缓存目录为链接，已跳过清理。");
         string pinned;
         lock (_sync) pinned = _pinnedOverlay;
         foreach (string directory in Directory.EnumerateDirectories(root))
         {
             if (Path.GetFileName(directory).Equals("_staging", StringComparison.OrdinalIgnoreCase)) continue;
             if (pinned.Length > 0 && pinned.StartsWith(directory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
-            try { Directory.Delete(directory, recursive: true); }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            Directory.Delete(directory, recursive: true);
         }
         _fastKey = "";
     }

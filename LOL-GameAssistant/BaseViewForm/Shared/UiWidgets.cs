@@ -1,0 +1,203 @@
+using System.ComponentModel;
+using System.Drawing.Drawing2D;
+
+namespace LOL_GameAssistant.BaseViewForm
+{
+    /// <summary>
+    /// 渐变圆角面板。
+    /// </summary>
+    public class GradientPanel : Panel
+    {
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public Color StartColor { get; set; } = Color.Transparent;
+
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public Color EndColor { get; set; } = Color.Transparent;
+
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public float Angle { get; set; } = 0f;
+
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public int CornerRadius { get; set; } = 8;
+
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public bool DrawBorder { get; set; }
+
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public Color BorderColor { get; set; } = Color.Transparent;
+
+        /// <summary>初始化 GradientPanel 的实例状态。</summary>
+        public GradientPanel()
+        {
+            SetStyle(
+                ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw |
+                ControlStyles.SupportsTransparentBackColor, true);
+            BackColor = Color.Transparent;
+        }
+
+        /// <summary>根据矩形和圆角半径构建绘图路径。</summary>
+        public static GraphicsPath RoundedRect(Rectangle bounds, int radius)
+        {
+            int d = Math.Max(1, radius * 2);
+            var path = new GraphicsPath();
+            path.AddArc(bounds.X, bounds.Y, d, d, 180, 90);
+            path.AddArc(bounds.Right - d, bounds.Y, d, d, 270, 90);
+            path.AddArc(bounds.Right - d, bounds.Bottom - d, d, d, 0, 90);
+            path.AddArc(bounds.X, bounds.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+
+        /// <summary>绘制当前控件的自定义外观。</summary>
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            // 展开动画会把高度插值到 0，极端尺寸下 Width-1 / Height-1 会变成 0 或负数。
+            // GDI+ 不接受空矩形（LinearGradientBrush 会直接抛 ArgumentException"cannot have
+            // a width or height equal to 0"），所以尺寸不够时干脆不画。
+            if (Width <= 1 || Height <= 1) return;
+
+            base.OnPaint(e);
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            var rect = new Rectangle(0, 0, Width - 1, Height - 1);
+            using var path = RoundedRect(rect, CornerRadius);
+
+            if (StartColor.A > 0 || EndColor.A > 0)
+            {
+                using var brush = new LinearGradientBrush(rect, StartColor, EndColor, Angle);
+                e.Graphics.FillPath(brush, path);
+            }
+
+            if (DrawBorder && BorderColor.A > 0)
+            {
+                using var pen = new Pen(BorderColor, 1f);
+                e.Graphics.DrawPath(pen, path);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 圆形头像（带描边）。
+    /// </summary>
+    public class RoundPictureBox : AntdUI.Avatar
+    {
+        public RoundPictureBox()
+        {
+            Round = true;
+            ImageFit = AntdUI.TFit.Cover;
+            BorderWidth = 2;
+            BorderColor = Color.FromArgb(220, 255, 255, 255);
+        }
+    }
+
+    /// <summary>
+    /// 呼吸脉冲状态点。
+    /// </summary>
+    public class PulseDot : Control
+    {
+        private readonly System.Windows.Forms.Timer _timer;
+        private double _phase;
+
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public Color DotColor { get; set; } = Color.FromArgb(76, 175, 80);
+
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        public int MaxRadius { get; set; } = 9;
+
+        /// <summary>初始化 PulseDot 的实例状态。</summary>
+        public PulseDot()
+        {
+            SetStyle(
+                ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            Size = new Size(18, 18);
+            _timer = new System.Windows.Forms.Timer { Interval = 40 };
+            _timer.Tick += (_, _) =>
+            {
+                _phase = (_phase + 0.09) % (Math.PI * 2);
+                Invalidate();
+            };
+            if (!Helper.UiDesignMode.IsActive(this)) _timer.Start();
+            Disposed += (_, _) => _timer.Dispose();
+        }
+
+        /// <summary>绘制当前控件的自定义外观。</summary>
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            Helper.WallpaperPainter.DrawBackdrop(this, e);
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+
+            int cx = Width / 2;
+            int cy = Height / 2;
+            double pulse = (Math.Sin(_phase) + 1) / 2;
+
+            int ripple = MaxRadius + (int)(pulse * 5);
+            using var rippleBrush = new SolidBrush(Color.FromArgb((int)(70 * (1 - pulse)), DotColor));
+            g.FillEllipse(rippleBrush, cx - ripple, cy - ripple, ripple * 2, ripple * 2);
+
+            using var coreBrush = new SolidBrush(DotColor);
+            g.FillEllipse(coreBrush, cx - 3, cy - 3, 6, 6);
+        }
+    }
+
+    /// <summary>
+    /// 静态骨架占位；加载期间不为每张卡片启动重绘计时器。
+    /// </summary>
+    public class ShimmerPanel : Control
+    {
+        /// <summary>初始化 ShimmerPanel 的实例状态。</summary>
+        public ShimmerPanel()
+        {
+            SetStyle(
+                ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            BackColor = Color.FromArgb(238, 240, 244);
+            AccessibleName = "正在加载战绩";
+        }
+
+        /// <summary>绘制当前控件的自定义外观。</summary>
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            if (!Helper.WallpaperPainter.DrawBackdrop(this, e)) g.Clear(BackColor);
+
+            int barHeight = 14;
+            int y = 10;
+            for (int i = 0; i < 5; i++)
+            {
+                DrawShimmerBar(g, y, (Width * 0.75f) - (i * 20), barHeight);
+                y += barHeight + 12;
+            }
+        }
+
+        /// <summary>绘制骨架加载状态中的占位条。</summary>
+        private void DrawShimmerBar(Graphics g, int y, float width, int height)
+        {
+            using var baseBrush = new SolidBrush(Color.FromArgb(226, 229, 234));
+            g.FillRectangle(baseBrush, 10, y, Math.Max(40f, width), height);
+
+        }
+    }
+
+    /// <summary>
+    /// 轻量动画工具：缓动与颜色插值。
+    /// </summary>
+    public static class UiAnimation
+    {
+        /// <summary>计算动画使用的三次缓出进度。</summary>
+        public static double EaseOutCubic(double t) => 1 - Math.Pow(1 - t, 3);
+
+        /// <summary>按动画进度在两种颜色之间插值。</summary>
+        public static Color LerpColor(Color from, Color to, double t)
+        {
+            t = Math.Clamp(t, 0, 1);
+            return Color.FromArgb(
+                (int)(from.A + (to.A - from.A) * t),
+                (int)(from.R + (to.R - from.R) * t),
+                (int)(from.G + (to.G - from.G) * t),
+                (int)(from.B + (to.B - from.B) * t));
+        }
+    }
+}

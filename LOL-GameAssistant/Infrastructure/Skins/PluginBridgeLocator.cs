@@ -3,7 +3,7 @@ using LOL_GameAssistant.Infrastructure.Pengu;
 namespace LOL_GameAssistant.Infrastructure.Skins;
 
 /// <summary>
-/// 定位客户端插件（视觉插件）的状态目录：<c>runtime.json</c> / <c>skin-intent.json</c> / <c>modes.json</c> 都在这里。
+/// 定位客户端视觉插件存放 <c>runtime.json</c> 和 <c>skin-intent.json</c> 的目录。
 ///
 /// 不能只信 <c>session.json</c>：Loader 可能由别处激活、切换区域时会话会被清掉，此时
 /// <see cref="PenguRegionalLoaders.ActivePluginsDirectory"/> 返回 null，意图文件就永远读不到

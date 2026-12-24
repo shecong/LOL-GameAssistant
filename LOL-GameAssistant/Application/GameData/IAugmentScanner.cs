@@ -7,6 +7,11 @@ public interface IAugmentScanner
     Task<AugmentScanResult> ScanAsync(CancellationToken cancellationToken = default);
 }
 
+internal interface IAugmentScannerWarmup
+{
+    void WarmUp();
+}
+
 /// <summary>强化扫描识别出的标识、状态说明和原始识别文本。</summary>
 public sealed record AugmentScanResult(IReadOnlyList<int> AugmentIds, string Message, string? RecognizedText = null)
 {

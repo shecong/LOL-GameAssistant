@@ -6,11 +6,11 @@ namespace LOL_GameAssistant.Application.Settings;
 // Hot paths read scalars without exposing the mutable settings graph.
 internal readonly record struct RuntimeSettings(bool OpggBuildAssistantEnabled, bool AutoApplyRuneBuild,
     bool GameKdaAnnouncementEnabled, bool ChampSelectKdaAnnouncementEnabled, string BattleOverlayHotkey, string CslolGamePath, SkinEngineMode SkinEngineMode,
-    bool RandomSkinEnabled, bool HistoricSkinEnabled, int SkinWriteThresholdMs)
+    int SkinWriteThresholdMs)
 {
     internal static RuntimeSettings From(AssistantSettings s) => new(s.OpggBuildAssistantEnabled, s.AutoApplyRuneBuild,
         s.GameKdaAnnouncementEnabled, s.ChampSelectKdaAnnouncementEnabled, s.BattleOverlayHotkey, s.CslolGamePath, s.SkinEngineMode,
-        s.RandomSkinEnabled, s.HistoricSkinEnabled, s.SkinWriteThresholdMs);
+        s.SkinWriteThresholdMs);
 }
 
 internal interface IRuntimeSettingsProvider { RuntimeSettings Runtime { get; } }

@@ -1,4 +1,5 @@
 using LOL_GameAssistant.Application.Skins;
+using LOL_GameAssistant.Helper;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -12,10 +13,15 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
     private readonly Func<bool> _memoryEnabled, _gameRunning;
     private readonly Func<HttpMessageHandler> _httpHandlerFactory;
     private readonly SemaphoreSlim _install = new(1, 1), _download = new(1, 1);
-    private CslolSkinService? _service;
-    // Accessed under _install; a client PATCH must not replace a user's explicit slot.
+    private volatile CslolSkinService? _service;
+    private readonly object _state = new();
+    private CancellationTokenSource? _active;
+    private long _revision;
+    private int _stopping;
+    private bool _disposed;
+    // _install serializes changes to the overlay owner, including ordinary manual presets.
     private int? _manualSlot;
-    private bool _intentOwnsOverlay;
+    private volatile ICslolOverlaySession? _intentOverlay;
 
     private static readonly string[] Components = ["Data/Skins/manifest.json",
         "Tools/Cslol/hashes.game.txt", "Tools/Cslol/mod-tools.exe", "Tools/Cslol/cslol-dll.dll"];
@@ -34,12 +40,41 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
     }
 
     public event Action<string>? StatusChanged;
+    internal Func<CancellationToken, Task<string?>>? ReadClientInstallDirectory { get; init; }
 
-    public bool IsAvailable => Service.IsAvailable;
+    public bool IsAvailable
+    {
+        get
+        {
+            try { return Service.IsAvailable; }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ObjectDisposedException) { return false; }
+        }
+    }
     public bool IsRunning => _service?.IsRunning == true;
+    internal bool HasIntentOverlay => _intentOverlay is { } owned && ReferenceEquals(owned, _service?.RunningOverlay);
+    internal void ReportGamePhase(string phase)
+    {
+        if (!RuntimeDiagnostics.Enabled) return;
+        var session = _service?.RunningOverlay;
+        string source = ReferenceEquals(session, _intentOverlay) ? "选人自动" : "手动";
+        string state = session is ICslolOverlayLifetime lifetime ? lifetime.LastReport : "没有工具状态";
+        RuntimeDiagnostics.Report("游戏外换肤", phase, session == null ? "当前没有运行中的换肤进程。"
+            : $"{source}，PID {session.Pid}，工具最近报告：{state}");
+    }
+    internal long StopVersion { get { lock (_state) return _revision; } }
     public IReadOnlyList<CslolSkinEntry> Catalog => _service?.Catalog ?? [];
     public string CatalogPatch => _service?.CatalogPatch ?? "";
-    private CslolSkinService Service => _service ??= CreateService(ResolveRoot());
+    private CslolSkinService Service
+    {
+        get
+        {
+            lock (_state)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                return _service ??= CreateService(ResolveRoot());
+            }
+        }
+    }
 
     private string ResolveRoot()
     {
@@ -63,98 +98,223 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
             Path.Combine(root, "Data", "Skins", "skins.plskin"), Path.Combine(root, "Data", "Skins", "manifest.json"),
             validating ? Path.Combine(root, "validation") : _work, localLibraryDir: Directory.Exists(library) ? library : null,
             memoryEnabled: _memoryEnabled, gameRunning: _gameRunning);
-        service.StatusChanged += text => StatusChanged?.Invoke(text);
+        service.StatusChanged += text =>
+        {
+            // 页面可能已经关闭，进程退出和资源核对仍需出现在已启用的运行诊断中。
+            if (!validating && RuntimeDiagnostics.Enabled && !text.StartsWith("正在建立本地索引镜像", StringComparison.Ordinal))
+                RuntimeDiagnostics.Report("游戏外换肤", "运行状态", text);
+            StatusChanged?.Invoke(text);
+        };
         return service;
     }
 
-    public Task<IReadOnlyList<CslolSkinEntry>> LoadCatalogAsync(CancellationToken cancellationToken = default)
+    private void ResetService()
     {
-        if (!IsAvailable) throw new FileNotFoundException("尚未安装文件换肤资源，请前往下载中心下载资源或导入 ZIP。");
-        return Service.LoadCatalogAsync(cancellationToken);
-    }
-
-    public async Task<CslolApplyResult> ApplyAsync(string gamePath, IReadOnlyList<CslolSkinEntry> entries,
-        bool ignoreConflict = false, CancellationToken cancellationToken = default)
-    {
-        await _install.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
+        CslolSkinService? previous;
+        lock (_state)
         {
-            var result = await Service.ApplyAsync(gamePath, entries, ignoreConflict, cancellationToken).ConfigureAwait(false);
-            if (result.Ok) { _manualSlot = null; _intentOwnsOverlay = false; }
-            return result;
-        }
-        finally { _install.Release(); }
-    }
-
-    public async Task<CslolApplyResult> ApplyForSlotAsync(string gamePath, CslolSkinEntry target, int sourceSlot,
-        CancellationToken cancellationToken = default)
-    {
-        await _install.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            var result = await Service.ApplyForSlotAsync(gamePath, target, sourceSlot, cancellationToken).ConfigureAwait(false);
-            if (result.Ok) { _manualSlot = sourceSlot; _intentOwnsOverlay = false; }
-            return result;
-        }
-        finally { _install.Release(); }
-    }
-
-    public async Task<CslolApplyResult?> ApplyChampionBaseAsync(string gamePath, CslolSkinEntry entry,
-        CancellationToken cancellationToken = default)
-    {
-        if (!IsAvailable || CslolSkinService.ResolveGameDirectory(gamePath) == null) return null;
-        await _install.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try { return await Service.ApplyChampionBaseAsync(gamePath, entry, cancellationToken).ConfigureAwait(false); }
-        finally { _install.Release(); }
-    }
-
-    public async Task<CslolApplyResult?> EnsureBaseAsync(string gamePath, CslolSkinEntry entry,
-        CancellationToken cancellationToken = default)
-    {
-        if (!IsAvailable || CslolSkinService.ResolveGameDirectory(gamePath) == null) return null;
-        await _install.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try { return await Service.EnsureBaseAsync(gamePath, entry, cancellationToken).ConfigureAwait(false); }
-        finally { _install.Release(); }
-    }
-
-    public async Task<CslolApplyResult> ApplyFromIntentAsync(string gamePath, CslolSkinEntry target,
-        CancellationToken cancellationToken = default, int sourceSlot = 0)
-    {
-        await _install.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            if (_manualSlot is int slot && IsRunning)
-                return new() { Stage = "manual-slot-active", Message = $"保留手动 skin{slot} 覆盖层，已跳过自动选择" };
+            previous = _service;
+            _service = null;
             _manualSlot = null;
-            var result = sourceSlot == 0
-                ? await Service.ApplyAsync(gamePath, [target], cancellationToken: cancellationToken).ConfigureAwait(false)
-                : await Service.ApplyForSlotAsync(gamePath, target, sourceSlot, cancellationToken).ConfigureAwait(false);
-            if (result.Ok) _intentOwnsOverlay = true;
-            return result;
+            _intentOverlay = null;
+        }
+        previous?.Dispose();
+    }
+
+    public async Task<IReadOnlyList<CslolSkinEntry>> LoadCatalogAsync(CancellationToken cancellationToken = default)
+    {
+        await _install.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try { return await Service.LoadCatalogAsync(cancellationToken, requireAvailable: true).ConfigureAwait(false); }
+        finally { _install.Release(); }
+    }
+
+    private static CslolApplyResult Stopped() => new() { Stage = "cancelled", Message = "操作已停止" };
+
+    private async Task<CslolApplyResult?> CheckGamePathAsync(string gamePath, CancellationToken token)
+    {
+        if (ReadClientInstallDirectory is not { } read) return null;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(1));
+        var checkToken = deadline.Token;
+        async Task<(string? Active, bool? Matches)> CompareAsync()
+        {
+            string? install = await read(checkToken).ConfigureAwait(false);
+            checkToken.ThrowIfCancellationRequested();
+            string? active = FileSkinGamePath.Resolve(install, null);
+            if (active == null) return (null, null);
+            string? selected = FileSkinGamePath.Resolve(gamePath, null);
+            return (active, selected == null ? false : FileSkinGamePath.SameInstallation(selected, active));
+        }
+
+        string reason = "客户端未返回可用安装目录或无法确认路径别名";
+        (string? Active, bool? Matches) check = default;
+        try
+        {
+            // 盘符映射失效时文件系统查询也可能阻塞。超时只放弃只读核对，不修改已选目录。
+            check = await Task.Run(CompareAsync, checkToken).WaitAsync(checkToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { reason = "客户端目录查询超时"; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or HttpRequestException or ArgumentException)
+        { reason = error.GetType().Name; }
+        token.ThrowIfCancellationRequested();
+        if (check.Matches == false)
+        {
+            string message = $"当前客户端使用 {check.Active}，与所选游戏目录不符，已取消应用。请在游戏外换肤页重新选择目录。";
+            RuntimeDiagnostics.Report("游戏外换肤", "目录不符", message);
+            StatusChanged?.Invoke(message);
+            return new() { Stage = "game-path-mismatch", Message = message };
+        }
+        if (check.Matches == true) RuntimeDiagnostics.Report("游戏外换肤", "目录核对", "所选目录与当前客户端一致。");
+        else RuntimeDiagnostics.Report("游戏外换肤", "目录未核对", $"{reason}，沿用已选游戏目录。");
+        return null;
+    }
+
+    // 停止时立即取消在途操作，并使已经在 _install 前排队的旧请求失效。
+    private async Task<T> RunExclusiveAsync<T>(Func<CancellationToken, Task<T>> run, T stopped, CancellationToken token)
+    {
+        long revision;
+        lock (_state)
+        {
+            if (_disposed || _stopping != 0) return stopped;
+            revision = _revision;
+        }
+        await _install.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(token);
+            lock (_state)
+            {
+                if (_disposed || _stopping != 0 || revision != _revision) return stopped;
+                _active = linked;
+            }
+            try { return await run(linked.Token).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested && linked.IsCancellationRequested) { return stopped; }
+            finally { lock (_state) _active = null; }
         }
         finally { _install.Release(); }
     }
+
+    public Task<CslolApplyResult> ApplyAsync(string gamePath, IReadOnlyList<CslolSkinEntry> entries,
+        bool ignoreConflict = false, CancellationToken cancellationToken = default) =>
+        RunExclusiveAsync(async token =>
+        {
+            if (await CheckGamePathAsync(gamePath, token).ConfigureAwait(false) is { } mismatch) return mismatch;
+            var result = await Service.ApplyAsync(gamePath, entries, ignoreConflict, token).ConfigureAwait(false);
+            if (result.Ok) { _manualSlot = null; _intentOverlay = null; }
+            return result;
+        }, Stopped(), cancellationToken);
+
+    public Task<CslolApplyResult> ApplyForSlotAsync(string gamePath, CslolSkinEntry target, int sourceSlot,
+        CancellationToken cancellationToken = default) =>
+        RunExclusiveAsync(async token =>
+        {
+            if (await CheckGamePathAsync(gamePath, token).ConfigureAwait(false) is { } mismatch) return mismatch;
+            var result = await Service.ApplyForSlotAsync(gamePath, target, sourceSlot, token).ConfigureAwait(false);
+            if (result.Ok) { _manualSlot = sourceSlot; _intentOverlay = null; }
+            return result;
+        }, Stopped(), cancellationToken);
+
+    public Task<CslolApplyResult?> ApplyChampionBaseAsync(string gamePath, CslolSkinEntry entry,
+        CancellationToken cancellationToken = default) =>
+        RunExclusiveAsync<CslolApplyResult?>(async token =>
+        {
+            if (!IsAvailable || CslolSkinService.ResolveGameDirectory(gamePath) == null) return null;
+            if (await CheckGamePathAsync(gamePath, token).ConfigureAwait(false) is { } mismatch) return mismatch;
+            var result = await Service.ApplyChampionBaseAsync(gamePath, entry, token).ConfigureAwait(false);
+            if (result?.Ok == true) { _manualSlot = null; _intentOverlay = null; }
+            return result;
+        }, Stopped(), cancellationToken);
+
+    public Task<CslolApplyResult?> EnsureBaseAsync(string gamePath, CslolSkinEntry entry,
+        CancellationToken cancellationToken = default) =>
+        RunExclusiveAsync<CslolApplyResult?>(async token =>
+        {
+            if (!IsAvailable || CslolSkinService.ResolveGameDirectory(gamePath) == null) return null;
+            if (await CheckGamePathAsync(gamePath, token).ConfigureAwait(false) is { } mismatch) return mismatch;
+            return await Service.EnsureBaseAsync(gamePath, entry, token).ConfigureAwait(false);
+        }, Stopped(), cancellationToken);
+
+    public Task<CslolApplyResult> ApplyFromIntentAsync(string gamePath, CslolSkinEntry target,
+        CancellationToken cancellationToken = default, int sourceSlot = 0) =>
+        ApplyPendingIntentAsync(gamePath, target, cancellationToken, sourceSlot, StopVersion);
+
+    internal Task<CslolApplyResult> ApplyPendingIntentAsync(string gamePath, CslolSkinEntry target,
+        CancellationToken cancellationToken, int sourceSlot, long stopVersion) =>
+        RunExclusiveAsync(async token =>
+        {
+            if (stopVersion != StopVersion) return Stopped();
+            if (_service?.RunningOverlay is { } running && !ReferenceEquals(running, _intentOverlay))
+            {
+                string source = _manualSlot is int slot ? $"手动 skin{slot} 覆盖层" : "手动预设";
+                string message = $"正在使用{source}，已跳过自动选择。可先停止运行，再重新选择。";
+                StatusChanged?.Invoke(message);
+                return new CslolApplyResult { Stage = "manual-slot-active", Message = message };
+            }
+            if (await CheckGamePathAsync(gamePath, token).ConfigureAwait(false) is { } mismatch) return mismatch;
+            _manualSlot = null;
+            try
+            {
+                return sourceSlot == 0
+                    ? await Service.ApplyAsync(gamePath, [target], cancellationToken: token).ConfigureAwait(false)
+                    : await Service.ApplyForSlotAsync(gamePath, target, sourceSlot, token).ConfigureAwait(false);
+            }
+            finally
+            {
+                // 取消期间停止失败时也要记住实际进程，供退选重试，不能误停后来替换它的手动预设。
+                _intentOverlay = _service?.RunningOverlay;
+            }
+        }, Stopped(), cancellationToken);
 
     public async Task ReleaseIntentOverlayAsync(CancellationToken cancellationToken = default)
     {
         await _install.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (_gameRunning() || !_intentOwnsOverlay) return;
-            if (_service is { IsRunning: true } && !(await _service.StopAsync().ConfigureAwait(false)).Ok) return;
-            _intentOwnsOverlay = false;
+            if (!HasIntentOverlay || _gameRunning()) return;
+            var result = await StopLockedAsync().ConfigureAwait(false);
+            if (!result.Ok) throw new InvalidOperationException(result.Message);
         }
         finally { _install.Release(); }
     }
 
-    public Task<CslolApplyResult> StopAsync() => _service?.StopAsync() ?? Task.FromResult(new CslolApplyResult { Ok = true });
+    public async Task<CslolApplyResult> StopAsync()
+    {
+        lock (_state)
+        {
+            _revision++;
+            _stopping++;
+            if (_active != null) _ = _active.CancelAsync();
+        }
+        try
+        {
+            await _install.WaitAsync().ConfigureAwait(false);
+            try { return await StopLockedAsync().ConfigureAwait(false); }
+            finally { _install.Release(); }
+        }
+        finally { lock (_state) _stopping--; }
+    }
+
+    private async Task<CslolApplyResult> StopLockedAsync()
+    {
+        var result = _service is { } service ? await service.StopAsync().ConfigureAwait(false)
+            : new CslolApplyResult { Ok = true, Stage = "stopped", Message = "已停止" };
+        if (!result.Ok) return result;
+        if (IsRunning) return new() { Stage = "stop", Message = "换肤进程尚未退出，请稍后重试。" };
+        _manualSlot = null;
+        _intentOverlay = null;
+        return result;
+    }
 
     public (int Count, long Bytes, string Path) GetOverlayCacheInfo() => _service?.GetOverlayCacheInfo() ?? (0, 0, "");
 
-    public void ClearOverlayCache() => _service?.ClearOverlayCache();
+    public void ClearOverlayCache()
+    {
+        EnsureRegularPath(_work);
+        Service.ClearOverlayCache();
+    }
 
     public Task<bool> PrewarmAsync(string gamePath, IReadOnlyList<CslolSkinEntry> entries, CancellationToken cancellationToken = default) =>
-        _service?.PrewarmAsync(gamePath, entries, cancellationToken) ?? Task.FromResult(false);
+        RunExclusiveAsync(token => _service?.PrewarmAsync(gamePath, entries, token) ?? Task.FromResult(false), false, cancellationToken);
 
     // Do not expose the experimental WAD rewrite (or its prewarm) through the production service.
 
@@ -170,6 +330,7 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
             if (_gameRunning() || IsRunning) throw new InvalidOperationException("请先退出对局并停止文件换肤，再安装资源。");
             Directory.CreateDirectory(_cache);
             await using var lease = new FileStream(Path.Combine(_cache, "install.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+            using var resources = CslolSkinService.OpenLibraryLease(_work, exclusive: true);
             using var zip = ZipFile.OpenRead(archive);
             if (zip.Entries.Count > Allowed.Count + 1) throw new InvalidDataException("资源包包含额外文件。");
             var indexEntry = zip.GetEntry("resource-files.json") ?? throw new InvalidDataException("资源包缺少校验清单。");
@@ -233,7 +394,7 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
             File.WriteAllText(temporary, Path.GetFileName(staging));
             File.Move(temporary, pointer, true);
             committed = true;
-            _service?.Dispose(); _service = null;
+            ResetService();
             CleanupVersions(Path.GetFileName(staging), previous);
             StatusChanged?.Invoke("换肤资源安装完成，后续更新主程序无需重复下载。");
         }
@@ -318,8 +479,7 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
                 token.ThrowIfCancellationRequested();
                 if (_gameRunning() || IsRunning)
                     throw new InvalidOperationException("请退出对局并停止文件换肤后再卸载皮肤包。");
-                _service?.Dispose();
-                _service = null;
+                ResetService();
                 // Keep current.txt, component paths and reports; only unpublish the generated library.
                 File.Delete(selection);
                 progress?.Report(new(0, total, "删除皮肤包"));
@@ -340,11 +500,11 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
             File.Exists(Path.Combine(directory, "installed-resource.json")) &&
             Required.All(path => File.Exists(Path.Combine(directory, path))));
 
-    private static void EnsureRegularPath(string path)
+    internal static void EnsureRegularPath(string path)
     {
         for (string? part = Path.GetFullPath(path); part != null; part = Path.GetDirectoryName(part))
             if ((File.Exists(part) || Directory.Exists(part)) && (File.GetAttributes(part) & FileAttributes.ReparsePoint) != 0)
-                throw new IOException("资源目录或文件包含链接，无法卸载：" + part);
+                throw new IOException("资源目录或文件包含链接，无法操作：" + part);
     }
 
     private bool HasLocalPackages()
@@ -540,5 +700,14 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
         finally { _download.Release(); }
     }
 
-    public void Dispose() => _service?.Dispose();
+    public void Dispose()
+    {
+        lock (_state)
+        {
+            _disposed = true;
+            _revision++;
+            if (_active != null) _ = _active.CancelAsync();
+        }
+        _service?.Dispose();
+    }
 }

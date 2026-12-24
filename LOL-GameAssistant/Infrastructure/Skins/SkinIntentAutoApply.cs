@@ -28,9 +28,6 @@ public sealed class SkinIntentAutoApply : IDisposable
     private static readonly byte[] KeyPattern = Encoding.Unicode.GetBytes("_sc_intent");
     private static readonly TimeSpan DuplicateWindow = TimeSpan.FromMilliseconds(2500);
 
-    /// <summary>Rose 的 skin_write_ms（injection_threshold，默认 1.0s，允许 1~2s）：倒计时剩余多少毫秒时真正写盘。</summary>
-
-
     private sealed record SkinIntent(int ChampionId, int SkinId, int ChromaId, long At, string Source)
     {
         internal string Key => $"{ChampionId}:{SkinId}:{ChromaId}:{At}";
@@ -42,8 +39,6 @@ public sealed class SkinIntentAutoApply : IDisposable
     private readonly Wad.SkinPatchEngine _patch;
     private readonly Application.Skins.IForeignSkinService? _foreign;
     private readonly LoadoutTicker _loadoutTicker;
-    private readonly SkinHistoryStore _history;
-    private SkinIntent? _modeIntent;
     private readonly IApplicationSettingsStore _settings;
     private readonly ILcuRequestSender _lcu;
     private readonly Func<string> _pluginsDirectory;
@@ -58,60 +53,95 @@ public sealed class SkinIntentAutoApply : IDisposable
     private (string, long, DateTime) _intentStamp;
     private long _lastLogDiscovery;
     private int _resetIntent;
+    private int _restoreRequested;
+    private int _releaseFileRequested;
+    private long _draftStartedAt;
+    private long _gameId;
+    private int _draftChampion;
+    private CancellationTokenSource? _activeTick;
 
     internal void SetPhase(GameFlowPhase phase)
     {
-        if (_phase == phase || Volatile.Read(ref _disposed) != 0) return;
+        var previous = _phase;
+        if (previous == phase || Volatile.Read(ref _disposed) != 0) return;
         _phase = phase;
-        // 新的一次选人从零开始；离开选人时也把“已写盘”标记清掉，避免下一局被误冻结。
-        if (phase == GameFlowPhase.ChampSelect) ClearWritten();
-        else _loadoutTicker.Reset();
-        if (phase is GameFlowPhase.Lobby or GameFlowPhase.None or GameFlowPhase.EndOfGame
-            or GameFlowPhase.WaitingForStats or GameFlowPhase.TerminatedInError)
+        if (phase is GameFlowPhase.GameStart or GameFlowPhase.InProgress && RuntimeDiagnostics.Enabled
+            && _files is OptionalCslolSkinService files && _settings.ReadRuntime().SkinEngineMode == SkinEngineMode.File)
+            files.ReportGamePhase(phase == GameFlowPhase.GameStart ? "游戏启动" : "进入对局");
+        bool ended = phase is GameFlowPhase.Lobby or GameFlowPhase.WaitingForStats or GameFlowPhase.EndOfGame
+            or GameFlowPhase.Matchmaking or GameFlowPhase.ReadyCheck;
+        if (phase == GameFlowPhase.ChampSelect || ended ||
+            phase is GameFlowPhase.None or GameFlowPhase.Closed or GameFlowPhase.TerminatedInError)
         {
-            Interlocked.Exchange(ref _resetIntent, 1);
-            ClearWritten();
-        }
-        // 只有“这一局确实没进游戏”或“对局已经结束”才还原。
-        // None / TerminatedInError 是客户端的瞬时抖动（重连、加载中掉线都会报），
-        // Rose 对 None 要连续 3 次才认，对局中还有 180 秒宽限；这里直接交给 WatchTick 等进程退出。
-        if (phase is GameFlowPhase.Lobby or GameFlowPhase.WaitingForStats or GameFlowPhase.EndOfGame)
-        {
-            RestoreAfterChampSelect();
+            if (phase != GameFlowPhase.ChampSelect && _foreign is ForeignSkinPatchService service)
+                service.EndSelection();
+            lock (_intentSync)
+            {
+                _gameId = 0;
+                _draftChampion = 0;
+                InvalidateDraftLocked();
+                // 短暂断线只取消旧请求，不把它当成对局结束。
+                if (ended) Interlocked.Exchange(ref _restoreRequested, 1);
+                if (ended || phase == GameFlowPhase.ChampSelect || previous == GameFlowPhase.ChampSelect)
+                    Interlocked.Exchange(ref _releaseFileRequested, 1);
+            }
         }
         Signal();
     }
 
-    /// <summary>离开选人/对局结束后还原；游戏进程还在跑就交给 WatchTick，绝不改正在被读的 WAD。</summary>
-    private void RestoreAfterChampSelect()
+    private void InvalidateDraftLocked()
     {
-        if (CslolSkinService.IsGameRunning()) return;
-        // Rose 在离开选人/对局结束后还原早期补丁；dodge 时游戏没启动也要还原。
-        if (_patchCommitted || _patch.IsApplied)
+        _draftStartedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        _latestIntent = null;
+        Interlocked.Exchange(ref _resetIntent, 1);
+        if (_activeTick is not null) _ = _activeTick.CancelAsync();
+    }
+
+    // 和自动应用在同一个工作循环执行，上一局的还原不能晚于下一局的应用。
+    private async Task RestoreAfterChampSelectAsync(CancellationToken token)
+    {
+        if (_foreign is ForeignSkinPatchService service)
+            await service.RestoreAfterSelectionAsync(token).ConfigureAwait(false);
+        else if (_foreignCommitted) _foreign?.Restore("离开选人/对局结束还原");
+        _foreignCommitted = false;
+        if (_patch.IsApplied) _patch.Restore("离开选人/对局结束还原");
+    }
+
+    private void QueueFileRelease()
+    {
+        Interlocked.Exchange(ref _releaseFileRequested, 1);
+        Signal();
+    }
+
+    // 只回收选人自动启动的进程。结算界面有时早于游戏进程退出，需要等到它真正退出。
+    private async Task<bool> ReleaseFileIntentAsync(CancellationToken token)
+    {
+        if (_phase is GameFlowPhase.InProgress or GameFlowPhase.Reconnect) return true;
+        if (_files is OptionalCslolSkinService { HasIntentOverlay: false }) return true;
+        try
         {
-            _ = Task.Run(() =>
-            {
-                try { _patch.Restore("离开选人/对局结束还原"); }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-                {
-                    RuntimeDiagnostics.WriteException(error);
-                }
-            });
+            await _files.ReleaseIntentOverlayAsync(token).ConfigureAwait(false);
+            return _files is not OptionalCslolSkinService { HasIntentOverlay: true };
         }
-        // 外服补丁走独立引擎（SkinPatchForeign），必须单独还原，否则 dodge 后只能等 5 分钟超时。
-        if (_foreignCommitted && _foreign is not null)
+        catch (Exception error) when (error is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
-            _foreignCommitted = false;
-            _ = Task.Run(() =>
-            {
-                try { _foreign.Restore("离开选人/对局结束还原"); }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException
-                    or InvalidOperationException)
-                {
-                    RuntimeDiagnostics.WriteException(error);
-                }
-            });
+            SetStatus("自动覆盖尚未停止，将重试。" + error.Message);
+            return false;
         }
+    }
+
+    private void ResetDraft()
+    {
+        ClearPending();
+        ClearWritten();
+        _loadoutTicker.Reset();
+        _seenKey = _lastAppliedKey = _lastAppliedSelection = _memoryAttemptKey = "";
+        _lastAppliedAt = _memoryAttemptAt = _recentChromaAt = DateTime.MinValue;
+        _recentChromaParent = 0;
+        _logPrimed = false;
+        _logPath = _logPartial = "";
+        _nextLogProbe = DateTime.MinValue;
+        _lastLogDiscovery = 0;
     }
 
     private void Signal()
@@ -151,11 +181,6 @@ public sealed class SkinIntentAutoApply : IDisposable
     private bool _logPrimed;
     private string _bridgeDirectory = "";
 
-
-
-
-
-    private bool _patchCommitted;
     private bool _foreignCommitted;
     private int _recentChromaParent;
     private DateTime _recentChromaAt = DateTime.MinValue;
@@ -172,8 +197,6 @@ public sealed class SkinIntentAutoApply : IDisposable
         _patch = patch;
         _foreign = foreign;
         _loadoutTicker = new LoadoutTicker(lcu);
-        _history = new SkinHistoryStore(Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "SkinHistory.json"));
         _levelDbDirectory = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Riot Games", "League of Legends", "Cache", "Local Storage", "leveldb");
@@ -215,15 +238,30 @@ public sealed class SkinIntentAutoApply : IDisposable
             {
                 await _wake.WaitAsync(_nextWakeMs, token).ConfigureAwait(false);
                 _nextWakeMs = Timeout.Infinite;
-                if (Interlocked.Exchange(ref _resetIntent, 0) != 0)
+                bool retryRelease = Interlocked.Exchange(ref _releaseFileRequested, 0) != 0
+                    && !await ReleaseFileIntentAsync(token).ConfigureAwait(false);
+                if (retryRelease)
                 {
-                    ClearPending();
-                    _seenKey = LatestIntent?.Key ?? "";
+                    Interlocked.Exchange(ref _releaseFileRequested, 1);
+                    _nextWakeMs = 2000;
                 }
-                if (_phase is GameFlowPhase.ChampSelect or GameFlowPhase.GameStart or GameFlowPhase.InProgress)
-                    await TickAsync(token).ConfigureAwait(false);
+                if (Interlocked.Exchange(ref _restoreRequested, 0) != 0)
+                    await RestoreAfterChampSelectAsync(token).ConfigureAwait(false);
+                if (retryRelease) continue;
+                using var tick = CancellationTokenSource.CreateLinkedTokenSource(token);
+                lock (_intentSync)
+                {
+                    if (Volatile.Read(ref _restoreRequested) != 0 || Volatile.Read(ref _releaseFileRequested) != 0) continue;
+                    if (Interlocked.Exchange(ref _resetIntent, 0) != 0) ResetDraft();
+                    if (_phase is not (GameFlowPhase.ChampSelect or GameFlowPhase.GameStart or GameFlowPhase.InProgress))
+                        continue;
+                    _activeTick = tick;
+                }
+                try { await TickAsync(tick.Token).ConfigureAwait(false); }
+                finally { lock (_intentSync) _activeTick = null; }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+            catch (OperationCanceledException) { /* 新的选人会话已取代旧请求。 */ }
             catch (Exception error) { RuntimeDiagnostics.WriteException(error); }
         }
     }
@@ -232,18 +270,12 @@ public sealed class SkinIntentAutoApply : IDisposable
     {
         // 默认按阶段节奏唤醒；写盘阈值临近时由写盘分支改成更精确的间隔。
         _nextWakeMs = DelayFor(_phase, _pendingKey.Length != 0);
-        // 离开选人/加载阶段后，允许下一次选人重新写入。
-        if (_phase is not (GameFlowPhase.ChampSelect or GameFlowPhase.GameStart))
-        {
-            _patchCommitted = false;
-            _foreignCommitted = false;
-        }
         if (_phase is GameFlowPhase.ChampSelect or GameFlowPhase.GameStart)
         {
             RefreshPluginIntent();
             RefreshSessionIntent();
             await RefreshLogIntentAsync(token).ConfigureAwait(false);
-            await RefreshModeIntentAsync(token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
         }
         if (_phase is not (GameFlowPhase.ChampSelect or GameFlowPhase.GameStart or GameFlowPhase.InProgress)) return;
 
@@ -254,11 +286,12 @@ public sealed class SkinIntentAutoApply : IDisposable
         {
             _seenKey = intent.Key;
             // 双通道可能报同一次点击：已在等待应用的意图保持不动，
-            // 刚应用成功的同一选择在窗口内也不再重复触发。
+            // 文件覆盖已停止或退出后，用户可以立即重新选择同一款皮肤。
             bool duplicate = (_pendingKey.Length > 0 &&
                     string.Equals(intent.SelectionKey, _pendingSelection, StringComparison.Ordinal))
                 || (string.Equals(intent.SelectionKey, _lastAppliedSelection, StringComparison.Ordinal) &&
-                    DateTime.UtcNow - _lastAppliedAt < DuplicateWindow);
+                    DateTime.UtcNow - _lastAppliedAt < DuplicateWindow &&
+                    (_settings.ReadRuntime().SkinEngineMode != SkinEngineMode.File || HasActiveFileIntent));
             if (duplicate)
                 return;
             _pendingKey = intent.Key;
@@ -282,7 +315,7 @@ public sealed class SkinIntentAutoApply : IDisposable
             case SkinEngineMode.Patch:
                 await ApplyPatchAsync(intent, token).ConfigureAwait(false);
                 return;
-            case SkinEngineMode.Foreign when _foreign is not null:
+            case SkinEngineMode.Foreign when _foreign?.Enabled == true:
                 await ApplyForeignAsync(intent, token).ConfigureAwait(false);
                 return;
             default:
@@ -300,7 +333,7 @@ public sealed class SkinIntentAutoApply : IDisposable
         string key = $"{championId}:{skinId}:{chromaId}:{at}";
         lock (_intentSync)
         {
-            if (string.Equals(key, _latestIntent?.Key, StringComparison.Ordinal)) return;
+            if (at < _draftStartedAt || string.Equals(key, _latestIntent?.Key, StringComparison.Ordinal)) return;
             // 会话通道总是比插件更“新”；旧插件的残留意图不能把新点击顶掉。
             if (_latestIntent is { } current && at < current.At) return;
             _latestIntent = new SkinIntent(championId, skinId, chromaId, at, "pengu");
@@ -313,9 +346,22 @@ public sealed class SkinIntentAutoApply : IDisposable
         lock (_intentSync)
         {
             ChampionSelectSessionCache cache = ChampionSelectSessionCache.Shared;
-            ChampSelectSkinState? state = cache.TryGetCurrent(out var session)
-                ? ChampSelectSkinReader.FromSession(session)
-                : null;
+            cache.TryGetCurrent(out var session);
+            ChampSelectSkinState? state = ChampSelectSkinReader.FromSession(session);
+            if (session is not null)
+            {
+                // 连续两次选人的阶段名可能相同，交换英雄也不一定产生阶段事件。
+                bool newGame = session.GameId > 0 && _gameId > 0 && session.GameId != _gameId;
+                int champion = state?.ChampionId ?? 0;
+                if (newGame || (champion > 0 && _draftChampion > 0 && champion != _draftChampion))
+                {
+                    InvalidateDraftLocked();
+                    if (newGame) Interlocked.Exchange(ref _restoreRequested, 1);
+                    QueueFileRelease();
+                }
+                if (session.GameId > 0) _gameId = session.GameId;
+                if (champion > 0 || newGame) _draftChampion = champion;
+            }
             if (_sessionWatcher.Observe(cache.Epoch, state, DateTime.UtcNow) is not { } clicked)
                 return;
             _latestIntent = new SkinIntent(clicked.ChampionId, clicked.SkinId, clicked.ChromaId,
@@ -353,89 +399,6 @@ public sealed class SkinIntentAutoApply : IDisposable
             await HandleLogLineAsync(line, token).ConfigureAwait(false);
     }
 
-    /// <summary>插件 modes.json（Alt+R 随机 / Alt+H 历史），存在时覆盖 UI 开关。</summary>
-    private bool TryReadPluginModes(out bool random, out bool historic)
-    {
-        random = false;
-        historic = false;
-        try
-        {
-            // 插件状态目录不能只看 session：区域 Loader 没有会话时也要能读到 runtime.json。
-            string? directory = PluginBridgeLocator.Resolve(_pluginsDirectory);
-            if (string.IsNullOrWhiteSpace(directory)) return false;
-            string path = Path.Combine(directory, "lol-game-assistant-visuals", "modes.json");
-            if (!File.Exists(path)) return false;
-            using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
-            random = json.RootElement.TryGetProperty("random", out var r)
-                && r.ValueKind == System.Text.Json.JsonValueKind.True;
-            historic = json.RootElement.TryGetProperty("historic", out var h)
-                && h.ValueKind == System.Text.Json.JsonValueKind.True;
-            return true;
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException
-            or System.Text.Json.JsonException)
-        {
-            return false;
-        }
-    }
-    /// <summary>Rose Random/Historic：英雄锁定后，历史优先，其次随机，覆盖当前选择。</summary>
-    private async Task RefreshModeIntentAsync(CancellationToken token)
-    {
-        var settings = _settings.ReadRuntime();
-        bool randomEnabled = settings.RandomSkinEnabled;
-        bool historicEnabled = settings.HistoricSkinEnabled;
-        if (TryReadPluginModes(out bool pluginRandom, out bool pluginHistoric))
-        {
-            randomEnabled = pluginRandom;
-            historicEnabled = pluginHistoric;
-        }
-        if ((!randomEnabled && !historicEnabled)
-            || _phase is not (GameFlowPhase.ChampSelect or GameFlowPhase.GameStart))
-        {
-            _modeIntent = null;
-            return;
-        }
-        var tick = await _loadoutTicker.PollAsync(_phase, 0, token).ConfigureAwait(false);
-        if (!tick.Ready || tick.ChampionId <= 0) return;
-        lock (_intentSync)
-        {
-            if (_modeIntent is not null && _modeIntent.ChampionId == tick.ChampionId)
-            {
-                _latestIntent = _modeIntent;
-                return;
-            }
-        }
-        SkinIntent? pick = null;
-        if (historicEnabled && _history.TryGet(tick.ChampionId) is { SkinId: > 0 } history)
-            pick = new SkinIntent(tick.ChampionId, history.SkinId, history.ChromaId,
-                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), "historic");
-        if (pick is null && randomEnabled)
-            pick = await RandomPickAsync(tick.ChampionId, token).ConfigureAwait(false);
-        if (pick is null) return;
-        lock (_intentSync)
-        {
-            _modeIntent = pick;
-            _latestIntent = pick;
-        }
-    }
-
-    private async Task<SkinIntent?> RandomPickAsync(int championId, CancellationToken token)
-    {
-        var data = await LOL_GameAssistant.Bootstrap.AppCompositionRoot.SkinSelections.Cache
-            .GetAsync(championId, token).ConfigureAwait(false);
-        if (data is null) return null;
-        var candidates = new List<(int SkinId, int ChromaId)>();
-        foreach (var skin in data.Skins)
-            if (!skin.IsBase) candidates.Add((skin.SkinId, 0));
-        foreach (var chroma in data.Chromas)
-            candidates.Add((chroma.ParentSkinId, chroma.ChromaId));
-        if (candidates.Count == 0) return null;
-        var pick = candidates[Random.Shared.Next(candidates.Count)];
-        RuntimeDiagnostics.Report("落盘换肤", "随机选择",
-            $"champion={championId} skin={pick.SkinId} chroma={pick.ChromaId}");
-        return new SkinIntent(championId, pick.SkinId, pick.ChromaId,
-            DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), "random");
-    }
     private string ResolveUxLogPath()
     {
         try
@@ -443,7 +406,8 @@ public sealed class SkinIntentAutoApply : IDisposable
             // 国服和外服的客户端日志是两个目录：取最近写入的那个，否则外服在玩却一直读国服的旧日志。
             var settings = _settings.Load();
             FileInfo? newest = null;
-            foreach (string configured in new[] { settings.CslolGamePath, settings.ForeignSkinGamePath })
+            string? fileGame = FileSkinGamePath.Resolve(settings.CslolGamePath, settings.GameClientPath);
+            foreach (string? configured in new[] { fileGame, settings.ForeignSkinGamePath })
             {
                 string gamePath = CslolSkinService.ResolveGameDirectory(configured ?? "") ?? "";
                 if (gamePath.Length == 0) continue;
@@ -530,6 +494,7 @@ public sealed class SkinIntentAutoApply : IDisposable
         long at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         lock (_intentSync)
         {
+            token.ThrowIfCancellationRequested();
             var intent = new SkinIntent(championId, skinId, chromaId, at, "log");
             if (string.Equals(intent.Key, _latestIntent?.Key, StringComparison.Ordinal)) return;
             _latestIntent = intent;
@@ -563,7 +528,7 @@ public sealed class SkinIntentAutoApply : IDisposable
         if (catalog.Count == 0)
         {
             try { catalog = await _files.LoadCatalogAsync(token).ConfigureAwait(false); }
-            catch (Exception error) when (error is IOException or InvalidOperationException)
+            catch (Exception error) when (CslolSkinService.IsResourceError(error) || error is InvalidOperationException)
             {
                 catalog = Array.Empty<CslolSkinEntry>();
             }
@@ -614,7 +579,6 @@ public sealed class SkinIntentAutoApply : IDisposable
                 ClearPending();
                 _lastAppliedSelection = intent.SelectionKey;
                 _lastAppliedAt = DateTime.UtcNow;
-                _history.Set(intent.ChampionId, intent.SkinId, intent.ChromaId);
                 SetStatus($"已应用 {entry.Name}");
             }
             else SetStatus($"内存换肤应用失败：{applied.Error}");
@@ -631,13 +595,11 @@ public sealed class SkinIntentAutoApply : IDisposable
         {
             BaseSkinForceResult baseSkin = await BaseSkinForcer.ForceAsync(_lcu, intent.ChampionId, token).ConfigureAwait(false);
             RuntimeDiagnostics.Report("落盘换肤", "基础皮肤", baseSkin.Message);
-            var result = await _patch.ApplyAsync(intent.ChampionId, intent.SkinId, intent.ChromaId, token, allowWhileRunning: true).ConfigureAwait(false);
+            var result = await _patch.ApplyAsync(intent.ChampionId, intent.SkinId, intent.ChromaId, token).ConfigureAwait(false);
             if (result.Succeeded)
             {
                 ClearPending();
-                _patchCommitted = true;
                 MarkWritten(intent);
-                _history.Set(intent.ChampionId, intent.SkinId, intent.ChromaId);
             }
             SetStatus(baseSkin.BaseSelected ? result.Message : result.Message + "；" + baseSkin.Message);
         }
@@ -652,28 +614,49 @@ public sealed class SkinIntentAutoApply : IDisposable
         await _gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            // 基础皮肤回写由 IForeignSkinService 统一负责（手动应用走同一条路）。
-            var result = await _foreign.ApplyAsync(intent.ChampionId, intent.SkinId, intent.ChromaId, token, allowWhileRunning: true).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            ClearPending();
+            if (!_foreign.Enabled || _phase is not (GameFlowPhase.ChampSelect or GameFlowPhase.GameStart)
+                || LatestIntent?.Key != intent.Key) return;
+            var result = _foreign is ForeignSkinPatchService service
+                ? await service.ApplyIntentAsync(intent.ChampionId, intent.SkinId, intent.ChromaId, intent.At, token).ConfigureAwait(false)
+                : await _foreign.ApplyAsync(intent.ChampionId, intent.SkinId, intent.ChromaId, token).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
             if (result.Succeeded)
             {
-                ClearPending();
-                _patchCommitted = true;
                 _foreignCommitted = true;
                 MarkWritten(intent);
-                _history.Set(intent.ChampionId, intent.SkinId, intent.ChromaId);
             }
             SetStatus(result.Message);
         }
         finally { _gate.Release(); }
     }
 
+    private bool HasActiveFileIntent => _files is OptionalCslolSkinService service
+        ? service.HasIntentOverlay : _files.IsRunning;
+
     /// <summary>游戏外换肤：进游戏前用 CSLOL 预挂载目标皮肤。</summary>
     private async Task ApplyFileAsync(SkinIntent intent, CancellationToken token)
     {
+        var fileService = _files as OptionalCslolSkinService;
+        long stopVersion = fileService?.StopVersion ?? 0;
+        bool IsCurrentSelection()
+        {
+            if (fileService != null && fileService.StopVersion != stopVersion) return false;
+            lock (_intentSync)
+            {
+                if (token.IsCancellationRequested || _resetIntent != 0 || _latestIntent is not { } latest ||
+                    latest.SelectionKey != intent.SelectionKey) return false;
+                // 同一次点击经不同通道到达，时间戳可能不同。合并这次回显，不中断正在准备的同一选择。
+                _seenKey = latest.Key;
+                return true;
+            }
+        }
+
         // 同一个意图在冷却窗口内只执行一次。
         string intentKey = intent.Key;
         if (intentKey.Length > 0 && intentKey == _lastAppliedKey &&
-            DateTime.UtcNow - _lastAppliedAt < TimeSpan.FromSeconds(5))
+            DateTime.UtcNow - _lastAppliedAt < TimeSpan.FromSeconds(5) && HasActiveFileIntent)
         {
             ClearPending();
             return;
@@ -689,15 +672,16 @@ public sealed class SkinIntentAutoApply : IDisposable
         {
             SetStatus($"选肤意图与英雄不匹配（champion={intent.ChampionId} skin={intent.SkinId}），未覆盖");
             ClearPending();
+            QueueFileRelease();
             return;
         }
-        var settings = _settings.Load();
         await _gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
             int? confirmed = await FileSkinSlotSelection.ReadStableSlotAsync(intent.ChampionId,
                 ct => _lcu.GetStringAsync(FileSkinSlotSelection.SessionEndpoint, ct), token).ConfigureAwait(false);
-            if (LatestIntent is { } newest && !string.Equals(newest.Key, intentKey, StringComparison.Ordinal))
+            token.ThrowIfCancellationRequested();
+            if (_settings.ReadRuntime().SkinEngineMode != SkinEngineMode.File || !IsCurrentSelection())
             {
                 // 等待期间用户又点了别的皮肤：保留新意图，交给下一轮。
                 ClearPending();
@@ -710,17 +694,33 @@ public sealed class SkinIntentAutoApply : IDisposable
                 if (catalog.Count == 0) catalog = await _files.LoadCatalogAsync(token).ConfigureAwait(false);
                 entry = FileSkinSlotSelection.FindTarget(catalog, intent.ChampionId, intent.SkinId, intent.ChromaId);
             }
+            token.ThrowIfCancellationRequested();
+            var settings = _settings.Load();
+            if (settings.SkinEngineMode != SkinEngineMode.File
+                || _phase is not (GameFlowPhase.ChampSelect or GameFlowPhase.GameStart) || !IsCurrentSelection())
+            {
+                ClearPending();
+                return;
+            }
             var route = FileSkinSlotSelection.Choose(confirmed, requestedSlot, entry);
             if (entry is null || route is FileSkinSlotRoute.Native or FileSkinSlotRoute.Unknown or FileSkinSlotRoute.Unsupported)
             {
                 ClearPending();
-                await _files.ReleaseIntentOverlayAsync(token).ConfigureAwait(false);
+                QueueFileRelease();
                 SetStatus(route switch
                 {
                     FileSkinSlotRoute.Native => $"英雄 {intent.ChampionId} 的 skin{confirmed} 已由客户端选中，无需文件覆盖",
                     FileSkinSlotRoute.Unknown => $"未确认英雄 {intent.ChampionId} 的实际皮肤槽位，未自动覆盖；可在换肤页手动应用",
                     _ => $"未找到可用目标皮肤资源（英雄 {intent.ChampionId} · skin{requestedSlot}）"
                 });
+                return;
+            }
+            string? gamePath = FileSkinGamePath.Resolve(settings.CslolGamePath, settings.GameClientPath);
+            if (gamePath is null)
+            {
+                ClearPending();
+                SetStatus("游戏外换肤目录不可用，请先选择有效的 Game 目录。");
+                QueueFileRelease();
                 return;
             }
             int sourceSlot = confirmed.GetValueOrDefault();
@@ -730,28 +730,51 @@ public sealed class SkinIntentAutoApply : IDisposable
             // 增量路径只改英雄 WAD 的 overlay，地图 overlay 仍留着上一个皮肤的压缩字节，
             // 游戏跨 WAD 同哈希内容校验会失败，挂载 Teemo.wad.client 时抛 ALE-18967994 Inconsistent。
             SetStatus($"正在预挂载 {entry.DisplayName}（{(route == FileSkinSlotRoute.Default ? "skin0" : "覆盖 skin" + sourceSlot)}）");
-            CslolApplyResult? result = await _files.ApplyFromIntentAsync(settings.CslolGamePath, entry, token, sourceSlot)
-                .ConfigureAwait(false);
-            bool usedBase = false;
+            RuntimeDiagnostics.Report("游戏外换肤", "选人请求",
+                $"英雄 {entry.ChampionKey}，皮肤 {entry.SkinId}，客户端 skin{sourceSlot}，阶段 {_phase}");
+            CslolApplyResult? result = fileService == null
+                ? await _files.ApplyFromIntentAsync(gamePath, entry, token, sourceSlot).ConfigureAwait(false)
+                : await fileService.ApplyPendingIntentAsync(gamePath, entry, token, sourceSlot, stopVersion).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            var current = _settings.Load();
+            if (current.SkinEngineMode != SkinEngineMode.File || !IsCurrentSelection()
+                || !string.Equals(gamePath, FileSkinGamePath.Resolve(current.CslolGamePath, current.GameClientPath),
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                ClearPending();
+                QueueFileRelease();
+                return;
+            }
             if (result is { Ok: true })
             {
                 ClearPending();
+                if (fileService is { HasIntentOverlay: false })
+                {
+                    SetStatus("自动换肤进程已退出或已被手动应用替换。");
+                    return;
+                }
                 _lastAppliedKey = intentKey;
                 _lastAppliedSelection = intent.SelectionKey;
                 _lastAppliedAt = DateTime.UtcNow;
-                _history.Set(intent.ChampionId, intent.SkinId, intent.ChromaId);
                 SetStatus(result.ResourceReview is { } review
-                    ? $"已准备 {entry.DisplayName}（覆盖 skin{sourceSlot}）：{review.Summary}"
-                    : $"已应用 {entry.DisplayName}（{(usedBase ? "基座" : "覆盖 skin" + sourceSlot)}）");
+                    ? $"已准备 {entry.DisplayName}（skin{sourceSlot}，PID {result.RunoverlayPid}），{review.Summary}"
+                    : $"已启动 {entry.DisplayName} 的换肤进程（skin{sourceSlot}，PID {result.RunoverlayPid}），尚未确认局内效果。");
             }
             else
             {
                 // 失败后丢弃本次意图，避免轮询反复启动工具。
                 ClearPending();
+                QueueFileRelease();
                 SetStatus(result?.Stage == "manual-slot-active"
                     ? result.Message
                     : $"预挂载失败：{result?.Stage} {result?.Message}");
             }
+        }
+        catch (Exception error) when (CslolSkinService.IsResourceError(error) || error is InvalidOperationException)
+        {
+            ClearPending();
+            QueueFileRelease();
+            SetStatus("游戏外换肤未应用：" + error.Message);
         }
         finally { _gate.Release(); }
     }

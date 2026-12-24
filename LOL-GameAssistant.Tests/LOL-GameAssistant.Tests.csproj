@@ -31,6 +31,9 @@
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinPackageStore.cs" Link="Infrastructure\Skins\SkinPackageStore.cs" />
     <Compile Include="..\LOL-GameAssistant\Helper\NetworkTrafficService.cs" Link="Helper\NetworkTrafficService.cs" />
     <Compile Include="..\LOL-GameAssistant\Helper\TrafficWebSocket.cs" Link="Helper\TrafficWebSocket.cs" />
+    <Compile Include="..\LOL-GameAssistant\Application\Matches\ClientSessionContext.cs" Link="Application\Matches\ClientSessionContext.cs" />
+    <Compile Include="..\LOL-GameAssistant\Application\Matches\HistoryTiming.cs" Link="Application\Matches\HistoryTiming.cs" />
+    <Compile Include="..\LOL-GameAssistant\Application\Matches\MatchReadPriorityGate.cs" Link="Application\Matches\MatchReadPriorityGate.cs" />
     <Compile Include="..\LOL-GameAssistant\Application\Matches\MatchDataPolicy.cs" Link="Application\Matches\MatchDataPolicy.cs" />
     <Compile Include="..\LOL-GameAssistant\Application\Matches\PlayerHistorySnapshot.cs" Link="Application\Matches\PlayerHistorySnapshot.cs" />
     <Compile Include="..\LOL-GameAssistant\Application\Matches\ICompletePlayerHistoryStore.cs" Link="Application\Matches\ICompletePlayerHistoryStore.cs" />

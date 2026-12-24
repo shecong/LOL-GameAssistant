@@ -107,8 +107,8 @@ public sealed class WindowAuditTests
     [Fact]
     public void WindowInventoryHasExplicitCoverage()
     {
-        var covered = Windows().Keys.Concat([typeof(GameMain), typeof(ChampSelectCompanionForm)]).ToHashSet();
-        // Main navigation and the client-following window have dedicated live layout/companion tests.
+        // The designer base, main navigation and companion window have dedicated tests.
+        var covered = Windows().Keys.Concat([typeof(BorderlessAntdWindow), typeof(GameMain), typeof(ChampSelectCompanionForm)]).ToHashSet();
         Assert.DoesNotContain(typeof(GameMain).Assembly.GetTypes(), t => !t.IsAbstract && typeof(Form).IsAssignableFrom(t) && !covered.Contains(t));
     }
 

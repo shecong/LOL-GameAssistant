@@ -37,15 +37,14 @@ public sealed class AssistantSettings
 
     /// <summary>外服换肤是否启用（独立于内存换肤开关，二者共用同一内核但互斥）。</summary>
     public bool ForeignSkinEnabled { get; set; }
-    /// <summary>随机皮肤：英雄锁定后从客户端自带皮肤里随机挑一套（Rose 的 RandomSkin 行为）。</summary>
-    public bool RandomSkinEnabled { get; set; }
-    /// <summary>历史皮肤：优先使用该英雄上次应用成功的皮肤（Rose 的 HistoricMode 行为）。</summary>
-    public bool HistoricSkinEnabled { get; set; }
+    // 兼容旧版公开接口。选人偏好已停用，旧调用方不能再启用。
+    public bool RandomSkinEnabled { get => false; set { } }
+    public bool HistoricSkinEnabled { get => false; set { } }
     /// <summary>外服 League of Legends 安装目录或 Game 目录；空表示自动检测。</summary>
     public string ForeignSkinGamePath { get; set; } = "";
     /// <summary>
     /// 落盘换肤的写盘阈值：选人倒计时剩多少毫秒把补丁写进 WAD（Rose 的 injection_threshold，0.35–2.0 秒）。
-    /// 写得太早会把游戏文件处于“已修改”状态的窗口拉长，默认 500ms。
+    /// 默认 750ms。
     /// </summary>
     public int SkinWriteThresholdMs { get; set; } = 750;
     /// <summary>外服注入通道；Classic 为窗口钩子，另外两种需要已签名驱动。</summary>

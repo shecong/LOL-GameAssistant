@@ -2508,5 +2508,6 @@
   "内核回调表 KCT（需已签名驱动）": "Kernel callback table KCT (signed driver required)",
   "内核通道需已签名并安装 SkinCoreRelay 驱动，不可用时自动回退用户态": "Kernel channels need the signed SkinCoreRelay driver; the page falls back to user mode when it is unavailable",
   "外服换肤复用助手已有的换肤内核，不改动游戏安装目录。\n注入只在对局开始前生效，切换皮肤后需要重新进入对局；退出游戏再关闭可完全释放模块。\n内核中继需要一个已签名并安装的 SkinCoreRelay 驱动；它不可用时会自动回退用户态注入（需以管理员运行助手）。": "Foreign server skins reuse the assistant's existing skin core and never modify the install folder.\nInjection only applies before a match starts, so re-enter the match after switching skins; leave the game before turning the module off to fully release it.\nKernel channels need the signed SkinCoreRelay driver; they fall back to user-mode injection when it is unavailable (run the assistant as administrator).",
-  "外服换肤通过内核中继把换肤模块加载到游戏进程，不改动游戏安装目录。\n注入只在对局开始前生效，切换皮肤后需要重新进入对局；退出游戏再关闭可完全释放模块。\n内核中继需要一个已签名并安装的 SkinCoreRelay 驱动；它不可用时会自动回退用户态注入（需以管理员运行助手）。": "Foreign server skins load the module into the game process; kernel channels require the signed SkinCoreRelay driver."
+  "外服换肤通过内核中继把换肤模块加载到游戏进程，不改动游戏安装目录。\n注入只在对局开始前生效，切换皮肤后需要重新进入对局；退出游戏再关闭可完全释放模块。\n内核中继需要一个已签名并安装的 SkinCoreRelay 驱动；它不可用时会自动回退用户态注入（需以管理员运行助手）。": "Foreign server skins load the module into the game process; kernel channels require the signed SkinCoreRelay driver.",
+  "当前系统为 Windows 10 或更低版本，游戏内换肤在这些系统上没有效果。请改用「游戏外换肤」功能。": "This system is Windows 10 or earlier. In-game skins have no effect on these systems. Please use the out-of-game skin feature instead."
 }

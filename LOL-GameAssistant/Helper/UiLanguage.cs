@@ -10,12 +10,16 @@ namespace LOL_GameAssistant.Helper;
 /// <summary>Runtime Simplified Chinese, Traditional Chinese and English localization of WinForms controls.</summary>
 internal static class UiLanguage
 {
-    private static readonly IReadOnlyDictionary<string, string> English = LoadEnglish();
+    private static readonly Lazy<IReadOnlyDictionary<string, string>> English = new(LoadEnglish);
+    private static readonly Lazy<IReadOnlyDictionary<string, string>> Reverse = new(BuildReverse);
+    private static readonly Lazy<(Dictionary<char, Template[]> ByInitial, Template[] Unprefixed)> Dynamic = new(BuildTemplateIndex);
 
-    private static readonly (Regex Pattern, string[] Tokens, string Translation)[] Dynamic = English
-        .Where(entry => entry.Key.Contains('{') && entry.Key.Any(IsChinese))
-        .OrderByDescending(entry => entry.Key.Length)
-        .Select(entry => BuildPattern(entry.Key, entry.Value)).ToArray();
+    private sealed class Template(string source, string translation)
+    {
+        internal readonly string Prefix = source[..source.IndexOf('{')];
+        internal readonly Lazy<(Regex Pattern, string[] Tokens, string Translation)> Matcher =
+            new(() => BuildPattern(source, translation));
+    }
 
     private static readonly ConcurrentDictionary<Control, string> Originals = new();
     private static readonly ConcurrentDictionary<ComboBox, string[]> ComboOriginals = new();
@@ -42,7 +46,7 @@ internal static class UiLanguage
             .Where(property => property is { CanRead: true, CanWrite: true } && property.PropertyType == typeof(string))
             .Cast<PropertyInfo>().ToArray());
 
-    private static readonly Dictionary<string, string> Overrides = new(StringComparer.Ordinal)
+    private static readonly Lazy<Dictionary<string, string>> Overrides = new(() => new(StringComparer.Ordinal)
     {
         ["启用流量监控"] = "Enable traffic monitoring",
         ["启用运行诊断"] = "Enable runtime diagnostics",
@@ -204,13 +208,16 @@ internal static class UiLanguage
         ["自动选英雄："] = "Auto pick champion:",
         ["禁用英雄列表："] = "Ban priority:",
         ["选用英雄列表："] = "Pick priority:"
-    };
+    });
 
-    private static readonly IReadOnlyDictionary<string, string> Reverse = English
-        .Concat(Overrides)
-        .Where(entry => !string.IsNullOrWhiteSpace(entry.Value))
-        .GroupBy(entry => entry.Value, StringComparer.Ordinal)
-        .ToDictionary(group => group.Key, group => group.First().Key, StringComparer.Ordinal);
+    private static IReadOnlyDictionary<string, string> BuildReverse()
+    {
+        var reverse = new Dictionary<string, string>(English.Value.Count + Overrides.Value.Count, StringComparer.Ordinal);
+        // Keep the first original for a shared translation, including across both tables.
+        foreach (var (source, translation) in English.Value.Concat(Overrides.Value))
+            if (!string.IsNullOrWhiteSpace(translation)) reverse.TryAdd(translation, source);
+        return reverse;
+    }
 
     private static string _mode = "zh-CN";
     [ThreadStatic] private static bool _updating;
@@ -311,13 +318,16 @@ internal static class UiLanguage
         if (IsTraditionalChinese)
             return ConvertChinese(source, traditional: true);
         if (!IsEnglish) return source;
-        if (Overrides.TryGetValue(source, out string? corrected)) return corrected;
-        if (English.TryGetValue(source, out string? exact)) return exact;
+        if (Overrides.Value.TryGetValue(source, out string? corrected)) return corrected;
+        if (English.Value.TryGetValue(source, out string? exact)) return exact;
         if (source.StartsWith("对局详情 · ", StringComparison.Ordinal))
             return string.Join(" · ", source.Split(" · ").Select(T));
         if (!source.Any(IsChinese)) return source;
-        foreach (var (pattern, tokens, translated) in Dynamic)
+        var (byInitial, unprefixed) = Dynamic.Value;
+        foreach (var template in byInitial.GetValueOrDefault(source[0], unprefixed))
         {
+            if (!source.StartsWith(template.Prefix, StringComparison.Ordinal)) continue;
+            var (pattern, tokens, translated) = template.Matcher.Value;
             Match match = pattern.Match(source);
             if (!match.Success) continue;
             string rendered = translated;
@@ -524,7 +534,7 @@ internal static class UiLanguage
         // Some native/third-party controls return null before their text is initialized.
         // Normalize here so attaching or refreshing any page never uses a null dictionary key.
         if (string.IsNullOrEmpty(text)) return "";
-        if (Reverse.TryGetValue(text, out string? original)) return original;
+        if (Reverse.Value.TryGetValue(text, out string? original)) return original;
         return IsTraditionalChinese ? ConvertChinese(text, traditional: false) : text;
     }
 
@@ -546,6 +556,19 @@ internal static class UiLanguage
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
     private static extern int LCMapStringEx(string localeName, uint flags, string source, int sourceLength,
         [Out] char[]? destination, int destinationLength, IntPtr versionInformation, IntPtr reserved, IntPtr sortHandle);
+
+    private static (Dictionary<char, Template[]> ByInitial, Template[] Unprefixed) BuildTemplateIndex()
+    {
+        var ordered = English.Value.Where(entry => entry.Key.Contains('{') && entry.Key.Any(IsChinese))
+            .OrderByDescending(entry => entry.Key.Length)
+            .Select(entry => new Template(entry.Key, entry.Value)).ToArray();
+        // Templates beginning with a placeholder can match any initial. Keep them
+        // interleaved in the original priority order, sharing each lazy matcher.
+        var unprefixed = ordered.Where(t => t.Prefix.Length == 0).ToArray();
+        var byInitial = ordered.Where(t => t.Prefix.Length != 0).Select(t => t.Prefix[0]).Distinct()
+            .ToDictionary(c => c, c => ordered.Where(t => t.Prefix.Length == 0 || t.Prefix[0] == c).ToArray());
+        return (byInitial, unprefixed);
+    }
 
     /// <summary>为包含动态片段的文本构建匹配模式。</summary>
     private static (Regex Pattern, string[] Tokens, string Translation) BuildPattern(string source, string translation)

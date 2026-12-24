@@ -9,6 +9,16 @@ public sealed record ForeignSkinCatalog(int ChampionId, string ChampionKey, stri
 public sealed record ForeignSkinCatalogEntry(int SkinId, int SkinNumber, string Name, bool IsBase,
     bool IsChroma = false, int ParentSkinId = 0, bool Owned = false);
 
+/// <summary>区分外服开关和仍需还原的文件，关闭开关不能丢失恢复状态。</summary>
+internal interface IForeignSkinState
+{
+    bool NeedsRestore { get; }
+    bool RecoveryPending { get; }
+    bool CanConfirmRepair { get; }
+    Task<ClientFeatureResult> ConfirmRepairAsync(CancellationToken token);
+    bool IsCurrent(ForeignSkinCatalog catalog);
+}
+
 /// <summary>
 /// 外服换肤：与国服共用落盘 WAD 补丁引擎，只把游戏目录换成外服安装。
 /// 不再走内存内核或内核中继，因此也不需要注入通道。

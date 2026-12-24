@@ -1,6 +1,5 @@
 using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.Helper;
-using Sdcb.SimdPaddleOCR;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -8,14 +7,14 @@ using System.Text;
 namespace LOL_GameAssistant.Infrastructure.GameData;
 
 /// <summary>只截取本机游戏窗口中央的增幅卡片区域，并在本机使用托管 PaddleOCR。</summary>
-public sealed class LocalAugmentScanner : IAugmentScanner
+public sealed class LocalAugmentScanner : IAugmentScanner, IAugmentScannerWarmup
 {
     private readonly IGameOverlayBridge? _overlay;
 
     public LocalAugmentScanner(IGameOverlayBridge? overlay = null) => _overlay = overlay;
 
     private static readonly SemaphoreSlim ScanGate = new(1, 1);
-    private static PaddleOcrAll? _engine;
+    private static readonly AugmentOcrEngine Engine = new();
 
     static LocalAugmentScanner()
     {
@@ -23,9 +22,24 @@ public sealed class LocalAugmentScanner : IAugmentScanner
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {
             ScanGate.Wait();
-            try { _engine?.Dispose(); _engine = null; }
+            try { Engine.Dispose(); }
             finally { ScanGate.Release(); }
         };
+    }
+
+    void IAugmentScannerWarmup.WarmUp()
+    {
+        if (Engine.IsLoaded) return;
+        _ = Task.Run(() =>
+        {
+            try { Engine.GetOrCreate(); }
+            catch (ObjectDisposedException) { } // Application exit won the race.
+            catch (Exception ex)
+            {
+                // An unsuccessful preload leaves the model empty for the actual scan to retry.
+                RuntimeDiagnostics.Report("增幅 OCR", "预加载失败", ex.Message);
+            }
+        });
     }
 
     /// <summary>执行本机强化选项识别。</summary>
@@ -80,7 +94,7 @@ public sealed class LocalAugmentScanner : IAugmentScanner
         (int Id, string Name)[] names = mayhemCatalog.Select(item => (item.Id, item.Name))
             .Concat(mayhemCatalog.Where(item => !string.IsNullOrWhiteSpace(item.EnglishName))
                 .Select(item => (item.Id, item.EnglishName!))).ToArray();
-        var engine = _engine ??= AugmentOcrEngine.Create();
+        var engine = Engine.GetOrCreate();
         return AugmentImageRecognizer.Recognize(capture?.Image ?? screenshot!, capture?.GameSize ?? game.Size, engine, names, cancellationToken);
     }
 

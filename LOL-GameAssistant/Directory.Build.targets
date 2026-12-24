@@ -1,0 +1,52 @@
+<Project>
+  <!-- 在 VS 的 .csproj.user 之后修正分部文件的编辑器类型，避免为同一窗体生成多个同名资源。 -->
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'LOL-GameGUI'">
+    <Compile Update="GameMain.*.cs;BaseViewForm\**\*.cs">
+      <DependentUpon Condition="$([System.IO.Path]::HasExtension('%(Filename)')) And
+                                Exists('%(RootDir)%(Directory)$([System.IO.Path]::GetFileNameWithoutExtension(%(Filename))).cs')">$([System.IO.Path]::GetFileNameWithoutExtension('%(Filename)')).cs</DependentUpon>
+      <SubType Condition="'%(DependentUpon)' != ''">Code</SubType>
+    </Compile>
+    <Compile Update="BaseViewForm\MatchHistory\RecordForm.Loadout.cs" DependentUpon="recordForm.cs" SubType="Code" />
+    <EmbeddedResource Update="BaseViewForm\**\*.resx">
+      <DependentUpon Condition="Exists('%(RootDir)%(Directory)%(Filename).cs')">%(Filename).cs</DependentUpon>
+    </EmbeddedResource>
+
+    <!-- 保留窗口、页面与组件的设计入口，不依赖各开发机 .csproj.user 中的旧路径。 -->
+    <Compile Update="BaseViewForm\About\AboutForm.cs;BaseViewForm\ClientTools\ClientToolsForm.cs;
+                     BaseViewForm\ClientTools\LocalCacheToolsControl.cs;BaseViewForm\ClientTools\Pengu\PenguSettingsPage.cs;
+                     BaseViewForm\Coaching\CoachForm.cs;BaseViewForm\Diagnostics\DiagnosticsForm.cs;
+                     BaseViewForm\Diagnostics\InfoMsgForm.cs;BaseViewForm\Diagnostics\LogToolsForm.cs;
+                     BaseViewForm\Diagnostics\TrafficMonitorForm.cs;BaseViewForm\Downloads\AppDownloadsControl.cs;
+                     BaseViewForm\Downloads\AppUpdateTransferControl.cs;BaseViewForm\Downloads\DownloadCenterForm.cs;
+                     BaseViewForm\Downloads\DownloadLocationControl.cs;BaseViewForm\Downloads\FileSkinDownloadControl.cs;
+                     BaseViewForm\Downloads\ReplayDownloadControl.cs;BaseViewForm\Downloads\ReplayDownloadsPage.cs;
+                     BaseViewForm\Home\HomeForm.cs;BaseViewForm\LiveGame\LiveGameForm.cs;BaseViewForm\LiveGame\LiveGameWorkspace.cs;
+                     BaseViewForm\LiveGame\LivePlayerForm.cs;BaseViewForm\MatchHistory\MatchHistoryCard.cs;
+                     BaseViewForm\MatchHistory\MatchHistoryDetailPane.cs;BaseViewForm\MatchHistory\MatchHistoryListRow.cs;
+                     BaseViewForm\MatchHistory\MatchHistoryPreviewCard.cs;BaseViewForm\MatchHistory\MatchReplayActions.cs;
+                     BaseViewForm\MatchHistory\Query\BattleQueryForm.cs;BaseViewForm\MatchHistory\RecentMatchRow.cs;
+                     BaseViewForm\MatchHistory\recordForm.cs;BaseViewForm\Settings\FeatureSwitchboard.cs;
+                     BaseViewForm\Settings\QuickShoutForm.cs;BaseViewForm\Settings\SettingForm.cs;
+                     BaseViewForm\Skins\FileSkinBrowserForm.cs;BaseViewForm\Skins\ForeignSkinForm.cs;
+                     BaseViewForm\Skins\SkinToolsForm.cs;BaseViewForm\Social\FriendsForm.cs;BaseViewForm\Social\LoungeForm.cs" SubType="UserControl" />
+    <Compile Update="BaseViewForm\ChampionSelect\BuildComparisonForm.cs;BaseViewForm\ChampionSelect\ChampSelectCompanionForm.cs;
+                     BaseViewForm\ChampionSelect\OpggBuildPickerForm.cs;BaseViewForm\ChampionSelect\RunePresetManagerForm.cs;
+                     BaseViewForm\ClientTools\BackupPreviewForm.cs;BaseViewForm\ClientTools\ClientIdentityForm.cs;
+                     BaseViewForm\ClientTools\Pengu\PenguPluginStatusForm.cs;BaseViewForm\ClientTools\ProfileAppearancePickerForm.cs;
+                     BaseViewForm\ClientTools\Rewards\PoroShopForm.cs;BaseViewForm\ClientTools\Rewards\RewardSelectionForm.cs;
+                     BaseViewForm\Coaching\AugmentReviewForm.cs;BaseViewForm\Diagnostics\ClientCapabilitiesForm.cs;
+                     BaseViewForm\Downloads\UpdateAvailableForm.cs;BaseViewForm\LiveGame\LiveGameSettingsForm.cs;
+                     GameMain.cs;BaseViewForm\MatchHistory\Details\MatchDetailForm.cs;
+                     BaseViewForm\MatchHistory\Query\PlayerCandidatePickerForm.cs;BaseViewForm\MatchHistory\ReplayManagerForm.cs;
+                     BaseViewForm\Overlays\JungleRoute\EnemyJungleRouteForm.cs;BaseViewForm\Settings\GameKdaRemarkEditor.cs;
+                     BaseViewForm\Settings\TclsAccountsForm.cs;BaseViewForm\Settings\WallpaperPosterPickerForm.cs;
+                     BaseViewForm\Social\PartyHubForm.cs;Helper\AntdContentWindow.cs" SubType="Form" />
+    <Compile Update="BaseViewForm\Downloads\UpdateDownloadMeter.cs;BaseViewForm\Downloads\UpdateHistoryView.cs;
+                     BaseViewForm\MatchHistory\Details\MatchDetailStatisticsView.cs;
+                     BaseViewForm\MatchHistory\Details\MatchPlayerCard.cs;BaseViewForm\MatchHistory\MatchHistoryListHeader.cs;
+                     BaseViewForm\MatchHistory\MatchHonorBadges.cs;
+                     BaseViewForm\MatchHistory\Query\MatchQueryViewport.cs;BaseViewForm\Overlays\JungleRoute\JungleRouteMap.cs;
+                     BaseViewForm\Shared\UiWidgets.cs;BaseViewForm\Skins\FileSkinArtTile.cs" SubType="Component" />
+    <Compile Update="Helper\AntdWindowChrome.cs" SubType="Code" />
+  </ItemGroup>
+</Project>

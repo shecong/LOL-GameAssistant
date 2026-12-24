@@ -3,14 +3,14 @@
 项目按 DDD（领域驱动设计）逐步收敛为以下四层：
 
 ```text
-Presentation（BaseViewForm / GameMain）
+Presentation（根目录中的 GameMain 和 BaseViewForm 下的功能模块）
         ↓ 仅调用应用接口
 Application（用例、端口、编排）
         ↓ 只依赖
 Domain（规则、值对象、领域结果）
         ↑ 由基础设施实现端口
 Infrastructure（LCU、文件、HTTP、Windows 进程）
-Bootstrap（唯一组合根，装配接口与实现）
+Bootstrap（单实例协调、装配接口与实现）
 ```
 
 ## 依赖规则
@@ -20,6 +20,24 @@ Bootstrap（唯一组合根，装配接口与实现）
 - `Infrastructure` 实现应用端口，集中处理 LCU、目录扫描、系统 API 与外部网络。
 - `Presentation` 只收集输入、展示结果和调用应用服务；不得拼接 LCU 路径或持有认证信息。
 - `Bootstrap/AppCompositionRoot.cs` 是装配基础设施实现的唯一入口。
+
+## 窗体与启动文件
+
+- 主项目根目录存放程序入口 `Program.cs` 和唯一的主窗体 `GameMain.cs`，两者使用 `LOL_GameAssistant` 命名空间。主窗体的分部文件、设计器和资源在 VS 中归入 `GameMain.cs`。
+- `Bootstrap/SingleInstanceCoordinator.cs` 负责单实例协调。其余窗体和控件按功能放入 `BaseViewForm`，保留 `LOL_GameAssistant.BaseViewForm` 命名空间。
+- 窗体或控件的主文件、分部实现、`.Designer.cs` 和 `.resx` 放在同一目录。在 VS 中从主文件打开设计器。`Directory.Build.targets` 负责文件嵌套和设计入口，新增或移动入口时同步更新对应的 `SubType`。
+
+| 目录（相对于 `BaseViewForm`） | 内容 |
+| --- | --- |
+| `Home`、`About` | 首页、关于页 |
+| `ChampionSelect`、`Coaching` | 选人伴随窗、出装对比、符文预设、教练建议及增幅复核 |
+| `LiveGame`、`Overlays` | 实时对局、玩家卡片、局内浮窗及 `JungleRoute` 路线地图 |
+| `MatchHistory` | 战绩卡片、回放管理、`Query` 查询页及 `Details` 详情窗 |
+| `Social` | 好友、休息室和组队 |
+| `ClientTools` | 客户端工具、备份、缓存、`Pengu` 插件及 `Rewards` 奖励商店 |
+| `Skins`、`Downloads` | 换肤页面、下载中心和软件更新 |
+| `Settings`、`Diagnostics` | 设置、账号、快捷喊话、日志及诊断 |
+| `Shared` | 多个页面共用的基础控件 |
 
 ## 已迁移的关键用例
 

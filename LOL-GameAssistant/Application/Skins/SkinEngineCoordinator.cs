@@ -1,14 +1,16 @@
 using LOL_GameAssistant.Application.Settings;
 using LOL_GameAssistant.Domain.Skins;
+using LOL_GameAssistant.Helper;
 
 namespace LOL_GameAssistant.Application.Skins;
 
 /// <summary>Skin pages share engine ownership, never catalog or selection state.</summary>
 public sealed class SkinEngineCoordinator(ISkinCoreService memory, ICslolSkinService files,
     IApplicationSettingsStore settings, Func<bool> gameRunning, IForeignSkinService? foreign = null,
-    Action? stopPatch = null) : ISkinEngineCoordinator
+    Action? stopPatch = null, Func<bool>? inGameSkinSupported = null) : ISkinEngineCoordinator
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly Func<bool> _inGameSkinSupported = inGameSkinSupported ?? (() => WindowsInGameSkinSupport.IsSupported);
 
     public event Action? Changed;
 
@@ -37,11 +39,15 @@ public sealed class SkinEngineCoordinator(ISkinCoreService memory, ICslolSkinSer
     public async Task SetEnabledAsync(SkinEngineMode mode, bool enabled, CancellationToken token = default)
     {
         if (mode == SkinEngineMode.None || !Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
+        // Windows 10 及以下游戏内换肤没有效果：任何入口都不能开启内存换肤，提示改用游戏外换肤。
+        if (enabled && mode == SkinEngineMode.Memory && !_inGameSkinSupported())
+            throw new InvalidOperationException(WindowsInGameSkinSupport.UnsupportedMessage);
         await _gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
             if (enabled)
             {
+                if (mode == SkinEngineMode.Foreign && foreign?.Enabled == true) return;
                 await SelectCoreAsync(mode, token).ConfigureAwait(false);
                 if (mode == SkinEngineMode.Memory)
                 {
@@ -51,7 +57,13 @@ public sealed class SkinEngineCoordinator(ISkinCoreService memory, ICslolSkinSer
                 else if (mode == SkinEngineMode.Foreign)
                 {
                     if (foreign is null) throw new InvalidOperationException("外服换肤组件未初始化");
-                    await foreign.SetEnabledAsync(true, token).ConfigureAwait(false);
+                    try { await foreign.SetEnabledAsync(true, token).ConfigureAwait(false); }
+                    catch
+                    {
+                        // 旧进程已经停止，失败时不能只改回旧模式并假装它还在运行。
+                        SaveMode(SkinEngineMode.None);
+                        throw;
+                    }
                 }
             }
             else
@@ -75,14 +87,24 @@ public sealed class SkinEngineCoordinator(ISkinCoreService memory, ICslolSkinSer
         if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
         if (mode == SkinEngineMode.Foreign && foreign is null) throw new InvalidOperationException("外服换肤组件未初始化");
         var current = settings.Load().SkinEngineMode;
+        bool needsRestore = foreign is IForeignSkinState { NeedsRestore: true };
         bool otherEnginesOff = (mode == SkinEngineMode.Memory || !memory.Enabled)
             && (mode == SkinEngineMode.File || !files.IsRunning)
-            && (mode == SkinEngineMode.Foreign || foreign?.Enabled != true);
+            && (mode == SkinEngineMode.Foreign || (foreign?.Enabled != true && !needsRestore));
+        if (mode == SkinEngineMode.Foreign && foreign?.Available != true)
+            throw new InvalidOperationException("请先选择可用的 Riot 外服安装目录。");
         if (current == mode && otherEnginesOff) return;
         // The native feature can be toggled during a match when the file engine is off.
         bool nativeFromOff = mode == SkinEngineMode.Memory && current == SkinEngineMode.None && otherEnginesOff;
         if (gameRunning() && !nativeFromOff) throw new InvalidOperationException("请先退出对局，再切换换肤模式");
         if (mode == SkinEngineMode.File && !files.IsAvailable) throw new InvalidOperationException("游戏外换肤组件或资源缺失");
+        if (mode != SkinEngineMode.Foreign && (current == SkinEngineMode.Foreign || needsRestore))
+        {
+            if (foreign is null) throw new InvalidOperationException("外服换肤组件未初始化，无法确认还原状态。");
+            await foreign.SetEnabledAsync(false, token).ConfigureAwait(false);
+            if (foreign is IForeignSkinState { NeedsRestore: true })
+                throw new InvalidOperationException("外服文件仍待还原，暂不能切换换肤模式。");
+        }
         if (mode != SkinEngineMode.File) await StopFilesAsync().ConfigureAwait(false);
         await memory.SuspendAsync(token).ConfigureAwait(false);
         SaveMode(mode);
