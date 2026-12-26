@@ -93,6 +93,8 @@ namespace LOL_GameAssistant
         private readonly AntdUI.TabPage _skinTab;
         private readonly AntdUI.TabPage _loungeTab;
         private readonly Infrastructure.Lounge.LoungeClient _lounge;
+        private readonly Infrastructure.Companion.CompanionClient _companion;
+        private CompanionForm? _companionForm;
         private bool _loungeOpened;
         private readonly System.Windows.Forms.Timer _loungeOnlineTimer = new() { Interval = 10000 };
         private readonly SkinToolsForm _skinTools;
@@ -203,6 +205,16 @@ namespace LOL_GameAssistant
 
         public void ShowLoungePage() => tabs1.SelectedIndex = tabs1.Pages.IndexOf(_loungeTab);
 
+        internal void ShowCompanion()
+        {
+            if (_companionForm is not { IsDisposed: false })
+            {
+                _companionForm = new CompanionForm(_companion);
+                _companionForm.Show(this);
+            }
+            else _companionForm.Activate();
+        }
+
         public void ShowSettingsPage() => tabs1.SelectedIndex = tabs1.Pages.IndexOf(tabPage5);
 
         /// <summary>初始化 GameMain 的实例状态。</summary>
@@ -232,6 +244,11 @@ namespace LOL_GameAssistant
             _shell = shell ?? ShellServices.Default;
             _match = match ?? MatchServices.Default;
             _lounge = _shell.CreateLoungeClient();
+            (long Revision, GameFlowPhase Phase) CurrentFlow() => (GameFlowRevision, gameFlowPhase);
+            _companion = new(new(_live.LiveClientGameStateService, CurrentFlow),
+                AppCompositionRoot.CreateCompanionMatches(lobbyService, clientFeatureService,
+                    CurrentFlow, BeforeCompanionMatchAsync),
+                ReadCompanionSkinsAsync, ApplyCompanionSkinAsync);
             _chatWidthCalibrator = new(settingsStore);
             _roster = new(lobbyService);
             liveGameForm = new(lobbyService, _match.PlayerProfileService, championSelectService, settings: settingsStore,
@@ -308,6 +325,7 @@ namespace LOL_GameAssistant
                 _battleQueryForm?.Dispose();
                 _diagnosticsForm?.Dispose();
                 _settingForm?.Dispose();
+                _companion.Dispose();
                 _lounge.Dispose();
                 _pageRefresh.Dispose();
                 _loungeOnlineTimer.Dispose();
@@ -681,6 +699,7 @@ namespace LOL_GameAssistant
                 _ = Task.Delay(6000).ContinueWith(_ => RunOnUiThread(UpdateTrayVisibility));
             });
             _lounge.Start();
+            _companion.Start();
             tab4_grid1.Controls.Add(new DeferredPageHost(() => new AboutForm()));
             //加载设置
             tabPage5.Controls.Add(new DeferredPageHost(() => settingForm));
@@ -871,6 +890,7 @@ namespace LOL_GameAssistant
                 }
 
                 Cleanup(_work.Dispose);
+                Cleanup(_companion.Dispose);
                 Cleanup(_lifecycle.Dispose);
                 Cleanup(CancelAutoAccept);
                 Cleanup(StopOpggChampSelectMonitor);

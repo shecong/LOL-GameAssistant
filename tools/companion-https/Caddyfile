@@ -1,0 +1,40 @@
+{
+    admin off
+    persist_config off
+    auto_https disable_redirects
+    default_sni 159.75.148.241
+    servers {
+        protocols h1 h2
+    }
+    storage file_system {
+        root "@STATE@/acme"
+    }
+    log default {
+        output file "@STATE@/caddy.log" {
+            roll_size 5MiB
+            roll_keep 4
+        }
+        format json
+    }
+}
+
+# IIS continues to own TCP 80. TLS-ALPN-01 requires public TCP 443 to reach this listener.
+https://159.75.148.241 {
+    tls {
+        issuer acme {
+            dir https://acme-v02.api.letsencrypt.org/directory
+            profile shortlived
+            disable_http_challenge
+        }
+    }
+    redir / /companion/ 302
+    @companion path /companion /companion/* /hubs/companion
+    handle @companion {
+        reverse_proxy 127.0.0.1:5088 {
+            header_up -Forwarded
+        }
+    }
+    handle {
+        respond 404
+    }
+}

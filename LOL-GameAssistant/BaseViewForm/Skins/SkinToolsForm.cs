@@ -128,11 +128,12 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
             if (!_updatingSelection) UpdateVariantSelection();
             UpdateSkinQualityColors(UiTheme.Palette);
             UpdateButtons();
-            if (!_updatingSelection) { await ChangeAsync(false); await UpdatePreviewAsync(); }
+            if (!_updatingSelection) { _companionPreview = null; await ChangeAsync(false); await UpdatePreviewAsync(); }
         };
         _skinVariants.SelectedIndexChanged += async (_, _) =>
         {
             if (_updatingSelection) return;
+            _companionPreview = null;
             if (SelectedSkinEntry is { } selected) _skinVariants.Text = ChoiceLabel(selected, variant: true);
             await ChangeAsync(false); await UpdatePreviewAsync();
         };
@@ -154,7 +155,7 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
     {
         _syncingEnabled = true; try { _enabled.Checked = _core.Enabled; } finally { _syncingEnabled = false; }
         UpdateButtons();
-        if (Visible) { _ = UpdatePreviewAsync(); _ = LoadSkinPopularityAsync(); }
+        if (Visible) { _ = UpdatePreviewAsync(_companionPreview); _ = LoadSkinPopularityAsync(); }
     }
 
     private void SkinEngineChanged()
@@ -257,6 +258,8 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
 
     private void ResetSession()
     {
+        _companionPreview = null;
+        _companionPage = 0;
         ResetSkinPopularity();
         _previewCancellation?.Cancel();
         _previewKey = "";
@@ -363,18 +366,25 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
         return restored + "游戏内核心卸载尚未核验。";
     }
 
-    private async Task RefreshAsync()
+    private Task RefreshAsync() => RefreshWithCancellationAsync(CancellationToken.None);
+
+    private async Task RefreshWithCancellationAsync(CancellationToken remoteToken)
     {
+        remoteToken.ThrowIfCancellationRequested();
         if (_disposing || !_inProgress || _busy || _refreshing || !_core.Enabled || _pageRequests == null) return;
         _retryCatalogRead = false;
         bool catalogRead = false;
-        _refreshing = true; long revision = Interlocked.Read(ref _revision); CancellationToken token = _pageRequests.Token; UpdateButtons();
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(_pageRequests.Token, remoteToken);
+        CancellationToken token = request.Token;
+        _refreshing = true; long revision = Interlocked.Read(ref _revision); UpdateButtons();
         try
         {
             var result = await _core.GetCatalogAsync(token);
+            token.ThrowIfCancellationRequested();
             if (IsDisposed || revision != Interlocked.Read(ref _revision)) return;
             catalogRead = true;
             bool changed = _catalog?.Session != result.Session;
+            _companionPreview = null;
             _catalog = result;
             _current.Text = $"{result.Model}  ·  {result.Entries.Count} {UiLanguage.T("个皮肤与形态")}\n{UiLanguage.T("当前状态")}: #{result.Skin}  ·  {result.ActiveModel}  ·  {UiLanguage.T("形态")} {result.Gear}";
             SelectSkinInControls(CurrentSkinEntry(), clearSearch: changed);
@@ -408,25 +418,30 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
         finally { _refreshing = false; if (!IsDisposed) UpdateButtons(); }
     }
 
-    private async Task ChangeAsync(bool restore)
+    private Task<bool> ChangeAsync(bool restore) => ChangeWithCancellationAsync(restore, CancellationToken.None);
+
+    private async Task<bool> ChangeWithCancellationAsync(bool restore, CancellationToken remoteToken)
     {
+        remoteToken.ThrowIfCancellationRequested();
         if (_champSelect && !_inProgress && !restore && !_disposing && _core.Enabled && _catalog != null && SelectedSkinEntry is { } pending)
         {
-            RememberSkin(_catalog, pending);
+            if (!RememberSkin(_catalog, pending)) return false;
             _status.Text = "已保存选择，进入游戏后自动应用。";
-            return;
+            return true;
         }
-        if (_disposing || !_inProgress || _busy || _refreshing || _catalog == null || _pageRequests == null || !_core.Enabled) return;
-        if (!restore && SelectedSkinEntry == null) return;
+        if (_disposing || !_inProgress || _busy || _refreshing || _catalog == null || _pageRequests == null || !_core.Enabled) return false;
+        if (!restore && SelectedSkinEntry == null) return false;
         string session = _catalog.Session; string entry = restore ? "" : SelectedSkinEntry!.EntryId;
         var catalog = _catalog;
         SkinEntry? selected = restore ? null : SelectedSkinEntry;
-        long revision = Interlocked.Read(ref _revision); CancellationToken token = _pageRequests.Token; _busy = true; UpdateButtons();
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(_pageRequests.Token, remoteToken);
+        CancellationToken token = request.Token;
+        long revision = Interlocked.Read(ref _revision); _busy = true; UpdateButtons();
         _status.Text = UiLanguage.T("请求执行中…");
         try
         {
             var result = restore ? await _core.RestoreAsync(session, token) : await _core.ApplyAsync(session, entry, token);
-            if (IsDisposed || revision != Interlocked.Read(ref _revision)) return;
+            if (IsDisposed || revision != Interlocked.Read(ref _revision)) return false;
             _status.Text = UiLanguage.T(result.StateVerified ? "调用完成，实际状态已核验。画面、特效与技能仍需检查。" : "调用完成，但实际状态核验未通过。请刷新，勿连续重试。");
             _current.Text = $"{result.Model}  ·  #{result.Skin}  ·  {result.ActiveModel}  ·  {result.Gear}";
             if (result.StateVerified)
@@ -437,13 +452,15 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
                 _ = UpdatePreviewAsync();
             }
             if (!result.StateVerified) { _catalog = null; _entries.SelectedIndex = -1; }
+            return result.StateVerified;
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { if (!IsDisposed && revision == Interlocked.Read(ref _revision)) { ResetSession(); ShowError(ex); } }
         finally { _busy = false; if (!IsDisposed) UpdateButtons(); }
+        return false;
     }
 
-    private void RememberSkin(SkinCoreReply catalog, SkinEntry? entry)
+    private bool RememberSkin(SkinCoreReply catalog, SkinEntry? entry)
     {
         _rememberedSessions.Add(catalog.Session);
         try
@@ -453,8 +470,9 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
                 if (entry == null) settings.RememberedHeroSkins.Remove(catalog.Model);
                 else settings.RememberedHeroSkins[catalog.Model] = entry;
             });
+            return true;
         }
-        catch (Exception error) { _status.Text += $"\n皮肤记忆保存失败：{error.Message}"; }
+        catch (Exception error) { _status.Text += $"\n皮肤记忆保存失败：{error.Message}"; return false; }
     }
 
     private async Task ApplyRememberedSkinAsync(SkinCoreReply catalog, long revision, CancellationToken token)

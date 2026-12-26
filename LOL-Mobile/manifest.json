@@ -1,0 +1,37 @@
+{
+  "name": "SC 手机伴侣",
+  "appid": "",
+  "description": "SC 对局小助手的手机端",
+  "versionName": "0.5.1",
+  "versionCode": "501",
+  "transformPx": false,
+  "vueVersion": "3",
+  "uniStatistics": {
+    "enable": false
+  },
+  "h5": {
+    "title": "SC 手机伴侣",
+    "router": {
+      "mode": "hash",
+      "base": "./"
+    }
+  },
+  "app-plus": {
+    "usingComponents": true,
+    "nvueStyleCompiler": "uni-app",
+    "compilerVersion": 3,
+    "background": "#0d1017",
+    "splashscreen": {
+      "alwaysShowBeforeRender": true,
+      "autoclose": true,
+      "waiting": false,
+      "delay": 0
+    },
+    "distribute": {
+      "android": {
+        "permissions": ["<uses-permission android:name=\"android.permission.INTERNET\"/>"]
+      },
+      "ios": {}
+    }
+  }
+}

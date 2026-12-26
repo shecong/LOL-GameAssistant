@@ -8,6 +8,7 @@
         {
             var builder = WebApplication.CreateBuilder(args);
             LOL_GameApi.Lounge.LoungeEndpoints.AddLounge(builder);
+            Companion.CompanionEndpoints.AddCompanion(builder);
 
             // Add services to the container.
 
@@ -62,6 +63,7 @@
             // 全局异常处理中间件（统一错误响应）
             app.UseMiddleware<LOL_GameApi.Middleware.ExceptionHandlingMiddleware>();
 
+            Companion.CompanionEndpoints.UseCompanion(app);
             app.UseRateLimiter();
             app.UseAuthentication();
             app.UseAuthorization();

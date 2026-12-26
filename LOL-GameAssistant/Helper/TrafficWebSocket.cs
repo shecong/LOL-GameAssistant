@@ -9,13 +9,17 @@ internal sealed class TrafficWebSocket(NetworkModule module, ClientWebSocket inn
     private NetworkTrafficService.Lease? _lease;
     private CancellationTokenRegistration _abort;
 
-    internal async Task ConnectAsync(Uri uri, CancellationToken token)
+    internal async Task ConnectAsync(Uri uri, CancellationToken token, HttpMessageInvoker? invoker = null)
     {
         token.ThrowIfCancellationRequested();
         _lease = _traffic.Begin(module, CancellationToken.None);
         _abort = _lease.Token.Register(inner.Abort);
         using var connect = CancellationTokenSource.CreateLinkedTokenSource(token, _lease.Token);
-        try { await inner.ConnectAsync(uri, connect.Token).ConfigureAwait(false); }
+        try
+        {
+            if (invoker == null) await inner.ConnectAsync(uri, connect.Token).ConfigureAwait(false);
+            else await inner.ConnectAsync(uri, invoker, connect.Token).ConfigureAwait(false);
+        }
         catch { Dispose(); throw; }
     }
 

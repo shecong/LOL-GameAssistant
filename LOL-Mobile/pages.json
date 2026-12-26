@@ -1,0 +1,24 @@
+{
+  "pages": [
+    { "path": "pages/index/index", "style": { "navigationBarTitleText": "SC 对局助手" } },
+    { "path": "pages/queue/index", "style": { "navigationBarTitleText": "匹配控制" } },
+    { "path": "pages/runes/index", "style": { "navigationBarTitleText": "符文配置" } },
+    { "path": "pages/shop/index", "style": { "navigationBarTitleText": "魄罗商店" } },
+    { "path": "pages/history/index", "style": { "navigationBarTitleText": "近期战绩" } },
+    { "path": "pages/device/index", "style": { "navigationBarTitleText": "电脑连接" } },
+    { "path": "pages/skin/index", "style": { "navigationBarTitleText": "皮肤详情" } },
+    { "path": "pages/wardrobe/index", "style": { "navigationBarTitleText": "英雄换肤" } },
+    { "path": "pages/rewards/index", "style": { "navigationBarTitleText": "奖励领取" } },
+    { "path": "pages/match/index", "style": { "navigationBarTitleText": "对局详情" } }
+  ],
+  "globalStyle": {
+    "navigationStyle": "custom",
+    "navigationBarTextStyle": "white",
+    "navigationBarBackgroundColor": "#0d1017",
+    "backgroundColor": "#0d1017",
+    "backgroundColorTop": "#0d1017",
+    "backgroundColorBottom": "#0d1017",
+    "backgroundTextStyle": "light",
+    "app-plus": { "bounce": "none" }
+  }
+}

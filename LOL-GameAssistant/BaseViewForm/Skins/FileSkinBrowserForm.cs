@@ -9,7 +9,7 @@ using System.Text;
 namespace LOL_GameAssistant.BaseViewForm;
 
 /// <summary>Out-of-game resource browser. It has no native hero catalog, hotkeys, or in-game overlay state.</summary>
-public sealed class FileSkinBrowserForm : UserControl, IThemeAware
+public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
 {
     private const int PageSize = 16;
     private static readonly Font HeroFont = new(UiMetrics.FontFamily, 8);
@@ -415,10 +415,11 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
 
     internal Task LoadCatalogAsync() => RefreshCatalogAsync();
 
-    private async Task<bool> RefreshCatalogAsync(bool resetSelection = false)
+    private async Task<bool> RefreshCatalogAsync(bool resetSelection = false, CancellationToken remoteToken = default)
     {
+        remoteToken.ThrowIfCancellationRequested();
         if (_busy || _disposing) return false;
-        using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, remoteToken);
         _catalogRequest = request;
         _catalogRefreshPending = false;
         _loaded = false;
@@ -714,20 +715,21 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
         }
     }
 
-    private async Task ApplyAsync(int? sourceSlot)
+    private async Task<bool> ApplyAsync(int? sourceSlot, CancellationToken remoteToken = default)
     {
-        if (!IsIdle || !_loaded || _model.Selected.Count == 0 || _gameRunning()) return;
+        remoteToken.ThrowIfCancellationRequested();
+        if (!IsIdle || !_loaded || _model.Selected.Count == 0 || _gameRunning()) return false;
         var picks = _model.Selected;
-        if (sourceSlot is int current && (picks.Count != 1 || !picks[0].CanApplyForSlot(current))) return;
+        if (sourceSlot is int current && (picks.Count != 1 || !picks[0].CanApplyForSlot(current))) return false;
         bool MissingLockedChampion() => LockedChampionId > 0 &&
             !picks.Any(p => (p.ChampionId > 0 ? p.ChampionId : p.SkinId / 1000) == LockedChampionId);
         if (MissingLockedChampion())
         {
             _status.Text = "所选皮肤不包含本局已锁定的英雄，请重新选择或切换预设。";
             RuntimeDiagnostics.Report("游戏外换肤", "手动选择不符", $"已锁定英雄 {LockedChampionId}，未应用其他英雄的预设。");
-            return;
+            return false;
         }
-        using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, remoteToken);
         _applyRequest = request;
         _busy = true;
         UpdateControls();
@@ -747,25 +749,27 @@ public sealed class FileSkinBrowserForm : UserControl, IThemeAware
             RuntimeDiagnostics.Report("游戏外换肤", "手动结果", result.Ok
                 ? $"{result.Stage}，PID {result.RunoverlayPid}，已启动，尚未确认局内效果"
                 : $"应用失败（{result.Stage}）");
-            if (_disposing || _switching || !_loaded) return;
+            if (_disposing || _switching || !_loaded) return false;
             if (result.Ok && result.RunoverlayPid.HasValue && !_files.IsRunning)
             {
                 _status.Text = "换肤进程已退出，请查看运行诊断。";
-                return;
+                return false;
             }
             if (result.Ok && MissingLockedChampion())
             {
                 _status.Text = "准备期间已更换英雄，当前预设没有本局英雄。请重新选择后应用。";
-                return;
+                return false;
             }
             _status.Text = result.Ok
                 ? result.ResourceReview is { } review ? $"手动 skin{review.Slot} 已准备，{review.Summary}"
                     : "已启动手动换肤进程，等待进入游戏，尚未确认局内效果。"
                 : $"应用失败（{result.Stage}）：{_names.TranslateStatus(result.Message, picks)}";
+            return result.Ok;
         }
         catch (OperationCanceledException) { if (!_disposing && !_switching) _status.Text = "已取消应用"; }
         catch (Exception error) { if (!_disposing) _status.Text = error.Message; }
         finally { _applyRequest = null; _busy = false; if (!_disposing) UpdateControls(); }
+        return false;
     }
 
     private bool CanMaintainResources()

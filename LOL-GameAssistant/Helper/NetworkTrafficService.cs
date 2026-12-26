@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace LOL_GameAssistant.Helper;
 
 public enum NetworkModule
-{ Assets, Builds, Augments, Patch, Ranked, Ai, Updates, Rewards, Identity, Lounge, Other, Lcu, Matches, LiveGame, ClientEvents, ClientRpc, LocalAssets }
+{ Assets, Builds, Augments, Patch, Ranked, Ai, Updates, Rewards, Identity, Lounge, Other, Lcu, Matches, LiveGame, ClientEvents, ClientRpc, LocalAssets, Companion }
 
 public sealed record NetworkModuleInfo(NetworkModule Module, string Name, string Description, bool Local = false, bool AlwaysEnabled = false);
 public sealed record TrafficSnapshot(NetworkModuleInfo Info, bool Enabled, long Requests, long Blocked, long Uploaded, long Downloaded);
@@ -24,6 +24,7 @@ public sealed class NetworkTrafficService
         new(NetworkModule.Rewards, "奖励与魄罗商城", "腾讯活动、签到、奖励领取和商城接口"),
         new(NetworkModule.Identity, "个性化预览", "客户端边框等个性化预览资源"),
         new(NetworkModule.Lounge, "lol 休息室", "聊天室连接、消息、在线状态与同步"),
+        new(NetworkModule.Companion, "手机伴侣", "设备配对、在线状态与匿名对局同步"),
         new(NetworkModule.Other, "其他公网访问", "共享请求入口中未归类的公网访问"),
         new(NetworkModule.Lcu, "客户端基础通信", "本机 LCU 状态及客户端操作", Local: true, AlwaysEnabled: true),
         new(NetworkModule.LocalAssets, "客户端本地资源", "通过本机客户端读取英雄、装备、符文静态资源", Local: true, AlwaysEnabled: true),

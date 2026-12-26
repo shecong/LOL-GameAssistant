@@ -324,6 +324,12 @@ public static class AppCompositionRoot
     /// <summary>大厅、匹配确认与游戏流程服务。</summary>
     public static ILobbyService LobbyService { get; } = new LegacyLobbyService();
 
+    internal static Infrastructure.Companion.CompanionMatchController CreateCompanionMatches(
+        ILobbyService lobby, IClientFeatureService features,
+        Func<(long Revision, Domain.LeagueClient.GameFlowPhase Phase)> readPhase,
+        Func<string, long, CancellationToken, Task<bool>> beforeAction) =>
+        new(lobby, features, LcuRequestSender, readPhase, beforeAction);
+
     internal static RankedLpTracker RankedLpTracker { get; } = new(LobbyService,
         new LcuPlayerProfileService(LcuRequestSender), new LegacyRankedStatsService(),
         new Infrastructure.Sgp.SgpMatchHistoryService(Sgp), RankedLpStore.Shared);

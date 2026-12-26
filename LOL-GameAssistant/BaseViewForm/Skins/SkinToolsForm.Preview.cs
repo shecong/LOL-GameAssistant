@@ -248,10 +248,10 @@ public sealed partial class SkinToolsForm
         if (SelectedSkinEntry is { } variant) _skinVariants.Text = ChoiceLabel(variant, variant: true);
     }
 
-    private async Task UpdatePreviewAsync()
+    private async Task UpdatePreviewAsync(SkinEntry? previewOnly = null)
     {
         if (_disposing || _catalog == null) return;
-        var selected = SelectedSkinEntry;
+        var selected = previewOnly ?? SelectedSkinEntry;
         int skin = selected?.SkinNum ?? _catalog.Skin;
         string model = _catalog.Model;
         var catalog = _catalog;
@@ -273,7 +273,7 @@ public sealed partial class SkinToolsForm
             foreach (var resource in resources) _clientSkins[resource.SkinNumber] = resource;
             FilterEntries();
             // During champion select this is a pending choice, not the game's active skin.
-            SelectSkinInControls(_champSelect && !_inProgress ? selected : CurrentSkinEntry());
+            if (previewOnly == null) SelectSkinInControls(_champSelect && !_inProgress ? selected : CurrentSkinEntry());
             if (!Visible) { _previewKey = ""; return; }
             var matching = _clientSkins.GetValueOrDefault(skin);
             var asset = matching == null ? null : await _skinResources.GetPosterAsync(matching, token);

@@ -9,7 +9,7 @@ namespace LOL_GameAssistant.BaseViewForm;
 /// 外服换肤页：落盘 WAD 补丁引擎，目录单独指向 Riot 直营客户端。
 /// 只使用客户端自带皮肤，不再有注入通道和内核中继的选项。
 /// </summary>
-public sealed class ForeignSkinForm : UserControl, IThemeAware
+public sealed partial class ForeignSkinForm : UserControl, IThemeAware
 {
     private readonly IForeignSkinService _foreign;
     private readonly IForeignSkinState? _state;
@@ -299,7 +299,7 @@ public sealed class ForeignSkinForm : UserControl, IThemeAware
         if (dialog.ShowDialog(FindForm()) == DialogResult.OK) SetGamePath(dialog.SelectedPath);
     }
 
-    private async Task RefreshCatalogAsync()
+    private async Task RefreshCatalogAsync(CancellationToken token = default)
     {
         if (_busy || _disposed || _state?.RecoveryPending == true) return;
         if (!_engines.IsEnabled(SkinEngineMode.Foreign)) { _status.Text = "请先启用外服换肤。"; return; }
@@ -312,7 +312,9 @@ public sealed class ForeignSkinForm : UserControl, IThemeAware
         {
             _status.Text = "正在读取当前选人的英雄与客户端皮肤…";
             string path = _foreign.GamePath;
-            var catalog = await _foreign.ReadCatalogAsync(_lifetime.Token).ConfigureAwait(true);
+            using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, token);
+            var catalog = await _foreign.ReadCatalogAsync(request.Token).ConfigureAwait(true);
+            request.Token.ThrowIfCancellationRequested();
             if (_disposed) return;
             if (catalog is null)
             {
@@ -363,18 +365,19 @@ public sealed class ForeignSkinForm : UserControl, IThemeAware
         _skins.Invalidate();
     }
 
-    private async Task ApplyAsync()
+    private async Task<bool> ApplyAsync(CancellationToken remoteToken = default)
     {
-        if (_busy || _disposed || _state?.RecoveryPending == true) return;
+        remoteToken.ThrowIfCancellationRequested();
+        if (_busy || _disposed || _state?.RecoveryPending == true) return false;
         var catalog = _catalog;
         if (catalog is null || !IsCurrent(catalog, _catalogPath))
         {
             ClearCatalog();
             SyncFromEngines("请先重新读取当前英雄与皮肤。");
-            return;
+            return false;
         }
         if (_skins.SelectedIndex < 0 || _skins.SelectedIndex >= catalog.Entries.Count)
-        { _status.Text = "请选择要应用的皮肤。"; return; }
+        { _status.Text = "请选择要应用的皮肤。"; return false; }
         var entry = catalog.Entries[_skins.SelectedIndex];
         int skinId = entry.IsChroma ? entry.ParentSkinId : entry.SkinId;
         int chromaId = entry.IsChroma ? entry.SkinId : 0;
@@ -385,18 +388,22 @@ public sealed class ForeignSkinForm : UserControl, IThemeAware
         try
         {
             _status.Text = "正在应用所选皮肤…";
-            var result = await _foreign.ApplyAsync(catalog.ChampionId, skinId, chromaId, _lifetime.Token).ConfigureAwait(true);
+            using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, remoteToken);
+            var result = await _foreign.ApplyAsync(catalog.ChampionId, skinId, chromaId, request.Token).ConfigureAwait(true);
             if (result.Succeeded) notice = result.Message;
             else _error = result.Message;
+            return result.Succeeded;
         }
         catch (OperationCanceledException) { }
         catch (Exception error) { _error = "应用失败：" + error.Message; }
         finally { _busy = false; SyncFromEngines(notice); }
+        return false;
     }
 
-    private async Task RestoreAsync()
+    private async Task<bool> RestoreAsync(CancellationToken remoteToken = default)
     {
-        if (_busy || _disposed) return;
+        remoteToken.ThrowIfCancellationRequested();
+        if (_busy || _disposed) return false;
         _busy = true;
         _error = null;
         UpdateButtons();
@@ -404,13 +411,16 @@ public sealed class ForeignSkinForm : UserControl, IThemeAware
         try
         {
             _status.Text = "正在检查外服官方文件的还原状态…";
-            var result = await Task.Run(() => _foreign.Restore("手动还原"), _lifetime.Token).ConfigureAwait(true);
+            using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, remoteToken);
+            var result = await Task.Run(() => _foreign.Restore("手动还原"), request.Token).ConfigureAwait(true);
             if (result.Succeeded) notice = result.Message;
             else _error = result.Message;
+            return result.Succeeded;
         }
         catch (OperationCanceledException) { }
         catch (Exception error) { _error = "还原失败：" + error.Message; }
         finally { _busy = false; SyncFromEngines(notice); }
+        return false;
     }
 
     private async Task ConfirmRepairAsync()

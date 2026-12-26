@@ -18,6 +18,21 @@ namespace LOL_GameAssistant
 {
     public partial class GameMain
     {
+        // 手机端手动处理 ReadyCheck 时，同步停掉本轮自动接受。取消排队后避免刚回大厅又自动排队。
+        private Task<bool> BeforeCompanionMatchAsync(string action, long revision, CancellationToken token) =>
+            InvokeAsync(() =>
+            {
+                if (token.IsCancellationRequested || revision != GameFlowRevision || _connectionLost) return false;
+                if (action is "match.accept" or "match.decline")
+                {
+                    if (_readyCheckDeclinedByUser) return false;
+                    CancelAutoAccept();
+                    if (action == "match.decline") _readyCheckDeclinedByUser = true;
+                }
+                _lastAutoMatchAttempt = DateTimeOffset.UtcNow;
+                return true;
+            }, token);
+
         /// <summary>根据持久化延迟范围安排一次自动接受；同一轮 Ready Check 不重复排队。</summary>
         internal void ResumeAutomations()
         {

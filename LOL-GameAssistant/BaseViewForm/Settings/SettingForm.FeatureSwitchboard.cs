@@ -105,6 +105,8 @@ public partial class SettingForm
             ]),
             new("客户端与数据",
             [
+                Link("CompanionConnection", "手机伴侣", "绑定手机查看匿名记分板，分别授权对局与换肤操作。",
+                    () => Main()?.ShowCompanion(), () => Main() != null),
                 Check("AutoLaunchGameClient", "随助手启动 LOL", "启动助手时，尝试启动配置的 LOL 客户端。", _autoLaunchClient),
                 Check("TclsAutoLoginEnabled", "TCLS 自动登录", "使用所选账号自动登录并选择大区。不配置账号也能启动 LOL，可在启动器里手动登录。", _tclsAutoLogin),
                 new("RuntimeDiagnosticsEnabled", "运行诊断", "开启时才记录运行状态和诊断日志。", () => _settingsStore.Load().RuntimeDiagnosticsEnabled, value =>

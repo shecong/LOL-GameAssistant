@@ -28,6 +28,7 @@ public partial class HomeForm
         });
         Add("配置当前英雄", "quickBuild", async () => { if (Program.GameMain is { } main) { main.ShowCoachPage(); await main.coachForm.ApplyCurrentBuildAsync(); } });
         Add("找队友", "quickLounge", () => { Program.GameMain?.ShowLoungePage(); return Task.CompletedTask; });
+        Add("手机伴侣", "quickCompanion", () => { Program.GameMain?.ShowCompanion(); return Task.CompletedTask; });
         Add("辅助预设", "quickPresets", () => { Program.GameMain?.ShowSettingsPage(); return Task.CompletedTask; });
         Controls.Add(actions);
     }
