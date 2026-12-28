@@ -46,7 +46,7 @@ try {
 
     # Simulate the new server-first build with a full ZIP and distinct per-purpose update archives.
     $release = Join-Path $testRoot 'release'
-    $staged = Join-Path $release '服务器更新'
+    $staged = Join-Path $release 'server'
     Export-UpdateServerLayout -AssetDirectory $assets -OutputDirectory $staged | Out-Null
     $indexJson = Get-Content -LiteralPath (Join-Path $staged 'update.json') -Raw
     foreach ($runtime in $runtimes) {
@@ -64,28 +64,32 @@ try {
         $manifest.frameworkDependent.minDesktopRuntime = '11.0.0'
         [IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json -Depth 4))
     }
-    $downloads = Join-Path $release '用户下载'
     Complete-UpdateRelease -Directory $release -IndexJson $indexJson -Runtime $runtimes -ServerOnly
-    if (Test-Path -LiteralPath $downloads) { throw 'Server-only mode exposed public downloads.' }
+    if (@(Get-ChildItem -LiteralPath $release -Force).Count -ne 1) { throw 'Server-only mode exposed public downloads.' }
     Complete-UpdateRelease -Directory $release -IndexJson $indexJson -Runtime $runtimes
-    if (@(Get-ChildItem -LiteralPath $downloads -Force).Count -ne 4) { throw 'Expected exactly four downloads.' }
+    if (@(Get-ChildItem -LiteralPath $release -File).Count -ne 10) { throw 'Unexpected number of release files.' }
+    if ((Get-Content -LiteralPath (Join-Path $release 'update.json') -Raw) -cne $indexJson) { throw 'Missing release index.' }
+    if (-not (Test-Path -LiteralPath (Join-Path $release '发布结果.txt'))) { throw 'Missing release summary.' }
     foreach ($runtime in $runtimes) {
-        $arch = $runtime.Substring(4)
         $folder = Join-Path $staged "v$version/$runtime"
-        $expected = @{
-            "sc助手-$arch-便携版.zip" = "LOL-GameAssistant-$runtime.zip"
-            "sc助手-$arch-安装版.exe" = "sc-assistant-setup-$version-$runtime.exe"
+        $setupName = "sc-assistant-setup-$version-$runtime.exe"
+        $zipName = "LOL-GameAssistant-$runtime.zip"
+        foreach ($name in @($zipName, $setupName, "$setupName.sha256")) {
+            if ((Get-FileHash -LiteralPath (Join-Path $release $name)).Hash -ne
+                (Get-FileHash -LiteralPath (Join-Path $folder $name)).Hash) { throw "Wrong public file: $name" }
         }
-        foreach ($pair in $expected.GetEnumerator()) {
-            if ((Get-FileHash -LiteralPath (Join-Path $downloads $pair.Key)).Hash -ne
-                (Get-FileHash -LiteralPath (Join-Path $folder $pair.Value)).Hash) { throw "Wrong public file: $($pair.Key)" }
+        $github = Get-Content -LiteralPath (Join-Path $release "update-$runtime.json") -Raw | ConvertFrom-Json
+        if ($github.package -cne $zipName -or $github.runtime -cne $runtime -or $github.version -ne $version -or
+            $github.sha256 -ine (Get-FileHash -LiteralPath (Join-Path $release $zipName)).Hash -or
+            $github.ocr -or $github.portableUpdate -or $github.frameworkDependent) {
+            throw "GitHub manifest should only reference the complete ZIP for $runtime."
         }
     }
     if ((Export-UpdateServerLayout -AssetDirectory $release) -ne $staged) { throw 'Already staged server output was duplicated.' }
     $copy = Export-UpdateServerLayout -AssetDirectory $release -OutputDirectory (Join-Path $testRoot 'staged-copy')
     if (@(Get-ChildItem -LiteralPath $copy -Recurse -File).Count -ne 15) { throw 'Staged export lost internal archives.' }
     Assert-Fails { Complete-UpdateRelease -Directory $release -IndexJson $indexJson -Runtime $runtimes }
-    Write-Host 'PASS: only the validated full ZIP and setup EXE per architecture are exposed. IIS keeps every update archive.'
+    Write-Host 'PASS: GitHub gets full ZIPs, installers, hashes and manifests. IIS keeps every update archive.'
 
     $setup = Join-Path $assets "sc-assistant-setup-$version-win-x86.exe"
     [IO.File]::WriteAllText($setup, 'tampered installer')

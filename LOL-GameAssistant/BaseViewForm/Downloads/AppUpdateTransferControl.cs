@@ -165,9 +165,9 @@ internal sealed class AppUpdateTransferControl : UserControl
                 try
                 {
                     bool server = release.ServerManifestUrl != null && source.SelectedIndex == 0;
-                    string package = server ? UpdatePlatform.Package(UpdatePlatform.Current) : UpdatePlatform.PublicPortable;
+                    string package = UpdatePlatform.Package(UpdatePlatform.Current);
                     address.SetLocation(UpdatePackageService.AssetUrl(release, package, server).AbsoluteUri);
-                    string installer = server ? UpdatePlatform.LegacyInstaller(release.Version) : UpdatePlatform.PublicInstaller;
+                    string installer = UpdatePlatform.Installer(release.Version);
                     installerAddressChanged?.Invoke(UpdatePackageService.AssetUrl(release, installer, server).AbsoluteUri);
                     if (server) return;
                     var links = await packageService.GithubDownloadLinksAsync(release, _downloadLifetime.Token);

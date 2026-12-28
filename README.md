@@ -1,6 +1,6 @@
-<p align="center"><img src=".github/sc-icon.png" width="80" height="80" alt="sc助手图标"></p>
+<p align="center"><img src=".github/sc-icon.png" width="80" height="80" alt="LOL 对局小助手图标"></p>
 
-<h1 align="center">sc助手</h1>
+<h1 align="center">LOL 对局小助手</h1>
 
 <p align="center"><strong>选人配符文，局内看双方近况，赛后查战绩。</strong></p>
 
@@ -26,10 +26,10 @@
 
 | Windows | 安装版 | 便携版 |
 | --- | --- | --- |
-| 64 位 | `sc助手-x64-安装版.exe` | `sc助手-x64-便携版.zip` |
-| 32 位 | `sc助手-x86-安装版.exe` | `sc助手-x86-便携版.zip` |
+| 64 位 | `sc-assistant-setup-版本号-win-x64.exe` | `LOL-GameAssistant-win-x64.zip` |
+| 32 位 | `sc-assistant-setup-版本号-win-x86.exe` | `LOL-GameAssistant-win-x86.zip` |
 
-**从旧版升级**时，在「下载中心 → 助手更新」选择「服务器下载」。升级后可选择服务器或 GitHub。[查看更新说明](docs/玩家使用指南.md#update)
+**从旧版升级**时，在「下载中心 → 助手更新」选择服务器或 GitHub。遇到只有中文包名的历史版本，优先选择服务器。[查看更新说明](docs/玩家使用指南.md#update)
 
 1. 安装版按向导安装后从开始菜单打开「sc助手」。便携版完整解压后运行 `sc助手.exe`。[安装与登录说明](docs/玩家使用指南.md#start)
 2. 登录 LOL 客户端，等右上角显示游戏状态，在 **首页** 核对名称和大区。如果助手没找到游戏，在 **设置 → 助手端与数据** 选择安装文件夹。

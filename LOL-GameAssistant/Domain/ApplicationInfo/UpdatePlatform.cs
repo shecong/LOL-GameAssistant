@@ -17,12 +17,12 @@ internal static class UpdatePlatform
 
     internal static string Package(string runtime) => "LOL-GameAssistant-" + runtime + ".zip";
 
-    internal static string LegacyInstaller(Version version) =>
+    internal static string Installer(Version version) =>
         $"sc-assistant-setup-{AppVersion.Normalize(version).ToString(3)}-{Current}.exe";
 
     internal static string GithubManifest => "update-" + Current + ".json";
 
-    // 公开下载名独立于旧版 IIS 协议。按助手进程位数选择，不能依据系统位数切换。
+    // 兼容曾使用中文附件名的 GitHub 发行。仍按助手进程位数选择。
     internal static string PublicPortable => $"sc助手-{Current[4..]}-便携版.zip";
     internal static string PublicInstaller => $"sc助手-{Current[4..]}-安装版.exe";
 

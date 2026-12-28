@@ -1,6 +1,6 @@
-<p align="center"><img src=".github/sc-icon.png" width="80" height="80" alt="sc助手圖示"></p>
+<p align="center"><img src=".github/sc-icon.png" width="80" height="80" alt="LOL 對局小助手圖示"></p>
 
-<h1 align="center">sc助手</h1>
+<h1 align="center">LOL 對局小助手</h1>
 
 <p align="center"><strong>選角配符文，對戰看資訊，賽後查戰績。</strong></p>
 
@@ -25,10 +25,10 @@
 
 | Windows | 安裝版 | 免安裝版 |
 | --- | --- | --- |
-| 64 位元 | `sc助手-x64-安装版.exe` | `sc助手-x64-便携版.zip` |
-| 32 位元 | `sc助手-x86-安装版.exe` | `sc助手-x86-便携版.zip` |
+| 64 位元 | `sc-assistant-setup-版本號-win-x64.exe` | `LOL-GameAssistant-win-x64.zip` |
+| 32 位元 | `sc-assistant-setup-版本號-win-x86.exe` | `LOL-GameAssistant-win-x86.zip` |
 
-**從舊版升級**時，請在「下載中心 → 助手更新」選擇「服務器下載」。升級後可選擇伺服器或 GitHub。
+**從舊版升級**時，可在「下載中心 → 助手更新」選擇伺服器或 GitHub。若歷史版本只有中文檔名，建議選擇伺服器。
 
 1. 安裝版請依照精靈完成安裝，從開始功能表開啟「sc助手」。免安裝版請完整解壓縮 ZIP，再執行 `sc助手.exe`。詳見[安裝與登入指南](docs/玩家使用指南.md#start)。
 2. 初次開啟時，可到 **设置 → 外观与窗口 → 界面语言** 選擇「繁體中文」。登入 LOL 後，在首頁核對遊戲名稱和伺服器區域。

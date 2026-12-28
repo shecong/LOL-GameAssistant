@@ -87,9 +87,9 @@ internal sealed partial class UpdatePackageService
             async Task FetchAsync(UpdateRelease source, bool server)
             {
                 var manifest = await ReadManifestAsync(source, server, ct, requireNewer: false).ConfigureAwait(false);
-                if (!server && UpdatePlatform.MatchesPublicFile(manifest.Package, installer: false))
+                if (!server && manifest.Ocr == null)
                 {
-                    // 四包发行没有单独的模型附件。仅提取当前版本需要的模型，仍以安装目录清单逐个校验。
+                    // GitHub 完整包可使用英文或中文名。仅提取所需模型，仍按本地安装清单逐个校验。
                     string zip = Path.Combine(temp, "ocr.zip");
                     await DownloadAsync(AssetUrl(source, manifest.Package), zip, manifest, progress, ct,
                         "正在下载同版本便携包以修复 OCR").ConfigureAwait(false);

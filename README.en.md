@@ -1,6 +1,6 @@
-<p align="center"><img src=".github/sc-icon.png" width="80" height="80" alt="sc助手 icon"></p>
+<p align="center"><img src=".github/sc-icon.png" width="80" height="80" alt="LOL Game Assistant icon"></p>
 
-<h1 align="center">sc助手</h1>
+<h1 align="center">LOL Game Assistant</h1>
 
 <p align="center"><strong>Pick a build in champion select, check both teams in game, and review the match afterward.</strong></p>
 
@@ -17,7 +17,7 @@
 
 ---
 
-sc助手 is a Windows desktop companion for League of Legends. Once you sign in to the League client, it follows you from champion select through the post-game screen. You can look up matches, compare builds, and check historical jungle routes without an AI key.
+LOL Game Assistant is a Windows desktop companion for League of Legends. Once you sign in to the League client, it follows you from champion select through the post-game screen. You can look up matches, compare builds, and check historical jungle routes without an AI key.
 
 ## Quick start
 
@@ -25,10 +25,10 @@ Choose one file from [GitHub Releases](https://github.com/shecong/LOL-GameAssist
 
 | Windows | Installer | Portable ZIP |
 | --- | --- | --- |
-| 64-bit | `sc助手-x64-安装版.exe` | `sc助手-x64-便携版.zip` |
-| 32-bit | `sc助手-x86-安装版.exe` | `sc助手-x86-便携版.zip` |
+| 64-bit | `sc-assistant-setup-<version>-win-x64.exe` | `LOL-GameAssistant-win-x64.zip` |
+| 32-bit | `sc-assistant-setup-<version>-win-x86.exe` | `LOL-GameAssistant-win-x86.zip` |
 
-**Upgrading from an older version?** Choose **Server download** under **Downloads → App Updates**. After upgrading, you can use either the server or GitHub.
+**Upgrading from an older version?** Choose the server or GitHub under **Downloads → App Updates**. Use the server for older releases that only have Chinese filenames.
 
 1. Run the installer and open **sc助手** from the Start menu, or extract the entire portable ZIP and run `sc助手.exe`. See the [installation and sign-in guide](docs/玩家使用指南.md#start).
 2. To switch the interface to English, open **设置 → 外观与窗口 → 界面语言** and choose **English**. Sign in to League and check your name and region on **Home**.

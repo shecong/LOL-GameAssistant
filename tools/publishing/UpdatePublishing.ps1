@@ -86,23 +86,26 @@ function Assert-UpdateReleaseAvailable {
         [Parameter(Mandatory)][string]$Directory,
         [Parameter(Mandatory)][string]$Version,
         [Parameter(Mandatory)][ValidateSet('win-x64', 'win-x86')][string[]]$Runtime,
-        [switch]$ServerOnly
+        [switch]$ServerOnly,
+        [switch]$SkipInstaller
     )
-    if (Test-Path -LiteralPath (Join-Path $Directory 'update.json')) {
-        throw '目标目录已有旧格式的发布文件，请选择新的输出目录。'
-    }
-    foreach ($target in $Runtime) {
-        if (Test-Path -LiteralPath (Join-Path $Directory "服务器更新/v$Version/$target")) {
-            throw "此版本的 $target 已存在，请更换输出目录或更新版本号。"
+    foreach ($path in @('服务器更新', '用户下载', "v$Version")) {
+        if (Test-Path -LiteralPath (Join-Path $Directory $path)) {
+            throw "目标目录包含其他发布格式的 $path，请选择新的输出目录。"
         }
     }
-    $downloads = Join-Path $Directory '用户下载'
-    if ($ServerOnly -or -not (Test-Path -LiteralPath $downloads)) { return }
-    # 允许先后发布两个架构，拒绝把旧文件、内部更新包等混入公开下载目录。
-    foreach ($file in Get-ChildItem -LiteralPath $downloads -Force) {
-        if ($file.PSIsContainer -or $file.Name -cnotmatch '^sc助手-(x86|x64)-(安装版\.exe|便携版\.zip)$' -or
-            $Runtime -contains "win-$($Matches[1])") {
-            throw "用户下载目录已有冲突文件 $($file.Name)，请使用新的输出目录。"
+    foreach ($path in @('update.json', 'server/update.json')) {
+        $index = Join-Path $Directory $path
+        if ((Test-Path -LiteralPath $index) -and (Get-Content -LiteralPath $index -Raw | ConvertFrom-Json).version -ne $Version) {
+            throw "目标目录中的 $path 属于其他版本，请选择新的输出目录。"
+        }
+    }
+    foreach ($target in $Runtime) {
+        if (Test-Path -LiteralPath (Join-Path $Directory "server/v$Version/$target")) {
+            throw "此版本的 $target 已存在，请更换输出目录或更新版本号。"
+        }
+        if (-not $ServerOnly) {
+            Assert-UpdateOutputAvailable -Directory $Directory -Runtime $target -Version $Version -IncludeInstaller:(-not $SkipInstaller)
         }
     }
 }
@@ -174,7 +177,6 @@ function Get-UpdateReleaseFiles {
             $manifest.runtime -cne $target -or $manifest.entryExecutable -cne 'sc助手.exe') {
             throw "更新清单与版本或架构不匹配：$manifestPath"
         }
-        $arch = $target.Substring(4)
         $baseName = "LOL-GameAssistant-$target"
         $packages = [ordered]@{ "$baseName.zip" = $manifest }
         $hasPortable = $null -ne $manifest.PSObject.Properties['portableUpdate']
@@ -211,10 +213,9 @@ function Get-UpdateReleaseFiles {
                 throw "ZIP 大小或 SHA256 校验失败：$zipPath"
             }
             # 公开便携版必须使用带运行时和 OCR 的完整包。portableUpdate 仅供应用内更新。
-            $publicName = if ($item.Key -ceq "$baseName.zip") { "sc助手-$arch-便携版.zip" }
-            $copies.Add(@{ Source = $zipPath; Relative = "$folder/$($item.Key)"; PublicName = $publicName; Sha256 = $metadata.sha256 })
+            $copies.Add(@{ Source = $zipPath; Relative = "$folder/$($item.Key)"; Public = ($item.Key -ceq "$baseName.zip"); Sha256 = $metadata.sha256 })
         }
-        $copies.Add(@{ Source = $manifestPath; Relative = "$folder/update.json" })
+        $copies.Add(@{ Source = $manifestPath; Relative = "$folder/update.json"; Manifest = $manifest })
         if (-not $SkipInstaller) {
             $setupName = "sc-assistant-setup-$version-$target.exe"
             $setupPath = Join-Path $assets $setupName
@@ -225,11 +226,17 @@ function Get-UpdateReleaseFiles {
                 (Get-FileHash -LiteralPath $setupPath -Algorithm SHA256).Hash -ine $expectedHash[0]) {
                 throw "安装包 SHA256 校验失败：$setupPath"
             }
-            $copies.Add(@{ Source = $setupPath; Relative = "$folder/$setupName"; PublicName = "sc助手-$arch-安装版.exe"; Sha256 = $expectedHash[0] })
-            $copies.Add(@{ Source = $hashPath; Relative = "$folder/$setupName.sha256" })
+            $copies.Add(@{ Source = $setupPath; Relative = "$folder/$setupName"; Public = $true; Sha256 = $expectedHash[0] })
+            $copies.Add(@{ Source = $hashPath; Relative = "$folder/$setupName.sha256"; Public = $true; Sha256 = (Get-FileHash -LiteralPath $hashPath -Algorithm SHA256).Hash })
         }
     }
     return $copies
+}
+
+function ConvertTo-UpdateGithubManifest {
+    param([Parameter(Mandatory)]$Manifest)
+    # GitHub 只提供完整便携包，不能引用仅在 IIS 上发布的应用和模型分包。
+    $Manifest | Select-Object schemaVersion, version, runtime, package, size, sha256, entryExecutable | ConvertTo-Json
 }
 
 function Complete-UpdateRelease {
@@ -240,26 +247,41 @@ function Complete-UpdateRelease {
         [switch]$SkipInstaller,
         [switch]$ServerOnly
     )
-    $server = Join-Path $Directory '服务器更新'
-    $downloads = Join-Path $Directory '用户下载'
+    $server = Join-Path $Directory 'server'
+    $encoding = [Text.UTF8Encoding]::new($false)
     # 在任何一个文件对外发布前，校验所有架构及其分包、安装程序。
     $files = Get-UpdateReleaseFiles -AssetDirectory $server -IndexJson $IndexJson -Runtime $Runtime -SkipInstaller:$SkipInstaller
     if (-not $ServerOnly) {
-        New-Item -ItemType Directory -Path $downloads -Force | Out-Null
+        $summary = @("GitHub Release 附件（保留以下文件的原名）")
         foreach ($file in $files) {
-            if (-not $file.PublicName) { continue }
-            $output = Join-Path $downloads $file.PublicName
+            if ($file.Manifest) {
+                $output = Join-Path $Directory "update-$($file.Manifest.runtime).json"
+                $json = ConvertTo-UpdateGithubManifest -Manifest $file.Manifest
+                [IO.File]::WriteAllText($output, $json, $encoding)
+                $summary += $output
+                continue
+            }
+            if (-not $file.Public) { continue }
+            $output = Join-Path $Directory ([IO.Path]::GetFileName($file.Source))
             [IO.File]::Copy($file.Source, $output, $false)
             if ((Get-FileHash -LiteralPath $output -Algorithm SHA256).Hash -ine $file.Sha256) {
                 throw "下载文件 SHA256 校验失败：$output"
             }
+            $summary += $output
         }
-        Write-Host "用户下载目录：$downloads"
-        Write-Host 'GitHub Release 只上传用户下载目录中的安装版 EXE 和便携版 ZIP，保留原文件名。'
+        if ($Runtime -contains 'win-x64') {
+            $summary += '如需兼容只读 update.json 的旧版 x64，可将 update-win-x64.json 另存为 update.json 上传 GitHub。'
+        }
+        $summary += @('', "服务器目录：$server", '将 server 下的 v版本号 目录复制到 IIS，确认各架构文件齐全后，最后替换网站根目录的 update.json。',
+            '版本目录根部的 update.json 是服务器版本索引，不作为 GitHub 附件。')
+        [IO.File]::WriteAllText((Join-Path $Directory 'update.json'), $IndexJson, $encoding)
+        $summaryPath = Join-Path $Directory '发布结果.txt'
+        [IO.File]::WriteAllLines($summaryPath, [string[]]$summary, $encoding)
+        Write-Host "GitHub 附件及上传说明：$summaryPath"
     }
-    [IO.File]::WriteAllText((Join-Path $server 'update.json'), $IndexJson, [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $server 'update.json'), $IndexJson, $encoding)
     Write-Host "服务器更新目录：$server"
-    Write-Host '请先上传两个架构的版本目录，再替换网站根目录的 update.json。旧版客户端仍按服务器原路径更新。'
+    Write-Host '请先上传版本目录，确认线上所需架构齐全后，再替换网站根目录的 update.json。'
 }
 
 function Export-UpdateServerLayout {
@@ -271,7 +293,12 @@ function Export-UpdateServerLayout {
         [switch]$SkipInstaller
     )
     $assets = [IO.Path]::GetFullPath($AssetDirectory)
-    if (-not (Test-Path -LiteralPath (Join-Path $assets 'update.json') -PathType Leaf) -and
+    # 已生成的 server 含精简包和 OCR 分包，不能用 GitHub 完整包清单覆盖。
+    if ((Test-Path -LiteralPath (Join-Path $assets 'server/update.json') -PathType Leaf) -and
+        ((Test-Path -LiteralPath (Join-Path $assets '发布结果.txt') -PathType Leaf) -or
+         -not (Test-Path -LiteralPath (Join-Path $assets 'update.json') -PathType Leaf))) {
+        $assets = Join-Path $assets 'server'
+    } elseif (-not (Test-Path -LiteralPath (Join-Path $assets 'update.json') -PathType Leaf) -and
         (Test-Path -LiteralPath (Join-Path $assets '服务器更新/update.json') -PathType Leaf)) {
         $assets = Join-Path $assets '服务器更新'
     }
@@ -279,7 +306,7 @@ function Export-UpdateServerLayout {
     $indexJson = Get-Content -LiteralPath $indexPath -Raw
     $copies = Get-UpdateReleaseFiles -AssetDirectory $assets -IndexJson $indexJson -Runtime $Runtime -SkipInstaller:$SkipInstaller
     if (-not $OutputDirectory) {
-        if ((Split-Path $assets.TrimEnd('\','/') -Leaf) -eq '服务器更新') { return $assets }
+        if ((Split-Path $assets.TrimEnd('\','/') -Leaf) -in @('server','服务器更新')) { return $assets }
         # 旧版平铺输入继续使用原先的 server 子目录。
         $OutputDirectory = Join-Path $assets 'server'
     }

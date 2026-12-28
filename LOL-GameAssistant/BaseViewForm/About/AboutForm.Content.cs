@@ -26,7 +26,7 @@ public partial class AboutForm
         });
         header.Controls.Add(new AntdUI.Label
         {
-            Text = "sc助手",
+            Text = "LOL 对局小助手",
             Dock = DockStyle.Top,
             Height = 38,
             Font = new Font(UiMetrics.FontFamily, 19, FontStyle.Bold),

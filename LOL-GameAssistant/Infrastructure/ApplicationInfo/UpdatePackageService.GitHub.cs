@@ -52,9 +52,9 @@ internal sealed partial class UpdatePackageService
         var files = await ReadGithubFilesAsync(release, ct).ConfigureAwait(false);
         Uri Resolve(bool installer)
         {
-            string legacy = installer ? UpdatePlatform.LegacyInstaller(release.Version) : UpdatePlatform.Package(UpdatePlatform.Current);
-            string? name = PublicFile(files, installer)?.Name ??
-                files.Assets.FirstOrDefault(file => file is { State: "uploaded" } && file.Name == legacy)?.Name;
+            string expected = installer ? UpdatePlatform.Installer(release.Version) : UpdatePlatform.Package(UpdatePlatform.Current);
+            string? name = files.Assets.FirstOrDefault(file => file is { State: "uploaded" } && file.Name == expected)?.Name
+                ?? PublicFile(files, installer)?.Name;
             return name != null ? AssetUrl(release, name) :
                 new Uri("https://github.com/shecong/LOL-GameAssistant/releases/tag/" + Uri.EscapeDataString(release.TagName));
         }

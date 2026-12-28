@@ -49,9 +49,13 @@ if ($updateTagVersion.Major -ne $updateVersion.Major -or $updateTagVersion.Minor
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $updateRepository ".artifacts\updates\$Version\$Runtime" }
 $updateOutput = [IO.Path]::GetFullPath($OutputDirectory)
 if ($FlatOutput -and $StageRuntime) { throw '-FlatOutput 和 -StageRuntime 不能同时使用。' }
-$updateVersionFolder = if ($FlatOutput) { $updateOutput } else { Join-Path $updateOutput "服务器更新/v$Version/$Runtime" }
-if (-not $FlatOutput) {
-    Assert-UpdateReleaseAvailable -Directory $updateOutput -Version $Version -Runtime $Runtime -ServerOnly:$StageRuntime
+$updateVersionFolder = if ($FlatOutput) { $updateOutput } else { Join-Path $updateOutput "v$Version/$Runtime" }
+if (-not $FlatOutput -and (Test-Path -LiteralPath $updateVersionFolder)) {
+    throw "此版本的 $Runtime 已存在，请更换输出目录或更新版本号。"
+}
+if (-not $FlatOutput -and -not $StageRuntime -and (Test-Path -LiteralPath $updateOutput) -and
+    (Get-ChildItem -LiteralPath $updateOutput -Force | Select-Object -First 1)) {
+    throw "输出目录已有文件，请更换目录以免覆盖现有发布：$updateOutput"
 }
 $updateModelVersion = Get-UpdateOcrVersion -Repository $updateRepository
 if ($PublishDirectory) {
@@ -172,6 +176,16 @@ if ($FlatOutput) {
     $updateResultPaths = @($updateZipNames | ForEach-Object { Join-Path $updateVersionFolder $_ })
     Get-Item -LiteralPath ($updateResultPaths + $updateVersionManifest) | Select-Object FullName, Length
 } elseif (-not $StageRuntime) {
-    # 多架构发布由菜单在全部生成后统一完成，避免只发布一半时覆盖根索引。
-    Complete-UpdateRelease -Directory $updateOutput -IndexJson $updateIndex -Runtime $Runtime -SkipInstaller:(-not $BuildInstaller)
+    # 单架构命令保留原来的 IIS 目录和 GitHub 清单，菜单会在所有架构完成后统一导出。
+    $githubJson = ConvertTo-UpdateGithubManifest -Manifest ([pscustomobject]$updateManifest)
+    $encoding = [Text.UTF8Encoding]::new($false)
+    [IO.File]::WriteAllText((Join-Path $updateOutput "update-$Runtime.json"), $githubJson, $encoding)
+    if ($Runtime -eq 'win-x64') {
+        $legacy = Join-Path $updateOutput 'github-legacy'
+        New-Item -ItemType Directory -Path $legacy -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $legacy 'update.json'), $githubJson, $encoding)
+    }
+    [IO.File]::WriteAllText((Join-Path $updateOutput 'update.json'), $updateIndex, $encoding)
+    Write-Host "IIS：$updateVersionFolder，最后上传根目录的 update.json。"
+    Write-Host "GitHub $Tag 附件：$($updateFull.package) 和 update-$Runtime.json。"
 }

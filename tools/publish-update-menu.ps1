@@ -32,20 +32,18 @@ try {
     }
     $releaseInteractive = -not $Architecture
     if ($releaseInteractive) {
-        Write-Host "sc助手 发布工具    v$releaseVersion"
-        Write-Host '  1. 一键发布 x86 和 x64 安装版、便携版（默认）'
-        Write-Host '  2. 仅发布 x86'
-        Write-Host '  3. 仅发布 x64'
-        Write-Host '  4. 仅生成服务器更新文件（两个架构）'
-        Write-Host '  0. 退出'
-        $releaseChoice = (Read-Host '请选择，直接回车使用默认项').Trim()
+        Write-Host "更新包与安装包    v$releaseVersion"
+        Write-Host '1=x64，2=x86（32 位），3=x64 和 x86，0=退出'
+        $releaseChoice = (Read-Host '请选择架构').Trim()
         if ($releaseChoice -eq '0') { exit 0 }
-        if (-not $releaseChoice) { $releaseChoice = '1' }
-        $Architecture = @{ '1'='all'; '2'='x86'; '3'='x64'; '4'='all' }[$releaseChoice]
-        if (-not $Architecture) { throw '选择无效，请输入 0 到 4。' }
-        if ($releaseChoice -eq '4') { $ServerOnly = $true }
-        if (-not $PSBoundParameters.ContainsKey('Mode') -and -not $PublishDirectory -and -not $PSBoundParameters.ContainsKey('PublishRoot')) {
-            $Mode = 'Build'
+        $Architecture = @{ '1'='x64'; '2'='x86'; '3'='all' }[$releaseChoice]
+        if (-not $Architecture) { throw '选择无效，请输入 0 到 3。' }
+        if (-not $PSBoundParameters.ContainsKey('Mode') -and -not $PublishDirectory) {
+            Write-Host '1=打包 VS 已发布的文件夹（默认），2=自动构建主程序并打包，0=退出'
+            $releaseMode = (Read-Host '请选择发布方式').Trim()
+            if ($releaseMode -eq '0') { exit 0 }
+            if ($releaseMode -eq '2') { $Mode = 'Build' }
+            elseif ($releaseMode -and $releaseMode -ne '1') { throw '发布方式无效。' }
         }
     }
     $Architecture = $Architecture.ToLowerInvariant()
@@ -132,7 +130,8 @@ try {
             throw '打包输出不能位于输入发布目录内部，请修改 -OutputRoot。'
         }
     }
-    Assert-UpdateReleaseAvailable -Directory $releaseRunRoot -Version $releaseVersion -Runtime $releaseRuntimes -ServerOnly:$ServerOnly
+    Assert-UpdateReleaseAvailable -Directory $releaseRunRoot -Version $releaseVersion -Runtime $releaseRuntimes `
+        -ServerOnly:$ServerOnly -SkipInstaller:$SkipInstaller
     Write-Host "版本：$releaseVersion；入口：$releaseEntryName；方式：$Mode；服务器：$($releaseSettings.serverBaseUrl)"
     Write-Host '改名前仍运行 LOL-GameGUI.exe 的旧客户端需先下载一次完整包，无法直接自动更新到新入口。'
     $releaseTasks | Format-Table Runtime,Source,Updater,ModelVersion -AutoSize | Out-Host
@@ -141,7 +140,8 @@ try {
     if ($CheckOnly) { Write-Host '发布配置检查完成。'; exit 0 }
 
     foreach ($releaseTask in $releaseTasks) {
-        $releaseArguments = @{ Runtime=$releaseTask.Runtime; OutputDirectory=$releaseRunRoot; StageRuntime=$true }
+        $releaseArguments = @{ Runtime=$releaseTask.Runtime; OutputDirectory=(Join-Path $releaseRunRoot 'server'); StageRuntime=$true }
+        if ($ReleaseNotesFile) { $releaseArguments.ReleaseNotesFile = $ReleaseNotesFile }
         if ($RebuildUpdater) { $releaseArguments.RebuildUpdater = $true }
         else { $releaseArguments.UpdaterPath = $releaseTask.Updater }
         if ($releaseTask.Source) { $releaseArguments.PublishDirectory = $releaseTask.Source }

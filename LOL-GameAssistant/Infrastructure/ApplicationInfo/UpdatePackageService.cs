@@ -114,7 +114,7 @@ internal sealed partial class UpdatePackageService
         CancellationToken cancellationToken, bool requireNewer = true)
     {
         using var configResponse = await GetManifestAsync(release, useServer, cancellationToken).ConfigureAwait(false);
-        // 历史发行仍使用原始清单。只有附件确实不存在时，才读取四包发行的元数据。
+        // 优先使用分架构清单。仅当清单不存在时，兼容只提供中文附件的发行。
         if (!useServer && configResponse.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
             var manifest = await ReadGithubPortableAsync(release, cancellationToken).ConfigureAwait(false);
