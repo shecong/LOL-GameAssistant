@@ -16,16 +16,24 @@ namespace LOL_GameAssistant.BaseViewForm
     public partial class RecordForm : UserControl, IThemeAware
     {
         private MatchDetail? _gameDetail;
+        private MatchHistoryGame? _summary;
+        private string? _detailSession;
+        private bool _openingDetail;
+        private readonly AntdUI.Button _viewDetail = new()
+        {
+            Text = "查看对局详情", Name = "viewMatchDetail", Visible = false
+        };
         private string? _playerPuuid;
         private readonly IMatchHistoryService _matchHistoryService;
         private readonly IGameAssetService _gameAssetService;
         private readonly AntdUI.Label _performanceTag = new();
-        private readonly ToolTip _performanceTip = new();
+        private readonly ToolTip _performanceTip = new() { CustomWidth = 418, AutoPopDelay = 16000 };
         private readonly Dictionary<Control, Image> _ownedImages = new();
         private readonly UiRequestScope _lifetime = new();
         private bool? _isWin;
         private bool _layingOutRecord;
         private RecentModePerformanceAssessment? _performanceAssessment;
+        private MatchHistoryResponse? _ratingHistory;
 
         /// <summary>初始化 RecordForm 的实例状态。</summary>
         public RecordForm() : this(AppCompositionRoot.MatchHistoryService, AppCompositionRoot.GameAssetService)
@@ -51,11 +59,16 @@ namespace LOL_GameAssistant.BaseViewForm
             _performanceTag.BringToFront();
             InitializeCompactLayout();
             AttachDoubleClickToAllControls(this);
+            _viewDetail.Click += FormOrControl_DoubleClick;
+            Controls.Add(_viewDetail);
             Resize += (_, _) => LayoutRecord();
             DpiChangedAfterParent += (_, _) => LayoutRecord();
             LayoutRecord();
+            UiLanguage.Changed += RefreshRatingLanguage;
             Disposed += (_, _) =>
             {
+                UiLanguage.Changed -= RefreshRatingLanguage;
+                _ratingHistory = null;
                 _lifetime.Dispose();
                 _performanceTip.Dispose();
                 foreach (Image image in _ownedImages.Values) image.Dispose();
@@ -67,15 +80,37 @@ namespace LOL_GameAssistant.BaseViewForm
         /// 加载单场详情；首页传入整批摘要，供评级复用而不重新请求列表。
         /// </summary>
         public async Task setInfo(MatchHistoryGame? head, String? puuid, MatchDetail? detail = null,
-            CancellationToken cancellationToken = default, MatchHistoryResponse? history = null)
+            CancellationToken cancellationToken = default, MatchHistoryResponse? history = null, bool deferDetail = false)
         {
             using var operation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
             cancellationToken = operation.Token;
             if (head == null || string.IsNullOrEmpty(puuid)) return;
             _playerPuuid = puuid;
+            _summary = head;
+            _detailSession = PlayerHistorySession.Key;
+            _ratingHistory = history;
+            _performanceAssessment = null;
+            _performanceTip.SetToolTip(game_msg, null);
+            _gameDetail = null;
+            _viewDetail.Visible = false;
             ShowSummary(head, puuid);
             if (history != null) await ApplyRecentModePerformanceTagAsync(head, puuid, history, cancellationToken);
-            try { _gameDetail = detail ?? await PlayerHistoryRepository.For(_matchHistoryService).GetDetailAsync(head.GameId, cancellationToken); }
+            if (deferDetail && detail == null)
+            {
+                // SGP 摘要可能已提供整队数据。展示现有信息，但不能用摘要冒充完整详情。
+                _loadoutTip.SetToolTip(game_name, "双击查看完整对局详情");
+                if (_selectedLoadout.Controls.Count == 0) _loadoutStatus.Text = "双击查看详情";
+                if (head.HasFullParticipants) BuildTeamAvatars(head.ToSummaryDetail(), puuid);
+                else _viewDetail.Visible = true;
+                if (head.GetParticipant(puuid) is { } player) await LoadPlayerIconsAsync(player, cancellationToken);
+                return;
+            }
+            try
+            {
+                var loaded = detail ?? await PlayerHistoryRepository.For(_matchHistoryService).GetDetailAsync(head.GameId, cancellationToken);
+                if (!ReferenceEquals(_summary, head) || _detailSession != PlayerHistorySession.Key) return;
+                _gameDetail = loaded;
+            }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
             catch (Exception error) { RuntimeDiagnostics.Report("首页详情", "暂不可用", error.Message); _gameDetail = null; }
             cancellationToken.ThrowIfCancellationRequested();
@@ -84,6 +119,7 @@ namespace LOL_GameAssistant.BaseViewForm
             {
                 _loadoutTip.SetToolTip(game_name, "对局摘要 · 详情暂不可用");
                 if (_selectedLoadout.Controls.Count == 0) _loadoutStatus.Text = "详情暂不可用";
+                _viewDetail.Visible = true;
                 return;
             }
 
@@ -111,29 +147,33 @@ namespace LOL_GameAssistant.BaseViewForm
                 BuildSelectedLoadout(gamer, _gameDetail.IsAugmentAram() || stats?.AugmentIds.Count > 0);
                 BuildTeamAvatars(_gameDetail, puuid);
                 _loadoutTip.SetToolTip(game_name, game_name.Text);
-                // 数据和阵容先显示，资源下载不阻塞信息排版。
-                ReplaceImage(game_pic, await LoadImageAsync(() => _gameAssetService.GetChampionIconAsync(gamer.championId, cancellationToken)));
-                cancellationToken.ThrowIfCancellationRequested();
-                if (IsDisposed) return;
-                ReplaceImage(pic_D, await LoadImageAsync(() => _gameAssetService.GetSummonerSpellIconAsync(gamer.Spell1Id, cancellationToken)));
-                ReplaceImage(pic_F, await LoadImageAsync(() => _gameAssetService.GetSummonerSpellIconAsync(gamer.Spell2Id, cancellationToken)));
-                //游戏装备
-                if (gamer.stats != null)
-                {
-                    int[] items = { gamer.stats.item0, gamer.stats.item1, gamer.stats.item2, gamer.stats.item3, gamer.stats.item4, gamer.stats.item5, gamer.stats.item6 };
-                    PictureBox[] boxes = { pic_1, pic_2, pic_3, pic_4, pic_5, pic_6, pic_7 };
-                    for (int i = 0; i < boxes.Length; i++)
-                    {
-                        int itemId = items[i];
-                        ReplaceImage(boxes[i], await LoadImageAsync(() => _gameAssetService.GetItemIconAsync(itemId, cancellationToken)));
-                    }
-                }
-                cancellationToken.ThrowIfCancellationRequested();
+                await LoadPlayerIconsAsync(gamer, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
                 System.Diagnostics.Debug.WriteLine($"\u52a0\u8f7d\u56fe\u7247\u5931\u8d25: {ex.Message}");
+            }
+        }
+
+        private async Task LoadPlayerIconsAsync(MatchParticipant gamer, CancellationToken token)
+        {
+            // 摘要已有的英雄、召唤师技能、装备不需要等待详情。
+            if (gamer.championId > 0)
+                ReplaceImage(game_pic, await LoadImageAsync(() => _gameAssetService.GetChampionIconAsync(gamer.championId, token)));
+            token.ThrowIfCancellationRequested();
+            if (gamer.Spell1Id > 0)
+                ReplaceImage(pic_D, await LoadImageAsync(() => _gameAssetService.GetSummonerSpellIconAsync(gamer.Spell1Id, token)));
+            if (gamer.Spell2Id > 0)
+                ReplaceImage(pic_F, await LoadImageAsync(() => _gameAssetService.GetSummonerSpellIconAsync(gamer.Spell2Id, token)));
+            if (gamer.stats is not { } stats) return;
+            int[] items = [stats.item0, stats.item1, stats.item2, stats.item3, stats.item4, stats.item5, stats.item6];
+            PictureBox[] boxes = [pic_1, pic_2, pic_3, pic_4, pic_5, pic_6, pic_7];
+            for (int i = 0; i < boxes.Length; i++)
+            {
+                token.ThrowIfCancellationRequested();
+                int itemId = items[i];
+                ReplaceImage(boxes[i], itemId > 0 ? await LoadImageAsync(() => _gameAssetService.GetItemIconAsync(itemId, token)) : null);
             }
         }
 
@@ -164,35 +204,44 @@ namespace LOL_GameAssistant.BaseViewForm
             WallpaperPainter.RefreshTheme(this);
         }
 
-        /// <summary>按已获取摘要中最近50场同模式有效对局评分，不为卡片重复读取摘要。</summary>
+        /// <summary>复用首页已读取的战绩，按本场实际英雄显示其近期表现。</summary>
         private async Task ApplyRecentModePerformanceTagAsync(MatchHistoryGame currentGame, string puuid,
-            MatchHistoryResponse? history, CancellationToken token)
+            MatchHistoryResponse history, CancellationToken token)
         {
             var service = new RecentModePerformanceService(_matchHistoryService);
             RecentModePerformanceAssessment assessment = await service.EvaluateAsync(
                 puuid, currentGame.QueueId, currentGame.GameMode, currentGame.GetModeText(),
-                firstPage: history, cancellationToken: token);
+                firstPage: history, cancellationToken: token, championId: currentGame.GetParticipant(puuid)?.championId ?? 0);
             token.ThrowIfCancellationRequested();
-            if (IsDisposed) return;
+            if (IsDisposed || !ReferenceEquals(_summary, currentGame) || _detailSession != PlayerHistorySession.Key) return;
             ApplyPostGamePerformanceTag(assessment);
+        }
+
+        internal void RefreshPerformanceRating()
+        {
+            if (IsDisposed || Disposing || _detailSession != PlayerHistorySession.Key ||
+                _ratingHistory?.Games == null || _summary == null || string.IsNullOrEmpty(_playerPuuid)) return;
+            var assessment = PlayerAnalysisCoordinator.Analyze(_ratingHistory, _playerPuuid,
+                _summary.QueueId, _summary.GameMode, _summary.GetModeText(),
+                _summary.GetParticipant(_playerPuuid)?.championId ?? 0).Assessment;
+            ApplyPostGamePerformanceTag(assessment);
+        }
+
+        private void RefreshRatingLanguage(object? sender, EventArgs e)
+        {
+            if (!IsDisposed && _performanceAssessment != null) ApplyPostGamePerformanceTag(_performanceAssessment);
         }
 
         /// <summary>将已结束对局的表现结果显示为状态标签。</summary>
         private void ApplyPostGamePerformanceTag(RecentModePerformanceAssessment assessment)
         {
             _performanceAssessment = assessment;
-            if (!assessment.HasEnoughSample)
-            {
-                _performanceTag.Text = "样本不足";
-                WallpaperPainter.RefreshTheme(this);
-                _performanceTip.SetToolTip(_performanceTag, assessment.Detail);
-                return;
-            }
-
-            string tag = RecentPerformanceLabelFormatter.GetText(assessment);
-            _performanceTag.Text = tag;
+            _performanceTag.Text = HistoryRatingText.Badge(assessment);
             WallpaperPainter.RefreshTheme(this);
-            _performanceTip.SetToolTip(_performanceTag, $"同模式近期表现 · {assessment.Score} 分\n{assessment.Detail}");
+            string detail = HistoryRatingText.Detail(assessment);
+            _performanceTip.SetToolTip(_performanceTag, detail);
+            // 紧凑卡片隐藏独立档位，悬停现有 KDA 行即可查看近期评价。
+            _performanceTip.SetToolTip(game_msg, detail);
         }
 
         /// <summary>将语义主题颜色应用到当前控件或窗口。</summary>
@@ -325,6 +374,9 @@ namespace LOL_GameAssistant.BaseViewForm
             int teamLeft = sideTeams ? right + Scale(16) : left;
             int teamTop = sideTeams ? Scale(14) : ownHeight + Scale(6);
             int teamWidth = Math.Max(1, width - teamLeft - padding - Scale(30));
+            int buttonWidth = Math.Min(Scale(148), teamWidth);
+            _viewDetail.SetBounds(teamLeft + (teamWidth + Scale(30) - buttonWidth) / 2,
+                teamTop + Scale(38), buttonWidth, Scale(38));
             lblAlly.SetBounds(teamLeft, teamTop, Scale(28), Scale(54));
             flowAlly.SetBounds(teamLeft + Scale(30), teamTop, teamWidth, Scale(54));
             lblEnemy.SetBounds(teamLeft, teamTop + Scale(62), Scale(28), Scale(54));
@@ -496,11 +548,70 @@ namespace LOL_GameAssistant.BaseViewForm
         }
 
         /// <summary>响应战绩卡片双击并打开对应对局详情。</summary>
-        private void FormOrControl_DoubleClick(object? sender, EventArgs e)
+        private async void FormOrControl_DoubleClick(object? sender, EventArgs e)
         {
-            //双击打开对局详情
-            if (_gameDetail == null || string.IsNullOrEmpty(_playerPuuid)) return;
-            MatchDetailForm.OpenAndHandle(_gameDetail, _playerPuuid, this);
+            if (IsDisposed || _openingDetail || _summary is not { } head || string.IsNullOrEmpty(_playerPuuid)) return;
+            _openingDetail = true;
+            string puuid = _playerPuuid;
+            try
+            {
+                if (_detailSession != PlayerHistorySession.Key)
+                    throw new IOException("账号已变化，请刷新战绩。");
+                if (_gameDetail == null)
+                {
+                    if (_viewDetail.Visible) _viewDetail.Loading = true;
+                    var detail = await PlayerHistoryRepository.For(_matchHistoryService).GetSelectedDetailAsync(
+                        head.GameId, data => data.GameId == head.GameId && data.GetParticipant(puuid) != null &&
+                            (head.PlatformId.Length == 0 || data.PlatformId.Length == 0 || head.PlatformId == data.PlatformId),
+                        refresh: false, _lifetime.Token);
+                    if (IsDisposed || !ReferenceEquals(_summary, head) || _detailSession != PlayerHistorySession.Key) return;
+                    _gameDetail = detail ?? throw new IOException("详情暂不可用，请稍后重试。");
+                    if (_viewDetail.Visible)
+                    {
+                        _viewDetail.Visible = false;
+                        BuildTeamAvatars(detail, puuid);
+                    }
+                }
+                MatchDetailForm.OpenAndHandle(_gameDetail, puuid, this);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error)
+            {
+                if (!IsDisposed && ReferenceEquals(_summary, head) && FindForm() is { } owner)
+                    UiMessage.error(owner, error.Message);
+            }
+            finally
+            {
+                _openingDetail = false;
+                if (!IsDisposed) _viewDetail.Loading = false;
+            }
         }
+    }
+
+    /// <summary>首页卡片与详情页共用紧凑档位和完整悬停说明。</summary>
+    internal static class HistoryRatingText
+    {
+        public static string Badge(RecentModePerformanceAssessment assessment)
+        {
+            bool english = UiLanguage.IsEnglish;
+            if (assessment.IsReferenceOnly) return english ? "Reference" : "仅供参考";
+            if (!assessment.HasEnoughSample)
+                return assessment.UsesAllModes
+                    ? (english ? "Other modes" : "跨模式参考")
+                    : (english ? "Low sample" : "样本不足");
+            string label = english ? assessment.Label switch
+            {
+                RecentPerformanceLabel.Upper => "High",
+                RecentPerformanceLabel.Medium => "Mid",
+                RecentPerformanceLabel.Lower => "Low",
+                RecentPerformanceLabel.Human => "Poor",
+                _ => "N/A"
+            } : UiLanguage.T(RecentPerformanceLabelFormatter.GetText(assessment));
+            return $"{label} {assessment.Score}";
+        }
+
+        public static string Detail(RecentModePerformanceAssessment assessment) =>
+            UiLanguage.IsEnglish && !string.IsNullOrWhiteSpace(assessment.EnglishDetail)
+                ? assessment.EnglishDetail : UiLanguage.T(assessment.Detail);
     }
 }

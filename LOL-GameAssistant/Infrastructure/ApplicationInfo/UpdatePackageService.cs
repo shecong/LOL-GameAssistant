@@ -8,8 +8,8 @@ using System.Text.Json;
 
 namespace LOL_GameAssistant.Infrastructure.ApplicationInfo;
 
-/// <summary>下载、校验并准备更新。安装文件仅由本机自带的原生更新器修改。</summary>
-internal sealed class UpdatePackageService
+/// <summary>下载、校验并准备更新。应用升级交由本机自带的原生更新器处理。</summary>
+internal sealed partial class UpdatePackageService
 {
     internal const string ManifestFile = "update-files.txt";
     internal const long MaximumPackageSize = 4L * 1024 * 1024 * 1024;
@@ -24,21 +24,38 @@ internal sealed class UpdatePackageService
     private readonly HttpClient _client;
     private readonly string _installDirectory;
     private readonly TimeSpan _prepareTimeout;
+    private readonly Func<Version, bool> _canUseFramework;
+    private static readonly SemaphoreSlim Operation = new(1, 1);
+
+    // 下载中心与独立更新弹窗分别持有服务实例，不能并发启动升级和模型修复。
+    internal static IDisposable BeginOperation()
+    {
+        if (!Operation.Wait(0)) throw new IOException("助手更新或 OCR 修复进行中，请稍后重试。");
+        return new OperationLease();
+    }
+
+    private sealed class OperationLease : IDisposable
+    {
+        public void Dispose() => Operation.Release();
+    }
 
     public UpdatePackageService() : this(SharedClient, AppContext.BaseDirectory)
     {
     }
 
-    internal UpdatePackageService(HttpClient client, string installDirectory, TimeSpan? prepareTimeout = null)
+    internal UpdatePackageService(HttpClient client, string installDirectory, TimeSpan? prepareTimeout = null,
+        Func<Version, bool>? canUseFramework = null)
     {
         _client = client;
         _installDirectory = Path.GetFullPath(installDirectory);
         _prepareTimeout = prepareTimeout ?? TimeSpan.FromMinutes(30);
+        _canUseFramework = canUseFramework ?? (minimum => InstalledUpdateChannel.CanUseFramework(_installDirectory, minimum));
     }
 
     internal static Uri AssetUrl(UpdateRelease release, string asset, bool useServer = false)
     {
-        if (asset.Length is < 1 or > 128 || asset.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '.' and not '-' and not '_'))
+        bool publicFile = !useServer && (asset == UpdatePlatform.PublicPortable || asset == UpdatePlatform.PublicInstaller);
+        if (!publicFile && (asset.Length is < 1 or > 128 || asset.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '.' and not '-' and not '_')))
             throw new InvalidDataException("更新附件名称无效。");
         if (useServer)
         {
@@ -47,12 +64,13 @@ internal sealed class UpdatePackageService
             return new Uri(manifest, asset);
         }
         return new Uri("https://github.com/shecong/LOL-GameAssistant/releases/download/"
-            + Uri.EscapeDataString(release.TagName) + "/" + asset);
+            + Uri.EscapeDataString(release.TagName) + "/" + Uri.EscapeDataString(asset));
     }
 
     public async Task<PreparedUpdate> PrepareAsync(UpdateRelease release,
         IProgress<UpdateDownloadProgress>? progress, CancellationToken cancellationToken, bool useServer = false)
     {
+        using var operation = BeginOperation();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(_prepareTimeout);
         try { return await PrepareCoreAsync(release, progress, deadline.Token, useServer).ConfigureAwait(false); }
@@ -74,33 +92,86 @@ internal sealed class UpdatePackageService
         if (File.Exists(Path.Combine(updateRoot, "active-job.txt")))
             throw new IOException("存在未完成的安装，请先运行程序目录中的 Updater.exe 恢复，再重试。 ");
 
-        var cached = await TryRestoreAsync(release, progress, cancellationToken).ConfigureAwait(false);
+        var cached = await TryRestoreCoreAsync(release, progress, cancellationToken).ConfigureAwait(false);
         if (cached != null) return cached;
 
         progress?.Report(new(0, 0, "正在读取更新配置"));
+        var config = await ReadManifestAsync(release, useServer, cancellationToken).ConfigureAwait(false);
+        var asset = SelectPackage(config);
+        try
+        {
+            return await PreparePackageAsync(release, config, asset, updateRoot, progress, cancellationToken, useServer).ConfigureAwait(false);
+        }
+        catch (HttpRequestException ex) when (asset != config && ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            // 发布镜像未同步可选附件时仍能升级。下载校验失败不能降级为其他包。
+            progress?.Report(new(0, 0, "精简包尚未同步，改用完整包"));
+            return await PreparePackageAsync(release, config, config, updateRoot, progress, cancellationToken, useServer).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<UpdateManifest> ReadManifestAsync(UpdateRelease release, bool useServer,
+        CancellationToken cancellationToken, bool requireNewer = true)
+    {
         using var configResponse = await GetManifestAsync(release, useServer, cancellationToken).ConfigureAwait(false);
+        // 历史发行仍使用原始清单。只有附件确实不存在时，才读取四包发行的元数据。
+        if (!useServer && configResponse.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            var manifest = await ReadGithubPortableAsync(release, cancellationToken).ConfigureAwait(false);
+            ValidateManifest(manifest, release, requireNewer, allowPublicPackage: true);
+            return manifest;
+        }
         if (configResponse.StatusCode == System.Net.HttpStatusCode.NotFound)
             throw new HttpRequestException("该下载源尚未提供此架构和版本的自动更新配置，请切换下载源或到 QQ 群获取完整包。", null, configResponse.StatusCode);
         configResponse.EnsureSuccessStatusCode();
         byte[] configBytes = await ReadLimitedAsync(configResponse.Content, 64 * 1024, cancellationToken).ConfigureAwait(false);
         var config = JsonSerializer.Deserialize<UpdateManifest>(configBytes, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
             ?? throw new InvalidDataException("更新配置为空。");
-        ValidateManifest(config, release);
+        ValidateManifest(config, release, requireNewer);
+        return config;
+    }
 
+    private UpdateAsset SelectPackage(UpdateManifest config)
+    {
+        if (config.FrameworkDependent is { } framework && framework.Size < config.Size &&
+            _canUseFramework(Version.Parse(framework.MinDesktopRuntime)))
+            return framework;
+        if (config.PortableUpdate is { } portable && portable.Size < config.Size) return portable;
+        return config;
+    }
+
+    private async Task<PreparedUpdate> PreparePackageAsync(UpdateRelease release, UpdateManifest config, UpdateAsset asset,
+        string updateRoot, IProgress<UpdateDownloadProgress>? progress, CancellationToken cancellationToken, bool useServer)
+    {
         string token = Guid.NewGuid().ToString("N");
         string transaction = Path.Combine(updateRoot, token);
         Directory.CreateDirectory(transaction);
         try
         {
             string zip = Path.Combine(transaction, "package.zip");
-            await DownloadAsync(AssetUrl(release, config.Package, useServer), zip, config, progress, cancellationToken).ConfigureAwait(false);
+            string label = asset switch
+            {
+                FrameworkUpdateAsset => "正在下载安装版更新",
+                UpdateManifest => "正在下载完整包",
+                _ => "正在下载便携版更新"
+            };
+            await DownloadAsync(AssetUrl(release, asset.Package, useServer), zip, asset, progress, cancellationToken, label).ConfigureAwait(false);
             string stage = Path.Combine(transaction, "stage");
-            progress?.Report(new(config.Size, config.Size, "正在解压并验证文件"));
-            await Task.Run(() => ExtractAndVerify(zip, stage, cancellationToken), cancellationToken).ConfigureAwait(false);
+            progress?.Report(new(asset.Size, asset.Size, "正在解压并验证文件"));
+            await Task.Run(() => Extract(zip, stage, cancellationToken), cancellationToken).ConfigureAwait(false);
+            if (asset != config)
+                await CompleteOcrStageAsync(config.Ocr!, release, useServer, stage, progress, cancellationToken).ConfigureAwait(false);
+            await Task.Run(() => VerifyStage(stage, cancellationToken, config.Ocr), cancellationToken).ConfigureAwait(false);
             ValidateStagedExecutable(stage, config);
             var prepared = await WriteJobAsync(transaction, config, cancellationToken).ConfigureAwait(false);
-            // Write the cache marker last, only after the entire package is verified and ready.
-            await File.WriteAllBytesAsync(Path.Combine(transaction, "manifest.json"), configBytes, cancellationToken).ConfigureAwait(false);
+            // 缓存只保留实际选中的变体。恢复时仍重新确认安装目录和运行时。
+            var cached = config with
+            {
+                FrameworkDependent = asset as FrameworkUpdateAsset,
+                PortableUpdate = asset == config.PortableUpdate ? config.PortableUpdate : null
+            };
+            await File.WriteAllBytesAsync(Path.Combine(transaction, "manifest.json"),
+                JsonSerializer.SerializeToUtf8Bytes(cached), cancellationToken).ConfigureAwait(false);
             return prepared;
         }
         catch
@@ -112,6 +183,15 @@ internal sealed class UpdatePackageService
     }
 
     public async Task<PreparedUpdate?> TryRestoreAsync(UpdateRelease release,
+        IProgress<UpdateDownloadProgress>? progress, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!Operation.Wait(0)) return null;
+        using var operation = new OperationLease();
+        return await TryRestoreCoreAsync(release, progress, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<PreparedUpdate?> TryRestoreCoreAsync(UpdateRelease release,
         IProgress<UpdateDownloadProgress>? progress, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -133,18 +213,20 @@ internal sealed class UpdatePackageService
                 var config = JsonSerializer.Deserialize<UpdateManifest>(await File.ReadAllBytesAsync(metadata, cancellationToken).ConfigureAwait(false),
                     new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
                 if (config == null) continue;
-                ValidateManifest(config, release);
-                progress?.Report(new(0, config.Size, "正在校验已下载的更新包"));
+                ValidateManifest(config, release, allowPublicPackage: true);
+                var asset = SelectPackage(config);
+                if (config.FrameworkDependent != null && asset is not FrameworkUpdateAsset) continue;
+                progress?.Report(new(0, asset.Size, "正在校验已下载的更新包"));
                 string zip = Path.Combine(transaction, "package.zip");
                 RejectReparsePoints(zip);
-                if (new FileInfo(zip).Length != config.Size) continue;
+                if (new FileInfo(zip).Length != asset.Size) continue;
                 await using (var stream = File.OpenRead(zip))
-                    if (!CryptographicOperations.FixedTimeEquals(await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false), Convert.FromHexString(config.Sha256))) continue;
+                    if (!CryptographicOperations.FixedTimeEquals(await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false), Convert.FromHexString(asset.Sha256))) continue;
                 string stage = Path.Combine(transaction, "stage");
-                await Task.Run(() => VerifyStage(stage, cancellationToken), cancellationToken).ConfigureAwait(false);
+                await Task.Run(() => VerifyStage(stage, cancellationToken, config.Ocr, zip), cancellationToken).ConfigureAwait(false);
                 ValidateStagedExecutable(stage, config);
                 var prepared = await WriteJobAsync(transaction, config, cancellationToken).ConfigureAwait(false);
-                progress?.Report(new(config.Size, config.Size, "已恢复下载完成的更新包"));
+                progress?.Report(new(asset.Size, asset.Size, "已恢复下载完成的更新包"));
                 return prepared;
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or ArgumentException or FormatException)
@@ -168,6 +250,8 @@ internal sealed class UpdatePackageService
 
     private async Task<PreparedUpdate> WriteJobAsync(string transaction, UpdateManifest config, CancellationToken ct)
     {
+        if (File.Exists(Path.Combine(_installDirectory, ".update", "active-job.txt")))
+            throw new IOException("已有更新任务正在安装或等待恢复。");
         string token = Path.GetFileName(transaction);
         string runner = Path.Combine(transaction, "runner", "Updater.exe");
         RejectReparsePoints(runner);
@@ -185,17 +269,54 @@ internal sealed class UpdatePackageService
         return new(transaction, job, token, config.Version);
     }
 
-    internal static void ValidateManifest(UpdateManifest config, UpdateRelease release, bool requireNewer = true)
+    internal static void ValidateManifest(UpdateManifest config, UpdateRelease release, bool requireNewer = true,
+        bool allowPublicPackage = false)
     {
         if (config.SchemaVersion != 1 || config.Runtime != UpdatePlatform.Current ||
             !Version.TryParse(config.Version, out var version) ||
             AppVersion.Normalize(version) != AppVersion.Normalize(release.Version) ||
             (requireNewer && !AppVersion.IsNewer(version, AppVersion.Current)) ||
-            config.Size <= 0 || config.Size > MaximumPackageSize ||
-            config.EntryExecutable != "sc助手.exe" ||
-            !string.Equals(config.Package, UpdatePlatform.Package(UpdatePlatform.Current), StringComparison.Ordinal))
+            config.EntryExecutable != "sc助手.exe")
             throw new InvalidDataException("更新配置与目标版本或平台不匹配。");
-        if (config.Sha256 is not { Length: 64 } || !config.Sha256.All(Uri.IsHexDigit))
+        if (allowPublicPackage && UpdatePlatform.MatchesPublicFile(config.Package, installer: false))
+        {
+            if (config.Ocr != null || config.FrameworkDependent != null || config.PortableUpdate != null)
+                throw new InvalidDataException("GitHub 完整便携包不能同时声明更新分包。");
+            ValidateAssetMetadata(config);
+            return;
+        }
+        ValidateAsset(config, UpdatePlatform.Package(config.Runtime));
+        if (config.Ocr is { } ocr)
+        {
+            if (!IsThreePartVersion(ocr.Version)) throw new InvalidDataException("OCR 模型版本无效。");
+            ValidateAsset(ocr, $"LOL-GameAssistant-{config.Runtime}-ocr-{ocr.Version}.zip");
+        }
+        else if (config.FrameworkDependent != null || config.PortableUpdate != null)
+            throw new InvalidDataException("精简包缺少 OCR 模型配置。");
+        if (config.PortableUpdate is { } portable)
+            ValidateAsset(portable, $"LOL-GameAssistant-{config.Runtime}-portable.zip");
+        if (config.FrameworkDependent is { } framework)
+        {
+            if (!IsThreePartVersion(framework.MinDesktopRuntime)) throw new InvalidDataException("桌面运行时版本无效。");
+            ValidateAsset(framework, $"LOL-GameAssistant-{config.Runtime}-fdd.zip");
+        }
+
+        static bool IsThreePartVersion(string text) => Version.TryParse(text, out var parsed) &&
+            parsed.Build >= 0 && parsed.Revision == -1 && parsed.ToString() == text;
+    }
+
+    private static void ValidateAsset(UpdateAsset asset, string expectedName)
+    {
+        if (asset.Package != expectedName)
+            throw new InvalidDataException("更新配置与目标版本或平台不匹配。");
+        ValidateAssetMetadata(asset);
+    }
+
+    private static void ValidateAssetMetadata(UpdateAsset asset)
+    {
+        if (asset.Size <= 0 || asset.Size > MaximumPackageSize)
+            throw new InvalidDataException("更新包大小无效。");
+        if (asset.Sha256 is not { Length: 64 } || !asset.Sha256.All(Uri.IsHexDigit))
             throw new InvalidDataException("更新包缺少有效的 SHA256。");
     }
 
@@ -212,8 +333,8 @@ internal sealed class UpdatePackageService
         return response;
     }
 
-    private async Task DownloadAsync(Uri url, string path, UpdateManifest config,
-        IProgress<UpdateDownloadProgress>? progress, CancellationToken ct)
+    private async Task DownloadAsync(Uri url, string path, UpdateAsset config,
+        IProgress<UpdateDownloadProgress>? progress, CancellationToken ct, string label)
     {
         using var response = await _client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
@@ -234,7 +355,7 @@ internal sealed class UpdatePackageService
             hash.AppendData(buffer, 0, count);
             if (Environment.TickCount64 - lastReport >= 100 || total == config.Size)
             {
-                progress?.Report(new(total, config.Size, "正在下载"));
+                progress?.Report(new(total, config.Size, label));
                 lastReport = Environment.TickCount64;
             }
         }
@@ -243,6 +364,13 @@ internal sealed class UpdatePackageService
     }
 
     internal static void ExtractAndVerify(string archive, string destination, CancellationToken ct)
+    {
+        Extract(archive, destination, ct);
+        VerifyStage(destination, ct);
+    }
+
+    private static void Extract(string archive, string destination, CancellationToken ct, IReadOnlySet<string>? models = null,
+        bool modelsFromFullPackage = false)
     {
         Directory.CreateDirectory(destination);
         using var zip = ZipFile.OpenRead(archive);
@@ -254,6 +382,9 @@ internal sealed class UpdatePackageService
             ct.ThrowIfCancellationRequested();
             string relative = entry.FullName.Replace('\\', '/').TrimEnd('/');
             ValidateRelativePath(relative);
+            if (modelsFromFullPackage && models != null && !models.Contains(relative)) continue;
+            if (models != null && (!models.Contains(relative) || entry.Length <= 0))
+                throw new InvalidDataException("OCR 资源包包含意外文件或空文件。");
             if (!seen.Add(relative)) throw new InvalidDataException("更新包存在重复路径。");
             if (((entry.ExternalAttributes >> 16) & 0xF000) == 0xA000)
                 throw new InvalidDataException("更新包不允许符号链接。");
@@ -264,7 +395,8 @@ internal sealed class UpdatePackageService
                 continue;
             }
             expanded += entry.Length;
-            if (expanded > 8L * 1024 * 1024 * 1024) throw new InvalidDataException("解压体积超出限制。");
+            if (expanded > (models == null ? 8L * 1024 * 1024 * 1024 : 256L * 1024 * 1024))
+                throw new InvalidDataException("解压体积超出限制。");
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             using var input = entry.Open();
             using var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
@@ -276,21 +408,17 @@ internal sealed class UpdatePackageService
                 output.Write(buffer, 0, read);
             }
         }
-        VerifyStage(destination, ct);
+        if (models != null && seen.Count != models.Count)
+            throw new InvalidDataException("OCR 资源包不完整。");
     }
 
-    private static void VerifyStage(string destination, CancellationToken ct)
+    private static Dictionary<string, string> ReadFileList(string destination, CancellationToken ct)
     {
-        RejectReparsePoints(destination);
-        foreach (string path in Directory.EnumerateFileSystemEntries(destination, "*", SearchOption.AllDirectories))
-        {
-            ct.ThrowIfCancellationRequested();
-            RejectReparsePoints(path);
-        }
         string manifest = Path.Combine(destination, ManifestFile);
+        RejectReparsePoints(manifest);
         if (new FileInfo(manifest).Length > 8 * 1024 * 1024)
             throw new InvalidDataException("更新文件清单过大。");
-        var listed = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ManifestFile };
+        var listed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (string line in File.ReadLines(manifest, Encoding.UTF8))
         {
             ct.ThrowIfCancellationRequested();
@@ -298,20 +426,51 @@ internal sealed class UpdatePackageService
             if (separator != 64 || !line[..64].All(Uri.IsHexDigit)) throw new InvalidDataException("文件清单格式无效。");
             string relative = line[(separator + 1)..];
             ValidateRelativePath(relative);
-            if (!listed.Add(relative)) throw new InvalidDataException("文件清单路径重复。");
+            if (relative.Equals(ManifestFile, StringComparison.OrdinalIgnoreCase) || !listed.TryAdd(relative, line[..64]))
+                throw new InvalidDataException("文件清单路径重复。");
+        }
+        return listed;
+    }
+
+    private static void VerifyStage(string destination, CancellationToken ct, OcrUpdateAsset? ocr = null, string? archive = null)
+    {
+        RejectReparsePoints(destination);
+        foreach (string path in Directory.EnumerateFileSystemEntries(destination, "*", SearchOption.AllDirectories))
+        {
+            ct.ThrowIfCancellationRequested();
+            RejectReparsePoints(path);
+        }
+        var listed = ReadFileList(destination, ct);
+        if (archive != null)
+        {
+            // 恢复下载时用已验过 SHA256 的程序包约束缓存中的清单，包括复用的模型。
+            using var zip = ZipFile.OpenRead(archive);
+            var entry = zip.GetEntry(ManifestFile) ?? throw new InvalidDataException("缓存包缺少文件清单。");
+            using var original = entry.Open();
+            using var staged = File.OpenRead(Path.Combine(destination, ManifestFile));
+            if (entry.Length != staged.Length || !CryptographicOperations.FixedTimeEquals(SHA256.HashData(original), SHA256.HashData(staged)))
+                throw new InvalidDataException("缓存文件清单与下载包不一致。");
+        }
+        foreach (var (relative, hash) in listed)
+        {
+            ct.ThrowIfCancellationRequested();
             using var file = File.OpenRead(Path.Combine(destination, relative.Replace('/', Path.DirectorySeparatorChar)));
-            if (!CryptographicOperations.FixedTimeEquals(SHA256.HashData(file), Convert.FromHexString(line[..64])))
+            if (!CryptographicOperations.FixedTimeEquals(SHA256.HashData(file), Convert.FromHexString(hash)))
                 throw new InvalidDataException($"文件校验失败：{relative}");
         }
         foreach (string path in Directory.EnumerateFiles(destination, "*", SearchOption.AllDirectories))
-            if (!listed.Contains(Path.GetRelativePath(destination, path).Replace('\\', '/')))
+        {
+            string relative = Path.GetRelativePath(destination, path).Replace('\\', '/');
+            if (!relative.Equals(ManifestFile, StringComparison.OrdinalIgnoreCase) && !listed.ContainsKey(relative))
                 throw new InvalidDataException("更新包包含清单以外的文件。");
-        if (!listed.Contains("sc助手.exe") || !listed.Contains("Updater.exe"))
+        }
+        if (!listed.ContainsKey("sc助手.exe") || !listed.ContainsKey("Updater.exe"))
             throw new InvalidDataException("更新包缺少主程序或更新器。");
         // An incomplete manifest is still hash-valid, but would make the updater
         // remove these files as obsolete from the previous installation.
-        foreach (string relative in RequiredRuntimeFiles)
-            if (!listed.Contains(relative) ||
+        IEnumerable<string> required = ocr == null ? RequiredRuntimeFiles : RequiredRuntimeFiles.Concat(ModelPaths(ocr.Version));
+        foreach (string relative in required)
+            if (!listed.ContainsKey(relative) ||
                 new FileInfo(Path.Combine(destination, relative.Replace('/', Path.DirectorySeparatorChar))).Length == 0)
                 throw new InvalidDataException($"更新包缺少或包含空的运行依赖：{relative}。");
     }

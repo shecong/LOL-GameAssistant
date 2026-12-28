@@ -47,6 +47,7 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 150 };
     private readonly CancellationTokenSource _lifetime = new();
 
+    private readonly ToolTip _ratingTip = new() { AutoPopDelay = 24000, InitialDelay = 350 };
     private readonly FlowLayoutPanel _cards = new()
     {
         Dock = DockStyle.Fill,
@@ -100,6 +101,8 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
     private DateTimeOffset _lastRefresh;
     private DateTimeOffset _lastRosterDataAt;
     private int _languageRevision;
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal bool HighPerformance { get; set; }
 
     /// <summary>初始化 ChampSelectCompanionForm 的实例状态。</summary>
     public ChampSelectCompanionForm() : this(
@@ -180,6 +183,7 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
             _trackingCancellation?.Dispose();
             UiLanguage.Changed -= LanguageChanged;
             _timer.Dispose();
+            _ratingTip.Dispose();
             _lifetime.Dispose();
         };
     }
@@ -274,7 +278,9 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
     {
         if (!_tracking || IsDisposed) return;
         if (_selectionLoading) return;
-        if (DateTimeOffset.UtcNow - _lastRefresh < TimeSpan.FromMilliseconds(500)) return;
+        // 定位仍由原计时器驱动。节能模式收到首个选人快照后以推送为主，推送中断才补读。
+        int fallbackMs = HighPerformance || _lastSelection == null ? 500 : 2500;
+        if (DateTimeOffset.UtcNow - _lastRefresh < TimeSpan.FromMilliseconds(fallbackMs)) return;
         _lastRefresh = DateTimeOffset.UtcNow;
         _selectionLoading = true;
         int generation = _trackingGeneration;
@@ -302,8 +308,13 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
     {
         if (!_tracking || IsDisposed) return;
         _selectionRevision++;
+        var previous = _lastSelection;
         _lastSelection = selection;
-        RenderMayhemBench(selection);
+        if (previous != null && !previous.MyTeam.Select(m => m.ChampionId).SequenceEqual(selection.MyTeam.Select(m => m.ChampionId)))
+            RefreshPerformanceRatings();
+        if (!HighPerformance) _lastRefresh = DateTimeOffset.UtcNow;
+        if (previous == null || !previous.BenchChampionIds.SequenceEqual(selection.BenchChampionIds))
+            RenderMayhemBench(selection);
         _ = RefreshAlliesAsync(selection);
     }
 
@@ -311,16 +322,17 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
     private async Task RefreshAlliesAsync(ChampionSelectionSnapshot selection)
     {
         if (!_tracking || IsDisposed || _loading ||
-            DateTimeOffset.UtcNow - _lastAllyRefresh < TimeSpan.FromSeconds(4)) return;
+            DateTimeOffset.UtcNow - _lastAllyRefresh < TimeSpan.FromSeconds(HighPerformance ? 1 : 4)) return;
         _lastAllyRefresh = DateTimeOffset.UtcNow;
         _loading = true;
         int languageRevision = _languageRevision;
         int generation = _trackingGeneration;
         try
         {
-            string roster = $"{_analysisQueueId}:{_analysisMode}:" + string.Join("|", selection.MyTeam.Select(member => member.Puuid));
+            string roster = $"{_analysisQueueId}:{_analysisMode}:{selection.LocalPlayerCellId}:" +
+                string.Join("|", selection.MyTeam.Select(member => $"{member.CellId}:{member.Puuid}"));
             if (roster == _lastRoster && _cards.Controls.Count > 0 &&
-                DateTimeOffset.UtcNow - _lastRosterDataAt < TimeSpan.FromSeconds(30)) return;
+                DateTimeOffset.UtcNow - _lastRosterDataAt < TimeSpan.FromSeconds(HighPerformance ? 30 : 60)) return;
             _lastRoster = roster;
             var config = _settings.Load();
             _automation.Text = UiLanguage.IsEnglish
@@ -335,6 +347,7 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
             var cards = new List<AntdUI.Label>();
             try
             {
+                _ratingTip.RemoveAll();
                 ControlLifetime.ClearAndDispose(_cards);
                 foreach (var ally in allies)
                 {
@@ -355,7 +368,7 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
                 }
             }
             finally { _cards.ResumeLayout(); }
-            await Task.WhenAll(allies.Select((ally, index) => LoadAllyAsync(ally, text =>
+            await Task.WhenAll(allies.Select((ally, index) => LoadAllyAsync(ally, cards[index], text =>
             {
                 if (IsCurrentTracking(generation) && roster == _lastRoster && languageRevision == _languageRevision && !cards[index].IsDisposed)
                     cards[index].Text = text;
@@ -540,8 +553,15 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
         }
     }
 
+    internal void RefreshPerformanceRatings()
+    {
+        if (!_tracking || IsDisposed) return;
+        foreach (Control card in _cards.Controls)
+            if (!card.IsDisposed && card.Tag is Action refresh) refresh();
+    }
+
     /// <summary>加载单名队友的资料和近期表现信息。</summary>
-    private async Task<string> LoadAllyAsync(ChampionSelectionMember member, Action<string>? update = null)
+    private async Task<string> LoadAllyAsync(ChampionSelectionMember member, Label card, Action<string>? update = null)
     {
         if (string.IsNullOrWhiteSpace(member.Puuid)) return UiLanguage.IsEnglish
             ? "Anonymous ally\nWaiting for client data" : "未公开身份的队友\n等待客户端提供资料";
@@ -570,14 +590,30 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
             if (_analysisQueueId == 0 && string.IsNullOrWhiteSpace(_analysisMode)) { recent = UiLanguage.T("等待模式信息"); Publish(); return; }
             try
             {
-                var result = await new LOL_GameAssistant.Application.Matches.PlayerAnalysisCoordinator(_matches)
-                    .GetAsync(member.Puuid, _analysisQueueId, _analysisMode,
-                        LolGameModeNames.GetModeText(_analysisQueueId.ToString(), _analysisMode),
-                        token: _trackingCancellation?.Token ?? CancellationToken.None);
-                var assessment = result.Statistics.Assessment;
-                string rate = assessment.HasWinRate ? $"{assessment.WinRate:0.#}%" : "—";
-                recent = $"近50场{(assessment.UsesAllModes ? "各模式参考" : "同模式")} · KDA {(assessment.SampleSize > 0 ? assessment.Kda.ToString("0.00") : "—")} · 胜率 {rate}\n" +
-                    $"{RecentPerformanceLabelFormatter.GetText(assessment)} · {result.Snapshot.ScopeText}";
+                var session = PlayerHistorySession.Key;
+                var snapshot = await PlayerHistoryRepository.For(_matches).GetBatchAsync(member.Puuid,
+                    _trackingCancellation?.Token ?? CancellationToken.None, limit: MatchDataPolicy.LiveSummaryLimit);
+                if (card.IsDisposed || !snapshot.Available || snapshot.Data is not { } history) return;
+                card.Tag = (Action)UpdateRating;
+                UpdateRating();
+                void UpdateRating()
+                {
+                    if (card.IsDisposed || IsDisposed || !_tracking || session != PlayerHistorySession.Key) return;
+                    int champion = _lastSelection?.MyTeam.FirstOrDefault(m => m.Puuid == member.Puuid)?.ChampionId ?? member.ChampionId;
+                    var assessment = PlayerAnalysisCoordinator.Analyze(history, member.Puuid, _analysisQueueId, _analysisMode,
+                        LolGameModeNames.GetModeText(_analysisQueueId.ToString(), _analysisMode), champion).Assessment;
+                    bool en = UiLanguage.IsEnglish;
+                    string rate = assessment.HasWinRate ? $"{assessment.WinRate:0.#}%" : "—";
+                    string kda = assessment.SampleSize > 0 ? ChampSelectKdaAnnouncementBuilder.FormatKda(assessment.Kda) : "—";
+                    string grade = UiLanguage.T(RecentPerformanceLabelFormatter.GetText(assessment));
+                    if (assessment.HasEnoughSample) grade += $" {assessment.Score}";
+                    string scope = assessment.UsesAllModes ? (en ? "All modes" : "全模式参考") :
+                        (en ? $"{assessment.SampleSize} games" : $"同模式{assessment.SampleSize}场");
+                    string tag = assessment.Tags.Count > 0 ? " · " + UiLanguage.T(assessment.Tags[0]) : "";
+                    recent = $"KDA {kda} · {(en ? "WR" : "胜率")} {rate}\n{grade} · {scope}{tag}";
+                    _ratingTip.SetToolTip(card, en ? assessment.EnglishDetail : assessment.Detail);
+                    Publish();
+                }
             }
             catch { }
             Publish();

@@ -25,7 +25,11 @@ public partial class GameMain
                 _shell.CslolSkins as IFileSkinResourceInstaller,
                 _shell.PenguLocalLoader, _shell.PenguPlugin,
                 _clientFeatureService, _skinTools.InvalidateFileSkinCatalog, _clientVisualInitialization,
-                _penguStartupCheck, SetPenguUpdateAvailable);
+                _penguStartupCheck, SetPenguUpdateAvailable, pluginsDirectory =>
+                {
+                    PenguRegionalLoaders.RefreshInstalledPlugins(pluginsDirectory);
+                    _shell.PenguFirstRun.MarkInstalled();
+                });
             page.SetPenguUpdateAvailable(_penguUpdateAvailable);
             page.SelectCategory(_downloadCategory, _downloadGameId);
             return _downloads = page;
@@ -52,7 +56,14 @@ public partial class GameMain
             {
                 RuntimeDiagnostics.WriteException(error);
             }
-            SetPenguUpdateAvailable(PenguGiteeReleases.IsUpdateAvailable(installed?.ReleaseTag, latest.Tag));
+            string? pluginVersion = null;
+            if (latest.PluginVersion != null)
+            {
+                try { pluginVersion = _shell.PenguPlugin.Inspect().Version; }
+                catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException or System.Text.Json.JsonException)
+                { RuntimeDiagnostics.WriteException(error); }
+            }
+            SetPenguUpdateAvailable(DownloadCenterForm.HasPenguUpdate(installed, pluginVersion, latest));
             return latest;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return null; }

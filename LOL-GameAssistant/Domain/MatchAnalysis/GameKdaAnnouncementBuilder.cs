@@ -19,6 +19,7 @@ public static class GameKdaAnnouncementBuilder
         string scope = assessment.UsesAllModes ? "各模式" : "同模式";
         if (assessment.SampleSize <= 0) return $"{prefix} 近50场{scope}无样本，暂不测评。";
         string stats = $"近50场{scope}{assessment.SampleSize}场 KDA{FormatKda(assessment.Kda, 2)}";
+        if (assessment.IsReferenceOnly) return $"{prefix} {stats}，仅供参考，不作评级。";
         if (!assessment.HasEnoughSample) return $"{prefix} {stats}，样本不足，先别急着封神或判刑。";
         string remark = GameKdaRemarkLibrary.Select(assessment.Label, customRemarks);
         var placeholders = new Dictionary<string, string>

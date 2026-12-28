@@ -49,6 +49,7 @@ public sealed class MatchHistoryGame
     public int QueueId { get; set; }
     public int GameDuration { get; set; }
     public string EndOfGameResult { get; set; } = "";
+    public bool IsRemake { get; set; }
     public List<MatchIdentity> ParticipantIdentities { get; set; } = new();
 
     /// <summary>LCU 战绩列表每场只带回被查询玩家本人的参赛数据。</summary>
@@ -70,6 +71,7 @@ public static class MatchHistoryGameExtensions
         queueId = game.QueueId.ToString(),
         _queueId = game.QueueId.ToString(),
         endOfGameResult = game.EndOfGameResult,
+        IsRemake = game.IsRemake,
         gameCreationDate = game.GameCreation > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(game.GameCreation).ToString("O") : null,
         participants = game.Participants,
         participantIdentities = game.ParticipantIdentities.Select(p => new MatchParticipantIdentity { participantId = p.ParticipantId, player = p.Player }).ToList()
@@ -88,7 +90,10 @@ public static class MatchHistoryGameExtensions
     /// 否则客户端少返回一个字段就会让所有玩家一起退化成“数据不足”。
     /// </summary>
     public static bool IsCompletedGame(this MatchHistoryGame game) =>
+        !game.IsRemake &&
         !game.EndOfGameResult.StartsWith("Abort", StringComparison.OrdinalIgnoreCase) &&
+        !game.EndOfGameResult.Equals("Remake", StringComparison.OrdinalIgnoreCase) &&
+        !game.EndOfGameResult.StartsWith("Remake_", StringComparison.OrdinalIgnoreCase) &&
         !(game.GameDuration is > 0 and < MinimumCountedDurationSeconds);
 
     /// <summary>根据玩家身份找到对应的参赛者统计。</summary>
@@ -154,6 +159,7 @@ public sealed class MatchDetail
     public string PlatformId { get; set; } = "";
     public bool IsCrossRegion { get; set; }
     public string endOfGameResult { get; set; } = "";
+    public bool IsRemake { get; set; }
     public long GameId { get; set; }
     public string? gameCreationDate { get; set; }
     public int gameDuration { get; set; }
@@ -206,7 +212,38 @@ public sealed class MatchParticipant
     public int Spell1Id { get; set; }
     public int Spell2Id { get; set; }
     public int teamId { get; set; }
+    /// <summary>该场历史对局的分路。来源不明时留空，不按英雄或召唤师技能猜测。</summary>
+    public string Position { get; set; } = "";
     public MatchParticipantStats? stats { get; set; }
+
+    internal static string ResolvePosition(string? teamPosition, string? individualPosition, string? lane, string? role,
+        string? timelineLane, string? timelineRole)
+    {
+        static string Direct(string? value) => value?.Trim().ToUpperInvariant() switch
+        {
+            "TOP" => "TOP",
+            "JUNGLE" => "JUNGLE",
+            "MIDDLE" or "MID" => "MIDDLE",
+            "BOTTOM" or "BOT" or "ADC" => "BOTTOM",
+            "UTILITY" or "SUPPORT" => "UTILITY",
+            _ => ""
+        };
+
+        // 旧时间线以 BOTTOM 表示整条下路，必须有角色字段才能区分双人组。
+        static string FromLane(string? lane, string? role) => (lane?.Trim().ToUpperInvariant(), role?.Trim().ToUpperInvariant()) switch
+        {
+            ("TOP", "SOLO") => "TOP",
+            ("MID" or "MIDDLE", "SOLO") => "MIDDLE",
+            ("JUNGLE", "NONE" or "JUNGLE" or "SOLO") => "JUNGLE",
+            ("BOT" or "BOTTOM", "DUO_CARRY" or "ADC") => "BOTTOM",
+            ("BOT" or "BOTTOM" or "SUPPORT", "DUO_SUPPORT" or "SUPPORT" or "UTILITY") => "UTILITY",
+            _ => ""
+        };
+        string position = Direct(teamPosition);
+        if (position.Length == 0) position = Direct(individualPosition);
+        if (position.Length == 0) position = FromLane(lane, role);
+        return position.Length == 0 ? FromLane(timelineLane, timelineRole) : position;
+    }
 }
 
 /// <summary>本项目战绩展示和评测所需的稳定统计字段。</summary>
@@ -247,8 +284,33 @@ public sealed class MatchParticipantStats
     public bool HasFarmResult { get; set; }
     public bool HasDamageResult { get; set; }
     public bool HasVisionResult { get; set; }
+    public bool HasDamageTakenResult { get; set; }
+    public bool HasHealResult { get; set; }
+    public bool HasControlResult { get; set; }
+    public bool HasGoldResult { get; set; }
+    /// <summary>仅认参赛者本人的明确离开或挂机标记，不能从低 KDA 或队伍投降推断。</summary>
+    public bool WasAfk { get; set; }
+    /// <summary>斗魂竞技场小队名次，0 和未提供均无效。</summary>
+    public int? Placement { get; set; }
+    /// <summary>对地图目标的伤害。缺失与明确返回零分开保存。</summary>
+    public int? DamageDealtToObjectives { get; set; }
     public List<int> AugmentIds { get; set; } = new();
     public List<int> RuneIds { get; set; } = new();
+
+    internal void SetContributionStats(int? damageTaken, int? heal, int? control, int? gold, int? objectiveDamage,
+        int? subteamPlacement, int? placement)
+    {
+        HasDamageTakenResult = damageTaken >= 0;
+        HasHealResult = heal >= 0;
+        HasControlResult = control >= 0;
+        HasGoldResult = gold >= 0;
+        totalDamageTaken = HasDamageTakenResult ? damageTaken.GetValueOrDefault() : 0;
+        totalHeal = HasHealResult ? heal.GetValueOrDefault() : 0;
+        totalTimeCrowdControlDealt = HasControlResult ? control.GetValueOrDefault() : 0;
+        goldEarned = HasGoldResult ? gold.GetValueOrDefault() : 0;
+        DamageDealtToObjectives = objectiveDamage >= 0 ? objectiveDamage : null;
+        Placement = subteamPlacement > 0 ? subteamPlacement : placement > 0 ? placement : null;
+    }
 }
 
 /// <summary>战绩读模型的业务计算与模式名称规则。</summary>

@@ -7,7 +7,8 @@ internal static class CompletePlayerHistoryRefresh
 {
     internal static async Task<CompletePlayerHistorySnapshot> ReadAsync(IMatchHistoryService source, string puuid,
         MatchHistoryResponse? seed, CompletePlayerHistorySnapshot? cached,
-        Action<MatchHistoryResponse> progress, CancellationToken token, DateTimeOffset? now = null)
+        Action<MatchHistoryResponse> progress, CancellationToken token, DateTimeOffset? now = null,
+        bool prefetchPages = true)
     {
         var time = now ?? DateTimeOffset.UtcNow;
         MatchHistoryResponse? result = null;
@@ -20,7 +21,8 @@ internal static class CompletePlayerHistoryRefresh
         if (result == null)
         {
             // 对齐失败时连头部也重新读取，避免刚结束对局时两分钟摘要缓存仍是旧索引。
-            result = await CompletePlayerHistoryReader.ReadAsync(source, puuid, fullScan ? seed : null, progress, token).ConfigureAwait(false);
+            result = await CompletePlayerHistoryReader.ReadAsync(source, puuid, fullScan ? seed : null, progress,
+                token, prefetchPages).ConfigureAwait(false);
             fullScan = true;
         }
         token.ThrowIfCancellationRequested();

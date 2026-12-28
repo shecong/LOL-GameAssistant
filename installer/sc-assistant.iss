@@ -14,7 +14,7 @@ AppCopyright=Copyright © 2026 shecong and project contributors
 VersionInfoCopyright=Copyright © 2026 shecong and project contributors
 VersionInfoVersion={#AppVersion}.0
 VersionInfoCompany={#Publisher}
-VersionInfoDescription=sc Assistant Setup
+VersionInfoDescription={#AppName} 安装程序
 DefaultDirName={autopf}\{#AppName}
 DisableDirPage=no
 UsePreviousAppDir=yes
@@ -53,8 +53,8 @@ english.WizardInfoBefore=Copyright Notice
 [CustomMessages]
 chinesesimp.CreateDesktopShortcut=创建桌面快捷方式
 english.CreateDesktopShortcut=Create a desktop shortcut
-chinesesimp.LaunchAssistant=启动 sc助手
-english.LaunchAssistant=Launch sc Assistant
+chinesesimp.LaunchAssistant=启动 {#AppName}
+english.LaunchAssistant=Launch {#AppName}
 chinesesimp.RuntimeTitle=正在准备 .NET 桌面运行时
 english.RuntimeTitle=Preparing the .NET Desktop Runtime
 chinesesimp.RuntimeDescription=本机缺少所需版本，正在从微软下载并校验。
@@ -68,6 +68,13 @@ english.RuntimeMissing=The required runtime was not detected after installation.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopShortcut}"
+
+[InstallDelete]
+; Only retire files shipped by previous assistant installers. Pengu's live plugins are managed separately.
+Type: files; Name: "{app}\Tools\PenguPlugin\index.js"
+Type: files; Name: "{app}\Tools\PenguPlugin\pengu.yml"
+Type: files; Name: "{app}\Tools\PenguPlugin\README.md"
+Type: dirifempty; Name: "{app}\Tools\PenguPlugin"
 
 [Files]
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

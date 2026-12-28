@@ -45,6 +45,7 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
 
     private readonly bool _connectToGame;
     private bool _heartbeatRunning;
+    private long _heartbeatRetryAt;
 
     internal NativeGameOverlayBridge(bool connectToGame)
     {
@@ -65,6 +66,34 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
 
     private void Heartbeat()
     {
+        // 线程池定时器没有 WinForms 的异常处理。共享帧暂时不可用时退避，避免异常逃出回调。
+        if (Environment.TickCount64 < Volatile.Read(ref _heartbeatRetryAt)) return;
+        try { RefreshHeartbeat(); }
+        catch (Exception error)
+        {
+            Volatile.Write(ref _heartbeatRetryAt, Environment.TickCount64 + 2000);
+            Report("心跳失败", error.Message, error);
+        }
+    }
+
+    private static void Report(string status, string detail, Exception? error = null)
+    {
+        try
+        {
+            RuntimeDiagnostics.Report("游戏覆盖层", status, detail);
+            if (error != null) RuntimeDiagnostics.WriteException(error);
+        }
+        catch { /* 诊断回调本身不能中断定时器或吞掉已读取的扫描指令。 */ }
+    }
+
+    private static async Task ObserveConnectionAsync(Task connection)
+    {
+        try { await connection.ConfigureAwait(false); }
+        catch (Exception error) { Report("连接回调失败", error.Message, error); }
+    }
+
+    private void RefreshHeartbeat()
+    {
         lock (_gate)
         {
             if (_disposed) return;
@@ -72,7 +101,7 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
             { _panels.Remove(kind); _panelsDirty = true; }
             // connectToGame:false 只发布帧、不找游戏进程；这里漏判会让直连心跳把注入的会话换掉。
             if (_connectToGame && (_enabled || _panels.Count > 0) && Environment.TickCount64 >= _nextLookup && Interlocked.CompareExchange(ref _connecting, 1, 0) == 0)
-            { _nextLookup = Environment.TickCount64 + 2000; _ = Task.Run(ConnectAsync); }
+            { _nextLookup = Environment.TickCount64 + 2000; _ = ObserveConnectionAsync(Task.Run(ConnectAsync)); }
             Flush();
             UpdateHeartbeat();
         }
@@ -299,8 +328,8 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
                 int command = session.View.ReadInt32(32);
                 session.View.Write(32, 0);
                 int status = session.View.ReadInt32(12);
-                if (status == 2) RuntimeDiagnostics.Report("游戏覆盖层", "已渲染", "推荐已绘制到游戏 DX11 帧；鼠标移入面板即可操作");
-                else if (status < 0) RuntimeDiagnostics.Report("游戏覆盖层", "失败", $"原生渲染状态 {status}，未激活桌面窗口");
+                if (status == 2) Report("已渲染", "推荐已绘制到游戏 DX11 帧；鼠标移入面板即可操作");
+                else if (status < 0) Report("失败", $"原生渲染状态 {status}，未激活桌面窗口");
                 return command;
             }
             finally { session.Mutex.ReleaseMutex(); }
@@ -338,7 +367,7 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
             string dll = Path.Combine(directory, "sc-game-overlay.dll");
             if (!File.Exists(host) || !File.Exists(dll))
             {
-                RuntimeDiagnostics.Report("游戏覆盖层", "未安装", "缺少 Tools/GameOverlay 原生模块，请运行 native/GameOverlay/build.ps1 后重新构建");
+                Report("未安装", "缺少 Tools/GameOverlay 原生模块，请运行 native/GameOverlay/build.ps1 后重新构建");
                 return;
             }
             directory = GameOverlayRuntimeFiles.Prepare(directory);
@@ -383,16 +412,16 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
             if (process.ExitCode != 0)
             {
                 lock (_gate) { if (_session == session) { session.Failed = true; session.View.Write(8, 0); } }
-                RuntimeDiagnostics.Report("游戏覆盖层", "加载失败", $"退出码 {process.ExitCode}：{detail}；本局不再自动加载");
+                Report("加载失败", $"退出码 {process.ExitCode}：{detail}；本局不再自动加载");
             }
-            else RuntimeDiagnostics.Report("游戏覆盖层", "已接入", "等待游戏提交 DX11 帧");
+            else Report("已接入", "等待游戏提交 DX11 帧");
         }
         catch (OperationCanceledException)
         {
             MarkFailed(connectingSession);
-            if (!_lifetime.IsCancellationRequested) RuntimeDiagnostics.Report("游戏覆盖层", "加载超时", "加载器未在 12 秒内完成，本局不再自动加载");
+            if (!_lifetime.IsCancellationRequested) Report("加载超时", "加载器未在 12 秒内完成，本局不再自动加载");
         }
-        catch (Exception ex) { MarkFailed(connectingSession); RuntimeDiagnostics.Report("游戏覆盖层", "加载失败", ex.Message); }
+        catch (Exception ex) { MarkFailed(connectingSession); Report("加载失败", ex.Message); }
         finally { lock (_gate) { _loader = null; } Interlocked.Exchange(ref _connecting, 0); }
     }
 
@@ -548,7 +577,7 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
             _lifetime.Cancel();
             try { if (_loader is { HasExited: false }) _loader.Kill(); }
             catch (InvalidOperationException) { }
-            catch (System.ComponentModel.Win32Exception ex) { RuntimeDiagnostics.WriteException(ex); }
+            catch (System.ComponentModel.Win32Exception ex) { Report("停止加载器失败", ex.Message, ex); }
             _panels.Clear(); _lastFrame = null;
             _activeGame?.Dispose(); _activeGame = null;
             _session?.Dispose(); _session = null;

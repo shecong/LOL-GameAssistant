@@ -7,14 +7,16 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <OcrIncludeBenchmarkModels>true</OcrIncludeBenchmarkModels>
   </PropertyGroup>
+  <Import Project="../../build/OcrModels.targets" />
   <ItemGroup>
     <PackageReference Include="Sdcb.SimdPaddleOCR" Version="$(SimdPaddleOcrVersion)" />
     <PackageReference Include="Sdcb.SimdPaddleOCR.Models.ChineseV6Tiny" Version="$(SimdPaddleOcrModelsVersion)" />
-    <PackageReference Include="Sdcb.SimdPaddleOCR.Models.ChineseV6Small" Version="$(SimdPaddleOcrModelsVersion)" />
     <Compile Include="../../LOL-GameAssistant/Domain/GameData/AugmentNameMatcher.cs" Link="AugmentNameMatcher.cs" />
     <Compile Include="../../LOL-GameAssistant/Infrastructure/GameData/AugmentImageRecognizer.cs" Link="AugmentImageRecognizer.cs" />
     <Compile Include="../../LOL-GameAssistant/Infrastructure/GameData/AugmentOcrEngine.cs" Link="AugmentOcrEngine.cs" />
+    <Compile Include="../../LOL-GameAssistant/Infrastructure/GameData/OcrModelFiles.cs" Link="OcrModelFiles.cs" />
     <Compile Include="../../LOL-GameAssistant/Application/GameData/IAugmentScanner.cs" Link="IAugmentScanner.cs" />
   </ItemGroup>
 </Project>

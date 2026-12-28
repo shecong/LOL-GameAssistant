@@ -31,13 +31,61 @@ Bootstrap（单实例协调、装配接口与实现）
 | --- | --- |
 | `Home`、`About` | 首页、关于页 |
 | `ChampionSelect`、`Coaching` | 选人伴随窗、出装对比、符文预设、教练建议及增幅复核 |
-| `LiveGame`、`Overlays` | 实时对局、玩家卡片、局内浮窗及 `JungleRoute` 路线地图 |
+| `LiveGame`、`Overlays` | 实时对局、`LiveGame/Players` 玩家卡片、`LiveGame/Layout` 对局工作区、局内浮窗及 `JungleRoute` 路线地图 |
 | `MatchHistory` | 战绩卡片、回放管理、`Query` 查询页及 `Details` 详情窗 |
 | `Social` | 好友、休息室和组队 |
 | `ClientTools` | 客户端工具、备份、缓存、`Pengu` 插件及 `Rewards` 奖励商店 |
 | `Skins`、`Downloads` | 换肤页面、下载中心和软件更新 |
 | `Settings`、`Diagnostics` | 设置、账号、快捷喊话、日志及诊断 |
 | `Shared` | 多个页面共用的基础控件 |
+
+## 按功能定位源码
+
+解决方案入口为 `LOL-GameAssistant.slnx`，桌面项目为 `LOL-GameAssistant/LOL-GameGUI.csproj`。下表中的路径相对于桌面项目。子目录用于组织源码，保留 `LOL_GameAssistant.Helper` 和 `LOL_GameAssistant.Infrastructure.LeagueClient` 命名空间。
+
+| 要修改的功能 | 目录 |
+| --- | --- |
+| 通用控件行为、滚动、消息提示、页面生命周期和窗口布局 | `Helper/UI` |
+| 界面语言、主题、配色、图标和壁纸 | `Helper/Appearance` |
+| 系统窗口、任务栏、快捷键及 Windows 权限 | `Helper/Windows` |
+| HTTP、WebSocket 和流量统计 | `Helper/Network` |
+| 启动诊断、运行日志和界面耗时 | `Helper/Diagnostics` |
+| 版本检查、更新提示和安装流程 | `Helper/Updates` |
+| 客户端启动、连接、请求和游戏阶段事件 | `Infrastructure/LeagueClient` 根目录 |
+| TCLS 登录与本地账号 | `Infrastructure/LeagueClient/Tcls` |
+| 客户端工具、奖励领取、魄罗商店及回放文件 | `Infrastructure/LeagueClient/ClientFeatures` |
+| 符文、装备、OP.GG 推荐及应用结果校验 | `Infrastructure/LeagueClient/Builds` |
+| 战绩、排位、玩家资料和缓存 | `Infrastructure/LeagueClient/PlayerData` |
+| 选人会话、选人聊天及皮肤资源 | `Infrastructure/LeagueClient/ChampionSelect` |
+| 好友、组队、大厅和喊话 | `Infrastructure/LeagueClient/Social` |
+| 本地对线知识、游戏内实时数据 | `Infrastructure/Coaching/LocalLaneKnowledgeReader.cs`、`Infrastructure/LiveGame/LocalLiveClientDataReader.cs` |
+
+同一分部类的文件放在同一目录，例如 `LcuClientFeatureService*.cs` 均在 `ClientFeatures`。移动文件时，检查 `Directory.Build.targets` 中的设计器路径，以及测试和工具项目的 `Compile Include`。测试项目通过 `Link` 展示外部源码时，沿用主项目中的相对路径。
+
+### 设置与实时对局
+
+- `BaseViewForm/Settings/SettingForm.cs` 保留构造、字段和配置加载。页面导航、通用布局、外观、客户端、选人、喊话和推荐页分别放在同目录的 `SettingForm.Navigation.cs`、`SettingForm.SegmentControls.cs`、`SettingForm.Appearance.cs`、`SettingForm.Client.cs`、`SettingForm.ChampionSelection.cs`、`SettingForm.Shout.cs`、`SettingForm.Ai.cs`。
+- `BaseViewForm/LiveGame/LiveGameForm.Roster.cs` 负责队伍名单与预加载，`LiveGameForm.Premades.cs` 负责组队信息，`LiveGameForm.CardLayout.cs` 负责经典卡片布局。工作区布局在 `Layout/LiveGameWorkspace*.cs`。
+- `BaseViewForm/LiveGame/Players` 包含玩家卡片的窗体、设计器和资源。战绩读取、重试和展示在 `LivePlayerForm.History.cs`，评级和结果通知在 `LivePlayerForm.Rating.cs`，评分规则仍由 `Domain/MatchAnalysis` 管理。
+- `Entity/SettingConfig.cs` 与 `Entity/FavoritePlayer.cs` 保存兼容旧版的数据结构。对应的 JSON 读写在 `Infrastructure/Settings/SettingCache.cs` 和 `Infrastructure/Players/FavoriteStore.cs`。这两个存储类沿用 `LOL_GameAssistant.Entity` 命名空间，旧版文件名、备份与读取顺序保持兼容。
+
+### 换肤、工具和测试
+
+`Infrastructure/Skins` 下的源码保留 `LOL_GameAssistant.Infrastructure.Skins` 命名空间。已有的 `Wad` 子目录及其命名空间保持原样。
+
+| 目录 | 职责 |
+| --- | --- |
+| `InGame` | 游戏内换肤服务、通信和状态诊断 |
+| `FileSkin` | 游戏外文件换肤、资源检查、下载与偏好 |
+| `Foreign` | 外服换肤 |
+| `ChampionSelect` | 选人阶段的选择、状态与联动 |
+| `SkinPacks` | 皮肤包生成、读取和检查 |
+| `Wad` | WAD 文件处理 |
+| `Shared` | 模式间共用的历史、归属、热度和选择逻辑 |
+
+仓库根目录下的 `LOL-GameAssistant.Tests` 和 `LOL-GameAssistant.UiTests` 按功能分目录。测试类保留原命名空间，UI 测试的程序集配置保留在项目根目录。独立工具 `tools/SkinAudit/SkinAudit.csproj` 单独链接部分换肤源码。
+
+发布、资源和诊断脚本的原入口继续可用，具体位置见[工具目录](../tools/README.md)。`.artifacts` 用于本机生成物，随仓库提供的工具依赖存放在 `tools/vendor/python-deps`。
 
 ## 已迁移的关键用例
 

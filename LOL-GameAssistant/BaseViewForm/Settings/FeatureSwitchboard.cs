@@ -244,8 +244,8 @@ internal sealed class FeatureSwitchboard : UserControl, IThemeAware
         if (_busy || !_canApplyAll() || FindForm() is not { } owner) return;
         string title = enabled ? "全部开启" : "全部关闭";
         string prompt = enabled
-            ? "开启所有当前可用的开关，不受筛选影响。这可能启动对局自动化、喊话、换肤或恢复联网权限。是否继续？"
-            : "关闭所有当前可用的开关，不受筛选影响。这也会关闭可选模块的联网权限，基础功能会保留。是否继续？";
+            ? "开启所有可用开关，不受筛选影响。将使用高性能模式和综合评分，还可能启用对局自动化、喊话、换肤或恢复联网权限。是否继续？"
+            : "关闭所有可用开关，不受筛选影响。将切换到节能模式和传统 KDA 评分，并关闭可选模块的联网权限。基础功能会保留。是否继续？";
         if (MessageBox.Show(owner, UiLanguage.T(prompt), UiLanguage.T(title),
             MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
 

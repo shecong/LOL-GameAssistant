@@ -16,7 +16,7 @@ public static class MatchHonorCalculator
 
     public static MatchHonors ForPlayer(MatchDetail game, MatchParticipant? player) => Calculate(
         game.participants, player, game.HasFullParticipants,
-        !game.endOfGameResult.StartsWith("Abort", StringComparison.OrdinalIgnoreCase) && !(game.gameDuration is > 0 and < 300));
+        !game.IsRemake && !game.endOfGameResult.StartsWith("Abort", StringComparison.OrdinalIgnoreCase) && !(game.gameDuration is > 0 and < 300));
 
     private static MatchHonors Calculate(IReadOnlyList<MatchParticipant> players, MatchParticipant? player, bool full, bool completed)
     {

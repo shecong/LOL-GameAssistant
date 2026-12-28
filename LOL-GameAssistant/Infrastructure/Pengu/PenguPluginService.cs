@@ -8,13 +8,12 @@ namespace LOL_GameAssistant.Infrastructure.Pengu;
 /// <summary>仅管理本插件的已知文件；其他插件与用户文件均保留。</summary>
 public sealed record PenguClientRuntime(bool ClientRunning, string? LoaderDirectory, string? Error = null);
 
-public sealed class PenguPluginService(string bundleDirectory, string settingsFile,
+public sealed class PenguPluginService(Func<string> releaseDirectory, string settingsFile,
     Func<string, PenguClientRuntime>? runtimeProbe = null,
-    Func<string, PenguLoaderActivation>? activationProbe = null,
-    Func<string>? bundleProvider = null) : IPenguPluginService
+    Func<string, PenguLoaderActivation>? activationProbe = null) : IPenguPluginService
 {
     public const string PluginId = "lol-game-assistant-visuals";
-    private static readonly string[] Payload = ["index.js", "pengu.yml", "README.md"];
+    internal static readonly IReadOnlyList<string> Payload = ["index.js", "pengu.yml", "README.md"];
     private static readonly string[] InstalledFiles = [.. Payload, "index.js.disabled"];
     private static readonly string[] ManagedFiles = [.. InstalledFiles, "runtime.json"];
     public string PluginsDirectory { get; private set; } = ReadDirectory(settingsFile);
@@ -24,7 +23,7 @@ public sealed class PenguPluginService(string bundleDirectory, string settingsFi
         string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory.Trim().Trim('"')));
         if (!Path.GetFileName(root).Equals("plugins", StringComparison.OrdinalIgnoreCase) &&
             (File.Exists(Path.Combine(root, "core.dll")) || Directory.Exists(Path.Combine(root, "plugins")))) root = Path.Combine(root, "plugins");
-        if (!Directory.Exists(root)) throw new InvalidOperationException("请选择 Pengu Loader 下已存在的 plugins 文件夹，或包含它的 Loader 目录。");
+        if (!Directory.Exists(root)) throw new InvalidOperationException("插件目录缺失，请在下载中心从 Gitee 重新安装视觉组件。");
         EnsureRegularPath(root);
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(settingsFile))!);
         AtomicWrite(settingsFile, JsonSerializer.Serialize(root));
@@ -33,7 +32,7 @@ public sealed class PenguPluginService(string bundleDirectory, string settingsFi
 
     public PenguPluginStatus Inspect()
     {
-        if (string.IsNullOrEmpty(PluginsDirectory)) return new(false, false, false, "请选择 Pengu Loader 的 plugins 目录。");
+        if (string.IsNullOrEmpty(PluginsDirectory)) return new(false, false, false, "请在下载中心从 Gitee 安装视觉组件。");
         string target = Target();
         if (!Directory.Exists(target)) return new(false, false, false, "尚未安装客户端视觉插件。");
         bool enabled = File.Exists(Path.Combine(target, "index.js"));
@@ -122,7 +121,7 @@ public sealed class PenguPluginService(string bundleDirectory, string settingsFi
                 ? "Loader 已激活，但当前客户端尚未检测到 Loader 模块。请完整重启 LOL 客户端；若重启后仍未加载，再检查客户端兼容性。"
                 : "当前客户端未检测到 Loader 模块。请在本软件激活客户端加载，然后完整退出、重新启动客户端。");
         else if (!Path.TrimEndingDirectorySeparator(runtime.LoaderDirectory).Equals(loaderDirectory, StringComparison.OrdinalIgnoreCase))
-            lines.Add("客户端加载的是另一目录的 Loader。请将插件目录改为上述 Loader 下的 plugins，重新安装插件并重启客户端。");
+            lines.Add("客户端加载的是另一目录的 Loader。请在下载中心从 Gitee 安装或更新视觉组件，并重启客户端。");
         else if (!disk.Loaded)
             lines.Add("Loader 模块已加载，但这不代表视觉插件已显示。请更新视觉组件并重启客户端；未收到状态回传时，还不能确认视觉组件已运行。");
         else lines.Add("已确认插件回传状态；实际角标还需进入选人页面查看。");
@@ -172,7 +171,8 @@ public sealed class PenguPluginService(string bundleDirectory, string settingsFi
         string target = Target();
         // The client can write a heartbeat after uninstalling the entry files.
         string? installed = InstalledFiles.Any(name => File.Exists(Path.Combine(target, name))) ? VerifyOwned(target) : null;
-        var (source, version) = SelectBundle();
+        string source = releaseDirectory();
+        string version = ValidateSource(source);
         // 保留更高版本和带自定义版本号的安装。旧版清单可能没有版本号，仍允许修复。
         if (installed != null && (!Version.TryParse(installed, out var current) ||
             !Version.TryParse(version, out var incoming) || incoming < current)) return;
@@ -188,20 +188,17 @@ public sealed class PenguPluginService(string bundleDirectory, string settingsFi
             AtomicWrite(Path.Combine(target, name == "index.js" ? entry : name), content);
     }
 
-    private (string Directory, string? Version) SelectBundle()
+    internal static string ValidateSource(string directory)
     {
-        static bool Complete(string path) => Payload.All(name => File.Exists(Path.Combine(path, name)));
-
-        string? local = bundleProvider?.Invoke();
-        if (string.IsNullOrWhiteSpace(local) || !Complete(local))
-            return (bundleDirectory, VerifyOwned(bundleDirectory));
-
-        // Loader 的发行包可能滞后于助手。仅当随应用发布的插件明确更新时才优先使用它。
-        string? localVersion = VerifyOwned(local);
-        if (Version.TryParse(localVersion, out var provided) && Complete(bundleDirectory) &&
-            Version.TryParse(VerifyOwned(bundleDirectory), out var bundled) && bundled > provided)
-            return (bundleDirectory, bundled.ToString());
-        return (local, localVersion);
+        foreach (string name in Payload)
+        {
+            string file = Path.Combine(directory, name);
+            EnsureRegularPath(file);
+            if (!File.Exists(file)) throw new InvalidDataException("Gitee 插件文件缺失，请在下载中心重新安装。");
+        }
+        string? version = VerifyOwned(directory);
+        if (!Version.TryParse(version, out _)) throw new InvalidDataException("Gitee 插件版本号无效。");
+        return version;
     }
 
     public void SetEnabled(bool enabled)
@@ -249,7 +246,7 @@ public sealed class PenguPluginService(string bundleDirectory, string settingsFi
     private string Target()
     {
         if (string.IsNullOrWhiteSpace(PluginsDirectory) || !Directory.Exists(PluginsDirectory))
-            throw new InvalidOperationException("插件目录不存在，请重新选择 Pengu Loader 的 plugins 文件夹。");
+            throw new InvalidOperationException("插件目录不存在，请在下载中心从 Gitee 重新安装视觉组件。");
         EnsureRegularPath(PluginsDirectory);
         string target = Path.Combine(PluginsDirectory, PluginId);
         EnsureRegularPath(target);
@@ -264,7 +261,7 @@ public sealed class PenguPluginService(string bundleDirectory, string settingsFi
         string[] metadata = File.Exists(manifest) ? File.ReadAllLines(manifest) : [];
         if (!metadata.Any(line => line.Trim() == $"id: {PluginId}") ||
             !File.Exists(entry) || !File.ReadAllText(entry).Contains("lol-game-assistant-visual-root", StringComparison.Ordinal))
-            throw new InvalidOperationException("同名目录不是可识别的助手插件，未覆盖其中的文件。请另选 Loader 目录或手动检查。");
+            throw new InvalidOperationException("无法识别同名目录中的助手插件，已保留原文件。请检查该目录。");
         const string prefix = "version:";
         string? version = metadata.FirstOrDefault(line => line.StartsWith(prefix, StringComparison.Ordinal))?[prefix.Length..].Trim().Trim('"', '\'');
         return version is { Length: > 0 and <= 64 } ? version : null;

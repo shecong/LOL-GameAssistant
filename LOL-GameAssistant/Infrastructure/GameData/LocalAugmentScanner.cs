@@ -14,46 +14,33 @@ public sealed class LocalAugmentScanner : IAugmentScanner, IAugmentScannerWarmup
     public LocalAugmentScanner(IGameOverlayBridge? overlay = null) => _overlay = overlay;
 
     private static readonly SemaphoreSlim ScanGate = new(1, 1);
-    private static readonly AugmentOcrEngine Engine = new();
-
-    static LocalAugmentScanner()
-    {
-        // Wait for any in-flight scan before releasing model sessions at shutdown.
-        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
-        {
-            ScanGate.Wait();
-            try { Engine.Dispose(); }
-            finally { ScanGate.Release(); }
-        };
-    }
 
     void IAugmentScannerWarmup.WarmUp()
     {
-        if (Engine.IsLoaded) return;
-        _ = Task.Run(() =>
-        {
-            try { Engine.GetOrCreate(); }
-            catch (ObjectDisposedException) { } // Application exit won the race.
-            catch (Exception ex)
-            {
-                // An unsuccessful preload leaves the model empty for the actual scan to retry.
-                RuntimeDiagnostics.Report("增幅 OCR", "预加载失败", ex.Message);
-            }
-        });
+        if (OcrModelFiles.GetStatus().IsAvailable) GameOcrClient.WarmUp();
     }
 
     /// <summary>执行本机强化选项识别。</summary>
     public async Task<AugmentScanResult> ScanAsync(CancellationToken cancellationToken = default)
     {
-        await AugmentCatalog.RefreshAsync(cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (OcrModelFiles.GetStatus() is { IsAvailable: false } models)
+            return new AugmentScanResult([], models.Message);
+        // 先取当前帧。远端对照表超时不能让点击后等待数秒再截取已变化的画面。
+        _ = AugmentCatalog.RefreshAsync();
         // Reuse one model pipeline without overlapping scans. Cancellation also applies while queued.
         await ScanGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             using var capture = _overlay == null ? null : await CaptureWhenReadyAsync(_overlay, cancellationToken).ConfigureAwait(false);
             if (_overlay != null && capture == null)
-                return new AugmentScanResult([], "游戏覆盖层尚未就绪，请查看运行诊断中的「游戏覆盖层」状态。");
+                return new AugmentScanResult([], "[OCR-02] 游戏覆盖层尚未就绪，请保持游戏在前台后重试。");
             return await Task.Run(() => Scan(cancellationToken, capture), cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not (OperationCanceledException or AugmentScanException))
+        {
+            string detail = ex is TimeoutException or InvalidOperationException ? ex.Message : "请保持游戏在前台后重试。";
+            throw new AugmentScanException($"[OCR-02] 游戏取图失败。{detail}", ex);
         }
         finally { ScanGate.Release(); }
     }
@@ -73,7 +60,7 @@ public sealed class LocalAugmentScanner : IAugmentScanner, IAugmentScannerWarmup
     }
 
     /// <summary>截取游戏窗口中的强化卡片区域并在本机执行 OCR 识别。</summary>
-    private static AugmentScanResult Scan(CancellationToken cancellationToken, GameOverlayCapture? capture)
+    private static async Task<AugmentScanResult> Scan(CancellationToken cancellationToken, GameOverlayCapture? capture)
     {
         cancellationToken.ThrowIfCancellationRequested();
         Rectangle game = GetGameBounds(out int gameProcessId);
@@ -87,15 +74,13 @@ public sealed class LocalAugmentScanner : IAugmentScanner, IAugmentScannerWarmup
         if (screenshot != null)
             using (Graphics graphics = Graphics.FromImage(screenshot))
                 graphics.CopyFromScreen(region.Location, Point.Empty, region.Size);
-        var catalog = AugmentCatalog.GetAll();
-        // ARAMKit's Mayhem stats use 1000+ IDs. The catalog also contains Arena-only
-        // entries below 1000, which otherwise produce false OCR matches.
-        var mayhemCatalog = catalog.Where(item => item.Id >= 1000).ToArray();
-        (int Id, string Name)[] names = mayhemCatalog.Select(item => (item.Id, item.Name))
+        // Mayhem IDs start at 1000. Exclude Arena-only entries from OCR matches.
+        var mayhemCatalog = AugmentCatalog.GetAll().Where(item => item.Id >= 1000).ToArray();
+        var names = mayhemCatalog.Select(item => new GameOcrWorker.Label(item.Id, item.Name))
             .Concat(mayhemCatalog.Where(item => !string.IsNullOrWhiteSpace(item.EnglishName))
-                .Select(item => (item.Id, item.EnglishName!))).ToArray();
-        var engine = Engine.GetOrCreate();
-        return AugmentImageRecognizer.Recognize(capture?.Image ?? screenshot!, capture?.GameSize ?? game.Size, engine, names, cancellationToken);
+                .Select(item => new GameOcrWorker.Label(item.Id, item.EnglishName!))).ToArray();
+        return await GameOcrClient.ScanAsync(capture?.Image ?? screenshot!, capture?.GameSize ?? game.Size,
+            names, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>读取游戏窗口的客户区位置与尺寸。</summary>

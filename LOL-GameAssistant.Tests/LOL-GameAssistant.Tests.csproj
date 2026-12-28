@@ -7,30 +7,31 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\LOL-GameAssistant\Application\Skins\ICslolSkinService.cs" Link="Application\Skins\ICslolSkinService.cs" />
+    <Compile Include="..\LOL-GameAssistant\Application\Skins\FileSkinResourceModes.cs" Link="Application\Skins\FileSkinResourceModes.cs" />
     <Compile Include="..\LOL-GameAssistant\Application\Skins\FileSkinBrowserModel.cs" Link="Application\Skins\FileSkinBrowserModel.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\FileSkinPreferencesStore.cs" Link="Infrastructure\Skins\FileSkinPreferencesStore.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\CslolSkinNames.cs" Link="Infrastructure\Skins\CslolSkinNames.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\CslolChampionSearch.cs" Link="Infrastructure\Skins\CslolChampionSearch.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\FileSkin\FileSkinPreferencesStore.cs" Link="Infrastructure\Skins\FileSkin\FileSkinPreferencesStore.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\FileSkin\CslolSkinNames.cs" Link="Infrastructure\Skins\FileSkin\CslolSkinNames.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\FileSkin\CslolChampionSearch.cs" Link="Infrastructure\Skins\FileSkin\CslolChampionSearch.cs" />
     <EmbeddedResource Include="..\LOL-GameAssistant\Resources\cslol-champion-search.json" LogicalName="LOL_GameAssistant.Resources.CslolChampionSearch.json" WithCulture="false" />
     <EmbeddedResource Include="..\LOL-GameAssistant\Resources\cslol-names.zh-CN.json" LogicalName="LOL_GameAssistant.Resources.CslolNamesZhCN.json" WithCulture="false" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\CslolSkinService.cs" Link="Infrastructure\Skins\CslolSkinService.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\CslolSkinService.ChampionBase.cs" Link="Infrastructure\Skins\CslolSkinService.ChampionBase.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinPackKeys.cs" Link="Infrastructure\Skins\SkinPackKeys.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\FileSkin\CslolSkinService.cs" Link="Infrastructure\Skins\FileSkin\CslolSkinService.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\FileSkin\CslolSkinService.ChampionBase.cs" Link="Infrastructure\Skins\FileSkin\CslolSkinService.ChampionBase.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinPacks\SkinPackKeys.cs" Link="Infrastructure\Skins\SkinPacks\SkinPackKeys.cs" />
     <PackageReference Include="System.IO.Hashing" Version="11.0.1" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\PackAudit.cs" Link="Infrastructure\Skins\PackAudit.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinPackBuilder.cs" Link="Infrastructure\Skins\SkinPackBuilder.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinPackBuilder.Effects.cs" Link="Infrastructure\Skins\SkinPackBuilder.Effects.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinPackGenerationProgress.cs" Link="Infrastructure\Skins\SkinPackGenerationProgress.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinPacks\PackAudit.cs" Link="Infrastructure\Skins\SkinPacks\PackAudit.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinPacks\SkinPackBuilder.cs" Link="Infrastructure\Skins\SkinPacks\SkinPackBuilder.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinPacks\SkinPackBuilder.Effects.cs" Link="Infrastructure\Skins\SkinPacks\SkinPackBuilder.Effects.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinPacks\SkinPackGenerationProgress.cs" Link="Infrastructure\Skins\SkinPacks\SkinPackGenerationProgress.cs" />
     <PackageReference Include="ZstdSharp.Port" Version="0.9.1" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\Wad\WadFile.cs" Link="Infrastructure\Skins\Wad\WadFile.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\Wad\WadPatcher.cs" Link="Infrastructure\Skins\Wad\WadPatcher.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\Wad\ChampionBaseStore.cs" Link="Infrastructure\Skins\Wad\ChampionBaseStore.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\CslolGameIndexMirror.cs" Link="Infrastructure\Skins\CslolGameIndexMirror.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\GameSkinLoaderIsolation.cs" Link="Infrastructure\Skins\GameSkinLoaderIsolation.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\CslolToolRunner.cs" Link="Infrastructure\Skins\CslolToolRunner.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinPackageStore.cs" Link="Infrastructure\Skins\SkinPackageStore.cs" />
-    <Compile Include="..\LOL-GameAssistant\Helper\NetworkTrafficService.cs" Link="Helper\NetworkTrafficService.cs" />
-    <Compile Include="..\LOL-GameAssistant\Helper\TrafficWebSocket.cs" Link="Helper\TrafficWebSocket.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\FileSkin\CslolGameIndexMirror.cs" Link="Infrastructure\Skins\FileSkin\CslolGameIndexMirror.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\FileSkin\GameSkinLoaderIsolation.cs" Link="Infrastructure\Skins\FileSkin\GameSkinLoaderIsolation.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\FileSkin\CslolToolRunner.cs" Link="Infrastructure\Skins\FileSkin\CslolToolRunner.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinPacks\SkinPackageStore.cs" Link="Infrastructure\Skins\SkinPacks\SkinPackageStore.cs" />
+    <Compile Include="..\LOL-GameAssistant\Helper\Network\NetworkTrafficService.cs" Link="Helper\Network\NetworkTrafficService.cs" />
+    <Compile Include="..\LOL-GameAssistant\Helper\Network\TrafficWebSocket.cs" Link="Helper\Network\TrafficWebSocket.cs" />
     <Compile Include="..\LOL-GameAssistant\Application\Matches\ClientSessionContext.cs" Link="Application\Matches\ClientSessionContext.cs" />
     <Compile Include="..\LOL-GameAssistant\Application\Matches\HistoryTiming.cs" Link="Application\Matches\HistoryTiming.cs" />
     <Compile Include="..\LOL-GameAssistant\Application\Matches\MatchReadPriorityGate.cs" Link="Application\Matches\MatchReadPriorityGate.cs" />
@@ -39,7 +40,8 @@
     <Compile Include="..\LOL-GameAssistant\Application\Matches\ICompletePlayerHistoryStore.cs" Link="Application\Matches\ICompletePlayerHistoryStore.cs" />
     <Compile Include="..\LOL-GameAssistant\Application\Matches\PlayerHistoryRepository.cs" Link="Application\Matches\PlayerHistoryRepository.cs" />
     <Compile Include="..\LOL-GameAssistant\Application\Matches\PlayerAnalysisCoordinator.cs" Link="Application\Matches\PlayerAnalysisCoordinator.cs" />
-    <Compile Include="..\LOL-GameAssistant\Domain\MatchAnalysis\MatchStatisticsCalculator.cs" Link="Domain\MatchStatisticsCalculator.cs" />
+    <Compile Include="..\LOL-GameAssistant\Domain\MatchAnalysis\MatchStatisticsCalculator.cs" Link="Domain\MatchAnalysis\MatchStatisticsCalculator.cs" />
+    <Compile Include="..\LOL-GameAssistant\Domain\MatchAnalysis\CompositeRating*.cs" Link="Domain\MatchAnalysis\%(Filename)%(Extension)" />
     <Compile Include="..\LOL-GameAssistant\Application\Matches\MatchHistoryRequestPolicy.cs" Link="Application\Matches\MatchHistoryRequestPolicy.cs" />
     <Compile Include="..\LOL-GameAssistant\Domain\Skins\SkinCoreModels.cs" Link="Domain\Skins\SkinCoreModels.cs" />
     <Compile Include="..\LOL-GameAssistant\Domain\Skins\RankBorderPresets.cs" Link="Domain\Skins\RankBorderPresets.cs" />
@@ -47,27 +49,27 @@
     <Compile Include="..\LOL-GameAssistant\Domain\Skins\SkinEntryCycle.cs" Link="Domain\Skins\SkinEntryCycle.cs" />
     <Compile Include="..\LOL-GameAssistant\Application\Skins\ISkinCoreService.cs" Link="Application\Skins\ISkinCoreService.cs" />
     <Compile Include="..\LOL-GameAssistant\Application\Skins\ForeignSkinModels.cs" Link="Application\Skins\ForeignSkinModels.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\ForeignSkinLocator.cs" Link="Infrastructure\Skins\ForeignSkinLocator.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\NativeSkinCoreService.cs" Link="Infrastructure\Skins\NativeSkinCoreService.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\NativeSkinCoreService.Camera.cs" Link="Infrastructure\Skins\NativeSkinCoreService.Camera.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\NativeSkinCoreService.RankBorder.cs" Link="Infrastructure\Skins\NativeSkinCoreService.RankBorder.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\NativeSkinCoreTransport.cs" Link="Infrastructure\Skins\NativeSkinCoreTransport.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinCoreTargetDiagnostics.cs" Link="Infrastructure\Skins\SkinCoreTargetDiagnostics.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SelectableSkinCoreTransport.cs" Link="Infrastructure\Skins\SelectableSkinCoreTransport.cs" />
-    <Compile Include="..\LOL-GameAssistant\Helper\WebSocketClient.cs" Link="Helper\WebSocketClient.cs" />
-    <Compile Include="..\LOL-GameAssistant\Helper\WebSocketMessagePump.cs" Link="Helper\WebSocketMessagePump.cs" />
-    <Compile Include="..\LOL-GameAssistant\Application\GameData\IAugmentInfoService.cs" Link="Application\IAugmentInfoService.cs" />
-    <Compile Include="..\LOL-GameAssistant\Application\Builds\AugmentRecommendationGroups.cs" Link="Application\AugmentRecommendationGroups.cs" />
-    <Compile Include="..\LOL-GameAssistant\Domain\ChampionSelect\ChampionSelectionSnapshot.cs" Link="Domain\ChampionSelectionSnapshot.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\LeagueClient\ChampionSelectionSnapshotMapper.cs" Link="Infrastructure\ChampionSelectionSnapshotMapper.cs" />
-    <Compile Include="..\LOL-GameAssistant\Domain\LeagueClient\GameSessionSnapshot.cs" Link="Domain\GameSessionSnapshot.cs" />
-    <Compile Include="..\LOL-GameAssistant\Domain\Coaching\LiveModeContextResolver.cs" Link="Domain\LiveModeContextResolver.cs" />
-    <Compile Include="..\LOL-GameAssistant\Domain\Builds\PersonalRunePreset.cs" Link="Domain\PersonalRunePreset.cs" />
-    <Compile Include="..\LOL-GameAssistant\Domain\ChampionSelect\AramBenchPriorityResolver.cs" Link="Domain\AramBenchPriorityResolver.cs" />
-    <Compile Include="..\LOL-GameAssistant\Domain\GameData\AugmentNameMatcher.cs" Link="Domain\AugmentNameMatcher.cs" />
-    <Compile Include="..\LOL-GameAssistant\Domain\Teams\PremadeDetectionResult.cs" Link="Domain\PremadeDetectionResult.cs" />
-    <Compile Include="..\LOL-GameAssistant\Domain\Teams\CurrentPartyDetector.cs" Link="Domain\CurrentPartyDetector.cs" />
-    <Compile Include="..\LOL-GameAssistant\Domain\Teams\CurrentPartySnapshotCache.cs" Link="Domain\CurrentPartySnapshotCache.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\Foreign\ForeignSkinLocator.cs" Link="Infrastructure\Skins\Foreign\ForeignSkinLocator.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\InGame\NativeSkinCoreService.cs" Link="Infrastructure\Skins\InGame\NativeSkinCoreService.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\InGame\NativeSkinCoreService.Camera.cs" Link="Infrastructure\Skins\InGame\NativeSkinCoreService.Camera.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\InGame\NativeSkinCoreService.RankBorder.cs" Link="Infrastructure\Skins\InGame\NativeSkinCoreService.RankBorder.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\InGame\NativeSkinCoreTransport.cs" Link="Infrastructure\Skins\InGame\NativeSkinCoreTransport.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\InGame\SkinCoreTargetDiagnostics.cs" Link="Infrastructure\Skins\InGame\SkinCoreTargetDiagnostics.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\InGame\SelectableSkinCoreTransport.cs" Link="Infrastructure\Skins\InGame\SelectableSkinCoreTransport.cs" />
+    <Compile Include="..\LOL-GameAssistant\Helper\Network\WebSocketClient.cs" Link="Helper\Network\WebSocketClient.cs" />
+    <Compile Include="..\LOL-GameAssistant\Helper\Network\WebSocketMessagePump.cs" Link="Helper\Network\WebSocketMessagePump.cs" />
+    <Compile Include="..\LOL-GameAssistant\Application\GameData\IAugmentInfoService.cs" Link="Application\GameData\IAugmentInfoService.cs" />
+    <Compile Include="..\LOL-GameAssistant\Application\Builds\AugmentRecommendationGroups.cs" Link="Application\Builds\AugmentRecommendationGroups.cs" />
+    <Compile Include="..\LOL-GameAssistant\Domain\ChampionSelect\ChampionSelectionSnapshot.cs" Link="Domain\ChampionSelect\ChampionSelectionSnapshot.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\LeagueClient\ChampionSelect\ChampionSelectionSnapshotMapper.cs" Link="Infrastructure\LeagueClient\ChampionSelect\ChampionSelectionSnapshotMapper.cs" />
+    <Compile Include="..\LOL-GameAssistant\Domain\LeagueClient\GameSessionSnapshot.cs" Link="Domain\LeagueClient\GameSessionSnapshot.cs" />
+    <Compile Include="..\LOL-GameAssistant\Domain\Coaching\LiveModeContextResolver.cs" Link="Domain\Coaching\LiveModeContextResolver.cs" />
+    <Compile Include="..\LOL-GameAssistant\Domain\Builds\PersonalRunePreset.cs" Link="Domain\Builds\PersonalRunePreset.cs" />
+    <Compile Include="..\LOL-GameAssistant\Domain\ChampionSelect\AramBenchPriorityResolver.cs" Link="Domain\ChampionSelect\AramBenchPriorityResolver.cs" />
+    <Compile Include="..\LOL-GameAssistant\Domain\GameData\AugmentNameMatcher.cs" Link="Domain\GameData\AugmentNameMatcher.cs" />
+    <Compile Include="..\LOL-GameAssistant\Domain\Teams\PremadeDetectionResult.cs" Link="Domain\Teams\PremadeDetectionResult.cs" />
+    <Compile Include="..\LOL-GameAssistant\Domain\Teams\CurrentPartyDetector.cs" Link="Domain\Teams\CurrentPartyDetector.cs" />
+    <Compile Include="..\LOL-GameAssistant\Domain\Teams\CurrentPartySnapshotCache.cs" Link="Domain\Teams\CurrentPartySnapshotCache.cs" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2">
@@ -76,18 +78,18 @@
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="..\LOL-GameAssistant\Domain\MatchAnalysis\MatchPerformanceEvaluator.cs" Link="Domain\MatchPerformanceEvaluator.cs" />
-    <Compile Include="..\LOL-GameAssistant\Domain\MatchAnalysis\GameKdaRemarkLibrary.cs" Link="Domain\GameKdaRemarkLibrary.cs" />
-    <Compile Include="..\LOL-GameAssistant\Domain\MatchAnalysis\GameChatWidthCalibration.cs" Link="Domain\GameChatWidthCalibration.cs" />
-    <Compile Include="..\LOL-GameAssistant\Domain\MatchAnalysis\GameKdaAnnouncementBuilder.cs" Link="Domain\GameKdaAnnouncementBuilder.cs" />
-    <Compile Include="..\LOL-GameAssistant\Domain\MatchAnalysis\ChampSelectKdaAnnouncementBuilder.cs" Link="Domain\ChampSelectKdaAnnouncementBuilder.cs" />
-    <Compile Include="..\LOL-GameAssistant\Domain\MatchAnalysis\RecentKdaStatsResolver.cs" Link="Domain\RecentKdaStatsResolver.cs" />
-    <Compile Include="..\LOL-GameAssistant\Domain\Matches\MatchReadModels.cs" Link="Domain\MatchReadModels.cs" />
+    <Compile Include="..\LOL-GameAssistant\Domain\MatchAnalysis\MatchPerformanceEvaluator.cs" Link="Domain\MatchAnalysis\MatchPerformanceEvaluator.cs" />
+    <Compile Include="..\LOL-GameAssistant\Domain\MatchAnalysis\GameKdaRemarkLibrary.cs" Link="Domain\MatchAnalysis\GameKdaRemarkLibrary.cs" />
+    <Compile Include="..\LOL-GameAssistant\Domain\MatchAnalysis\GameChatWidthCalibration.cs" Link="Domain\MatchAnalysis\GameChatWidthCalibration.cs" />
+    <Compile Include="..\LOL-GameAssistant\Domain\MatchAnalysis\GameKdaAnnouncementBuilder.cs" Link="Domain\MatchAnalysis\GameKdaAnnouncementBuilder.cs" />
+    <Compile Include="..\LOL-GameAssistant\Domain\MatchAnalysis\ChampSelectKdaAnnouncementBuilder.cs" Link="Domain\MatchAnalysis\ChampSelectKdaAnnouncementBuilder.cs" />
+    <Compile Include="..\LOL-GameAssistant\Domain\MatchAnalysis\RecentKdaStatsResolver.cs" Link="Domain\MatchAnalysis\RecentKdaStatsResolver.cs" />
+    <Compile Include="..\LOL-GameAssistant\Domain\Matches\MatchReadModels.cs" Link="Domain\Matches\MatchReadModels.cs" />
     <Compile Include="..\LOL-GameAssistant\Domain\Ranked\RankedOverview.cs" Link="Domain\Ranked\RankedOverview.cs" />
     <Compile Include="..\LOL-GameAssistant\Application\Matches\IMatchHistoryService.cs" Link="Application\Matches\IMatchHistoryService.cs" />
     <Compile Include="..\LOL-GameAssistant\Application\Matches\RecentModePerformanceService.cs" Link="Application\Matches\RecentModePerformanceService.cs" />
-    <Compile Include="..\LOL-GameAssistant\Domain\Settings\AiServiceErrorMessage.cs" Link="Domain\AiServiceErrorMessage.cs" />
-    <Compile Include="..\LOL-GameAssistant\Domain\Settings\CloudAiSettings.cs" Link="Domain\CloudAiSettings.cs" />
+    <Compile Include="..\LOL-GameAssistant\Domain\Settings\AiServiceErrorMessage.cs" Link="Domain\Settings\AiServiceErrorMessage.cs" />
+    <Compile Include="..\LOL-GameAssistant\Domain\Settings\CloudAiSettings.cs" Link="Domain\Settings\CloudAiSettings.cs" />
     <Compile Include="..\LOL-GameAssistant\Domain\GameData\ChampionReference.cs" Link="Domain\GameData\ChampionReference.cs" />
     <Compile Include="..\LOL-GameAssistant\Domain\Coaching\CoachRecommendation.cs" Link="Domain\Coaching\CoachRecommendation.cs" />
     <Compile Include="..\LOL-GameAssistant\Domain\Coaching\AiGameContext.cs" Link="Domain\Coaching\AiGameContext.cs" />
@@ -101,14 +103,14 @@
     <Compile Include="..\LOL-GameAssistant\Application\LeagueClient\ILcuRequestSender.cs" Link="Application\LeagueClient\ILcuRequestSender.cs" />
     <Compile Include="..\LOL-GameAssistant\Application\LeagueClient\LcuResponse.cs" Link="Application\LeagueClient\LcuResponse.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\GameData\AsyncByteCache.cs" Link="Infrastructure\GameData\AsyncByteCache.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\LeagueClient\OpggBuildApplyService.cs" Link="Infrastructure\LeagueClient\OpggBuildApplyService.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\LeagueClient\OpggBuildApplyService.Mayhem.cs" Link="Infrastructure\LeagueClient\OpggBuildApplyService.Mayhem.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\LeagueClient\OpggBuildApplyService.PersonalItems.cs" Link="Infrastructure\LeagueClient\OpggBuildApplyService.PersonalItems.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\LeagueClient\GameItemSetCache.cs" Link="Infrastructure\LeagueClient\GameItemSetCache.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\LeagueClient\LcuQuickShoutService.cs" Link="Infrastructure\LeagueClient\LcuQuickShoutService.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\LeagueClient\Builds\OpggBuildApplyService.cs" Link="Infrastructure\LeagueClient\Builds\OpggBuildApplyService.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\LeagueClient\Builds\OpggBuildApplyService.Mayhem.cs" Link="Infrastructure\LeagueClient\Builds\OpggBuildApplyService.Mayhem.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\LeagueClient\Builds\OpggBuildApplyService.PersonalItems.cs" Link="Infrastructure\LeagueClient\Builds\OpggBuildApplyService.PersonalItems.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\LeagueClient\Builds\GameItemSetCache.cs" Link="Infrastructure\LeagueClient\Builds\GameItemSetCache.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\LeagueClient\Social\LcuQuickShoutService.cs" Link="Infrastructure\LeagueClient\Social\LcuQuickShoutService.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\LeagueClient\GameClientExecutablePaths.cs" Link="Infrastructure\LeagueClient\GameClientExecutablePaths.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Ai\CloudRecommendationParser.cs" Link="Infrastructure\Ai\CloudRecommendationParser.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\LeagueClient\LegacyMatchReadModelMapper.cs" Link="Infrastructure\LeagueClient\LegacyMatchReadModelMapper.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\LeagueClient\PlayerData\LegacyMatchReadModelMapper.cs" Link="Infrastructure\LeagueClient\PlayerData\LegacyMatchReadModelMapper.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\GameData\AugmentCatalog.cs" Link="Infrastructure\GameData\AugmentCatalog.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\GameData\MayhemCatalogUpdater.cs" Link="Infrastructure\GameData\MayhemCatalogUpdater.cs" />
     <EmbeddedResource Include="..\LOL-GameAssistant\Resources\augment-names.json" LogicalName="LOL_GameAssistant.Resources.AugmentNames.json" />

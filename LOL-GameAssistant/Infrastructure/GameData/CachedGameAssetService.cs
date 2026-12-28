@@ -6,6 +6,7 @@ namespace LOL_GameAssistant.Infrastructure.GameData;
 /// <summary>跨窗口、跨重启复用图标与名称；缓存按游戏版本隔离。</summary>
 internal sealed class CachedGameAssetService : IGameAssetService
 {
+    internal const int DefaultIconCapacity = LocalDataCache<GameAsset>.DefaultMaxEntries;
     private readonly IGameAssetService _inner;
     private readonly Func<string> _version;
     private readonly LocalDataCache<GameAsset> _icons;
@@ -17,9 +18,11 @@ internal sealed class CachedGameAssetService : IGameAssetService
         _inner = inner;
         _version = version;
         string root = directory ?? Path.Combine(LocalDataCache<GameAsset>.Root, "assets");
-        _icons = new(root, TimeSpan.FromDays(30), asset => asset.Content is { Length: > 0 });
+        _icons = new(root, TimeSpan.FromDays(30), asset => asset.Content is { Length: > 0 }, useLru: true);
         _names = new(Path.Combine(root, "names"), TimeSpan.FromDays(30), name => !string.IsNullOrWhiteSpace(name));
     }
+
+    internal void SetIconCapacity(int capacity) => _icons.SetMemoryLimit(capacity);
 
     /// <summary>组合游戏版本、资源类别和标识，生成缓存键。</summary>
     private string Key(string kind, int id) => $"{_version()}:{kind}:{id}";

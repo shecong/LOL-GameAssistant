@@ -19,6 +19,9 @@ internal sealed class LogToolsForm : UserControl, IThemeAware
     private readonly Panel _content = new() { Dock = DockStyle.Fill, Padding = new Padding(12, 0, 0, 0) };
 
     public LogToolsForm(InfoMsgForm messages, Func<Control> diagnostics)
+        : this(messages, new DeferredPageHost(diagnostics)) { }
+
+    internal LogToolsForm(InfoMsgForm messages, DeferredPageHost diagnosticPage)
     {
         Dock = DockStyle.Fill;
         Padding = new Padding(12);
@@ -27,15 +30,11 @@ internal sealed class LogToolsForm : UserControl, IThemeAware
         _navigation.Items.Add(new AntdUI.SegmentedItem { Text = "流量监控" });
         messages.Dock = DockStyle.Fill;
         _content.Controls.Add(messages);
-        Control? diagnosticPage = null;
+        diagnosticPage.Visible = false;
+        _content.Controls.Add(diagnosticPage);
         Control? trafficPage = null;
         _navigation.SelectIndexChanged += (_, e) =>
         {
-            if (e.Value == 1 && diagnosticPage == null)
-            {
-                diagnosticPage = new DeferredPageHost(diagnostics) { Dock = DockStyle.Fill };
-                _content.Controls.Add(diagnosticPage);
-            }
             if (e.Value == 2 && trafficPage == null)
             {
                 trafficPage = new TrafficMonitorForm { Dock = DockStyle.Fill };
@@ -43,7 +42,7 @@ internal sealed class LogToolsForm : UserControl, IThemeAware
             }
             if (trafficPage != null) trafficPage.Visible = e.Value == 2;
             messages.Visible = e.Value == 0;
-            if (diagnosticPage != null) diagnosticPage.Visible = e.Value == 1;
+            diagnosticPage.Visible = e.Value == 1;
         };
         Controls.Add(_content);
         Controls.Add(_navigation);

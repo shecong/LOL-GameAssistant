@@ -11,7 +11,7 @@ public sealed class RecentModePerformanceService(IMatchHistoryService matches)
     public async Task<RecentModePerformanceAssessment> EvaluateAsync(
         string puuid, int queueId, string? gameMode, string modeText,
         MatchHistoryResponse? firstPage = null, CancellationToken cancellationToken = default,
-        bool fallbackToAllModes = false)
+        bool fallbackToAllModes = false, int championId = 0)
     {
         cancellationToken.ThrowIfCancellationRequested();
         PlayerHistorySnapshot? snapshot = null;
@@ -22,7 +22,7 @@ public sealed class RecentModePerformanceService(IMatchHistoryService matches)
         }
         if (firstPage?.Games == null) throw new InvalidOperationException(snapshot?.Error ?? "战绩摘要暂不可用");
         var policy = MatchAnalysisSettings.Policy();
-        var assessment = PlayerAnalysisCoordinator.Analyze(firstPage, puuid, queueId, gameMode, modeText,
+        var assessment = PlayerAnalysisCoordinator.Analyze(firstPage, puuid, queueId, gameMode, modeText, championId,
             policy: policy with { AllowAllModesFallback = fallbackToAllModes || policy.AllowAllModesFallback }).Assessment;
         return assessment with { Detail = $"{(snapshot?.ScopeText ?? $"已获取的 {firstPage.Games.Games.Count} 条摘要 · 有限样本")}。{assessment.Detail}" };
     }

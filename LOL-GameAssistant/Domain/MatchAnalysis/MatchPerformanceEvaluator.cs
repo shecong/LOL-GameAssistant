@@ -23,7 +23,7 @@ public enum MatchPerformanceTier
     Lower
 }
 
-/// <summary>选人/战绩页展示的近期 KDA 标签。</summary>
+/// <summary>选人、对局和战绩页共用的近期评级。</summary>
 public enum RecentPerformanceLabel
 {
     InsufficientData,
@@ -60,13 +60,28 @@ public sealed record RecentModePerformanceAssessment(
     public string? NoKdaSampleReason { get; init; }
     public int RequiredSampleSize { get; init; } = RecentModePerformanceEvaluator.RequiredSampleSize;
     public bool HasWinRate => (WinSampleSize ?? SampleSize) > 0;
+    public bool IsComposite { get; init; }
+    public bool IsReferenceOnly { get; init; }
+    public string TrendText { get; init; } = "";
+    public string ChampionSummary { get; init; } = "";
+    public string EnglishChampionSummary { get; init; } = "";
+    public string EnglishDetail { get; init; } = "";
+    public string Confidence { get; init; } = "";
+    public double? ParticipationRate { get; init; }
+    public double? DamageShare { get; init; }
+    public IReadOnlyList<string> Tags { get; init; } = [];
+    public IReadOnlyList<RatingComponent> Components { get; init; } = [];
 }
+
+/// <summary>实际参与评分的项目，权重已按数据覆盖率换算到百分制。</summary>
+public sealed record RatingComponent(string Name, double Points, double Weight, int Samples);
 
 /// <summary>将近期表现评估转换为界面使用的档位文本。</summary>
 public static class RecentPerformanceLabelFormatter
 {
     /// <summary>将近期表现档位转换为上等马、中等马等界面标签。</summary>
-    public static string GetText(RecentModePerformanceAssessment assessment) => GetText(assessment.Label);
+    public static string GetText(RecentModePerformanceAssessment assessment) =>
+        assessment.IsReferenceOnly ? "仅供参考" : GetText(assessment.Label);
 
     /// <summary>将近期表现档位转换为上等马、中等马等界面标签。</summary>
     public static string GetText(RecentPerformanceLabel label) => label switch
@@ -103,8 +118,7 @@ public static class MatchPerformanceEvaluator
         double avgGold = Math.Max(1, team.Average(item => item.GoldEarned));
         double avgVision = Math.Max(1, team.Average(item => item.VisionScore));
 
-        // This score is explanatory only.  The visible "上/中/下等马" label is
-        // determined from aggregate recent KDA below, not damage/gold/vision or one game.
+        // 单场解释分不直接决定近期标签。
         double score = 50 + (Relative(playerKda, Math.Max(.5, avgKda)) - 1) * 45;
         int rounded = Math.Clamp((int)Math.Round(score), 0, 100);
         MatchPerformanceTier tier = playerKda >= avgKda * 1.2
@@ -131,7 +145,7 @@ public static class MatchPerformanceEvaluator
 }
 
 /// <summary>
-/// 用同一模式的近期已结束对局判定“上/中/下等马”。
+/// 传统 KDA 模式。用同一模式的近期已结束对局判定“上/中/下等马”。
 /// 标签只由汇总 KDA 决定；伤害、金币、视野和胜率只保留在详情中，避免它们改变 KDA 标签。
 /// 调用方负责筛出同一队列且非重开的对局，本类只做汇总。
 /// </summary>
@@ -173,6 +187,13 @@ public static class RecentModePerformanceEvaluator
         long totalKills = performanceList.Sum(item => (long)item.Kills);
         long totalDeaths = performanceList.Sum(item => (long)item.Deaths);
         long totalAssists = performanceList.Sum(item => (long)item.Assists);
+        return EvaluateTotals(mode, sampleSize, totalKills, totalDeaths, totalAssists, winRate, requiredSampleSize);
+    }
+
+    internal static RecentModePerformanceAssessment EvaluateTotals(string mode, int sampleSize,
+        long totalKills, long totalDeaths, long totalAssists, double winRate, int requiredSampleSize)
+    {
+        if (sampleSize == 0) return new(MatchPerformanceTier.Medium, 50, 0, winRate, "");
         double kda = (totalKills + totalAssists) / (double)Math.Max(1, totalDeaths);
         bool hasEnoughSample = sampleSize >= requiredSampleSize;
         int score = GetStrictScore(kda);
@@ -203,7 +224,7 @@ public static class RecentModePerformanceEvaluator
     }
 
     /// <summary>按严格的评分规则计算表现分数。</summary>
-    private static int GetStrictScore(double kda)
+    internal static int GetStrictScore(double kda)
     {
         if (kda < HumanKdaThreshold)
             return Math.Clamp((int)Math.Round(kda / HumanKdaThreshold * 29), 0, 29);

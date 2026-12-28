@@ -526,8 +526,11 @@ namespace LOL_GameAssistant.BaseViewForm
             _hoverFrom = BackColor;
             _hoverTo = hovering ? _hoverBack : _baseBack;
             _hoverT = 0;
-            _hoverActive = true;
-            _hoverTimer.Start();
+            _hoverActive = Program.GameMain?.HighPerformanceEnabled == true;
+            if (!_hoverActive) BackColor = _hoverTo;
+            // 仅过渡期间逐帧重绘。悬停稳定后仍低频检查滚动引起的 MouseLeave 丢失。
+            _hoverTimer.Interval = _hoverActive ? 15 : 150;
+            _hoverTimer.Enabled = _hoverActive || hovering;
         }
 
         private void StopHover()
@@ -554,7 +557,8 @@ namespace LOL_GameAssistant.BaseViewForm
             if (_hoverT >= 1)
             {
                 _hoverActive = false;
-                if (!_isHovered) _hoverTimer.Stop();
+                if (_isHovered) _hoverTimer.Interval = 150;
+                else _hoverTimer.Stop();
             }
         }
 

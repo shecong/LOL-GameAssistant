@@ -64,9 +64,9 @@
       </view>
     </view>
     <view class="footer small muted">
-      <view>SC 手机伴侣 · v0.5.1</view>
+      <view>sc助手 · 手机伴侣 · v0.5.1</view>
       <view>非官方社区工具，与 Riot Games 或腾讯无隶属关系。</view>
-      <view class="notice">SC 手机伴侣 isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</view>
+      <view class="notice">sc助手 isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</view>
     </view>
   </view>
 </template>

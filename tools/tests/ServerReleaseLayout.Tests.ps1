@@ -44,6 +44,49 @@ try {
     Export-UpdateServerLayout -AssetDirectory $assets | Out-Null
     Write-Host 'PASS: both architectures, installers, manifests and repeated export preserve original bytes.'
 
+    # Simulate the new server-first build with a full ZIP and distinct per-purpose update archives.
+    $release = Join-Path $testRoot 'release'
+    $staged = Join-Path $release '服务器更新'
+    Export-UpdateServerLayout -AssetDirectory $assets -OutputDirectory $staged | Out-Null
+    $indexJson = Get-Content -LiteralPath (Join-Path $staged 'update.json') -Raw
+    foreach ($runtime in $runtimes) {
+        $folder = Join-Path $staged "v$version/$runtime"
+        $manifestPath = Join-Path $folder 'update.json'
+        $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable
+        $suffixes = @{ portableUpdate = 'portable'; ocr = 'ocr-1.0.0'; frameworkDependent = 'fdd' }
+        foreach ($kind in $suffixes.Keys) {
+            $name = "LOL-GameAssistant-$runtime-$($suffixes[$kind]).zip"
+            $path = Join-Path $folder $name
+            [IO.File]::WriteAllText($path, "internal-$kind-$runtime")
+            $manifest[$kind] = @{ package = $name; size = (Get-Item -LiteralPath $path).Length; sha256 = (Get-FileHash -LiteralPath $path).Hash }
+        }
+        $manifest.ocr.version = '1.0.0'
+        $manifest.frameworkDependent.minDesktopRuntime = '11.0.0'
+        [IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json -Depth 4))
+    }
+    $downloads = Join-Path $release '用户下载'
+    Complete-UpdateRelease -Directory $release -IndexJson $indexJson -Runtime $runtimes -ServerOnly
+    if (Test-Path -LiteralPath $downloads) { throw 'Server-only mode exposed public downloads.' }
+    Complete-UpdateRelease -Directory $release -IndexJson $indexJson -Runtime $runtimes
+    if (@(Get-ChildItem -LiteralPath $downloads -Force).Count -ne 4) { throw 'Expected exactly four downloads.' }
+    foreach ($runtime in $runtimes) {
+        $arch = $runtime.Substring(4)
+        $folder = Join-Path $staged "v$version/$runtime"
+        $expected = @{
+            "sc助手-$arch-便携版.zip" = "LOL-GameAssistant-$runtime.zip"
+            "sc助手-$arch-安装版.exe" = "sc-assistant-setup-$version-$runtime.exe"
+        }
+        foreach ($pair in $expected.GetEnumerator()) {
+            if ((Get-FileHash -LiteralPath (Join-Path $downloads $pair.Key)).Hash -ne
+                (Get-FileHash -LiteralPath (Join-Path $folder $pair.Value)).Hash) { throw "Wrong public file: $($pair.Key)" }
+        }
+    }
+    if ((Export-UpdateServerLayout -AssetDirectory $release) -ne $staged) { throw 'Already staged server output was duplicated.' }
+    $copy = Export-UpdateServerLayout -AssetDirectory $release -OutputDirectory (Join-Path $testRoot 'staged-copy')
+    if (@(Get-ChildItem -LiteralPath $copy -Recurse -File).Count -ne 15) { throw 'Staged export lost internal archives.' }
+    Assert-Fails { Complete-UpdateRelease -Directory $release -IndexJson $indexJson -Runtime $runtimes }
+    Write-Host 'PASS: only the validated full ZIP and setup EXE per architecture are exposed. IIS keeps every update archive.'
+
     $setup = Join-Path $assets "sc-assistant-setup-$version-win-x86.exe"
     [IO.File]::WriteAllText($setup, 'tampered installer')
     $invalidOutput = Join-Path $testRoot 'invalid-output'

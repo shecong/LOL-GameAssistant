@@ -1,5 +1,6 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
   <Import Project="../build/OcrDependencies.props" />
+  <Import Project="../build/OcrModels.targets" />
   <Import Project="../build/Version.props" />
 
   <PropertyGroup>
@@ -43,12 +44,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Content Include="..\PenguPlugin\index.js;..\PenguPlugin\pengu.yml;..\PenguPlugin\README.md">
-      <Link>Tools\PenguPlugin\%(Filename)%(Extension)</Link>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
-    </Content>
+    <!-- 旧版增量输出中可能残留这三个文件。仅清理旧副本，不涉及源文件或独立安装的 Loader。 -->
+    <_LegacyPenguFile Include="index.js;pengu.yml;README.md" />
     <Content Include="..\tools\build-skin-packs-fast.py">
       <Link>Tools\SkinPacks\build-skin-packs.py</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
@@ -103,6 +100,15 @@
   <Target Name="RejectInPlacePublish" BeforeTargets="PrepareForPublish" Condition="'$(PublishDir)' != ''">
     <Error Condition="Exists('$(PublishDir)/.update') Or Exists('$(PublishDir)/update-files.txt') Or Exists('$(PublishDir)/unins000.dat')" Text="PublishDir points to a live or unpacked installation. Publish to a separate staging directory; update the installed copy with the complete package." />
   </Target>
+  <Target Name="RemoveLegacyPenguBuildFiles" AfterTargets="Build"
+          Condition="'$(DesignTimeBuild)' != 'true' And '$(TargetDir)' != '' And Exists('$(TargetDir)Tools/PenguPlugin')
+                     And !Exists('$(TargetDir).update') And !Exists('$(TargetDir)update-files.txt') And !Exists('$(TargetDir)unins000.dat')">
+    <Delete Files="@(_LegacyPenguFile->'$(TargetDir)Tools/PenguPlugin/%(Identity)')" />
+  </Target>
+  <Target Name="RemoveLegacyPenguPublishFiles" AfterTargets="Publish" DependsOnTargets="RejectInPlacePublish"
+          Condition="'$(PublishDir)' != '' And Exists('$(PublishDir)/Tools/PenguPlugin')">
+    <Delete Files="@(_LegacyPenguFile->'$(PublishDir)/Tools/PenguPlugin/%(Identity)')" />
+  </Target>
   <Target Name="ValidatePublishRuntime" BeforeTargets="PrepareForPublish">
     <Error Condition="'$(RuntimeIdentifier)' != '' And '$(RuntimeIdentifier)' != 'win-x64' And '$(RuntimeIdentifier)' != 'win-x86'" Text="Publishing supports only win-x64 and win-x86." />
   </Target>
@@ -118,8 +124,7 @@
     <PackageReference Include="System.Management" Version="11.0.1" />
     <PackageReference Include="ZstdSharp.Port" Version="0.9.1" />
     <PackageReference Include="System.IO.Hashing" Version="11.0.1" />
-    <PackageReference Include="Sdcb.SimdPaddleOCR" Version="3.0.0" />
-    <PackageReference Include="Sdcb.SimdPaddleOCR.Models.ChineseV6Small" Version="$(SimdPaddleOcrModelsVersion)" />
+    <PackageReference Include="Sdcb.SimdPaddleOCR" Version="$(SimdPaddleOcrVersion)" />
     <PackageReference Include="WindowsInput" Version="6.4.1" />
   </ItemGroup>
 

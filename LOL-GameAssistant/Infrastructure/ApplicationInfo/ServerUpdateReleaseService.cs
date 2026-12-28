@@ -52,6 +52,37 @@ internal sealed class ServerUpdateReleaseService : IUpdateReleaseService
         };
     }
 
+    private static async Task<(Uri? Server, bool AllowHttp)> ReadServerAsync(string path, CancellationToken ct)
+    {
+        if (!File.Exists(path)) return (null, false);
+        if (new FileInfo(path).Length > 64 * 1024) throw new InvalidDataException("下载源配置过大。");
+        using var settings = JsonDocument.Parse(await File.ReadAllTextAsync(path, ct).ConfigureAwait(false));
+        string? address = settings.RootElement.GetProperty("serverBaseUrl").GetString();
+        bool allowHttp = settings.RootElement.TryGetProperty("allowHttp", out var httpSetting) && httpSetting.GetBoolean();
+        if (string.IsNullOrWhiteSpace(address)) return (null, false);
+        var server = new Uri(address.TrimEnd('/') + "/", UriKind.Absolute);
+        ValidateServerUrl(server, allowHttp);
+        return (server, allowHttp);
+    }
+
+    // 修复只取已安装版本的资源，不能跟随 latest 指向尚未安装的模型。
+    internal static async Task<UpdateRelease> InstalledReleaseAsync(string installDirectory, CancellationToken ct)
+    {
+        var version = new Version(AppVersion.Current.ToString(3));
+        var release = CreateRelease(version);
+        try
+        {
+            var (server, allowHttp) = await ReadServerAsync(Path.Combine(installDirectory, "update-source.json"), ct).ConfigureAwait(false);
+            return server == null ? release : release with { ServerManifestUrl = VersionManifest(server, version), AllowHttpServer = allowHttp };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException
+            or InvalidOperationException or KeyNotFoundException or ArgumentException or FormatException)
+        {
+            RuntimeDiagnostics.Report("OCR 修复", "读取下载源失败，尝试 GitHub", ex.Message);
+            return release;
+        }
+    }
+
     public async Task<UpdateRelease?> GetLatestAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -59,18 +90,7 @@ internal sealed class ServerUpdateReleaseService : IUpdateReleaseService
         bool allowHttp = false;
         try
         {
-            if (File.Exists(_configPath))
-            {
-                if (new FileInfo(_configPath).Length > 64 * 1024) throw new InvalidDataException("下载源配置过大。");
-                using var settings = JsonDocument.Parse(await File.ReadAllTextAsync(_configPath, cancellationToken).ConfigureAwait(false));
-                string? address = settings.RootElement.GetProperty("serverBaseUrl").GetString();
-                allowHttp = settings.RootElement.TryGetProperty("allowHttp", out var httpSetting) && httpSetting.GetBoolean();
-                if (!string.IsNullOrWhiteSpace(address))
-                {
-                    server = new Uri(address.TrimEnd('/') + "/", UriKind.Absolute);
-                    ValidateServerUrl(server, allowHttp);
-                }
-            }
+            (server, allowHttp) = await ReadServerAsync(_configPath, cancellationToken).ConfigureAwait(false);
             if (server != null)
             {
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

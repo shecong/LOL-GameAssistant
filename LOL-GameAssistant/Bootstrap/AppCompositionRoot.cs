@@ -50,8 +50,10 @@ public static class AppCompositionRoot
         var loader = await PenguLocalLoader.InstallFromGiteeAsync(cancellationToken).ConfigureAwait(false);
         PenguPlugin.SelectDirectory(loader.PluginsDirectory);
         PenguPlugin.Install();
-        new Infrastructure.Pengu.PenguVisualSettingsService(() => loader.PluginsDirectory)
-            .Save(Infrastructure.Pengu.PenguFirstRunSetup.VisualDefaults);
+        Infrastructure.Pengu.PenguRegionalLoaders.RefreshInstalledPlugins(loader.PluginsDirectory);
+        if (!File.Exists(Path.Combine(loader.PluginsDirectory, Infrastructure.Pengu.PenguPluginService.PluginId, "settings.json")))
+            new Infrastructure.Pengu.PenguVisualSettingsService(() => loader.PluginsDirectory)
+                .Save(Infrastructure.Pengu.PenguFirstRunSetup.VisualDefaults);
         new Infrastructure.Pengu.PenguClientOptionsService(() => Path.Combine(Path.GetDirectoryName(loader.CorePath)!, "config"))
             .Save(Infrastructure.Pengu.PenguFirstRunSetup.ClientDefaults, developerTools: true);
         PenguPlugin.SetEnabled(true);
@@ -72,10 +74,8 @@ public static class AppCompositionRoot
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "pengu-loader-local.json"));
 
     public static IPenguPluginService PenguPlugin { get; } = new Infrastructure.Pengu.PenguPluginService(
-            Path.Combine(AppContext.BaseDirectory, "Tools", "PenguPlugin"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "pengu-plugin.json"),
-            bundleProvider: () => Path.Combine(PenguLocalLoader.SourceDirectory, "extensions",
-                Infrastructure.Pengu.PenguPluginService.PluginId));
+            () => Infrastructure.Pengu.PenguReleaseInstaller.GetPluginDirectory(PenguLocalLoader.SourceDirectory),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "pengu-plugin.json"));
 
     static AppCompositionRoot()
     {
@@ -99,7 +99,7 @@ public static class AppCompositionRoot
         MatchAnalysisSettings.Policy = () =>
         {
             var settings = ApplicationSettingsStore.Load();
-            return new(50, settings.RecentPerformanceMinimumGames);
+            return new(50, settings.RecentPerformanceMinimumGames, UseTraditionalKdaRating: settings.UseTraditionalKdaRating);
         };
         PlayerHistoryRepository.For(MatchHistoryService).Diagnostic += detail =>
             LOL_GameAssistant.Helper.RuntimeDiagnostics.Report("战绩共享仓库", "读取", detail);
@@ -158,6 +158,11 @@ public static class AppCompositionRoot
 
     /// <summary>LCU 皮肤目录缓存 + 选择解析（Rose 的 ChampionSkinCache / chroma_id_map）。</summary>
     public static Infrastructure.Skins.SkinSelectionResolver SkinSelections { get; } = new(new Infrastructure.Skins.LcuSkinCache(LcuRequestSender));
+
+    /// <summary>读取选人阶段已确认的实际皮肤槽位（等待未拥有皮肤点击被服务器回退）。</summary>
+    public static Task<int?> ReadConfirmedFileSkinSlotAsync(int championId, CancellationToken token) =>
+        Infrastructure.Skins.FileSkinSlotSelection.ReadStableSlotAsync(championId,
+            ct => LcuRequestSender.GetStringAsync(Infrastructure.Skins.FileSkinSlotSelection.SessionEndpoint, ct), token);
 
     /// <summary>按 Rose 的做法，通过 LCU 重启 League 客户端（加载/卸载 Pengu 插件后需要）。</summary>
     public static Task<bool> RestartLeagueClientAsync() =>
@@ -301,9 +306,19 @@ public static class AppCompositionRoot
         return LOL_GameAssistant.LoLApi.Game_Api.GetGameversion(token);
     }
 
-    /// <summary>英雄、装备和技能等只读游戏资源服务。</summary>
-    public static IGameAssetService GameAssetService { get; } = new CachedGameAssetService(
+    private static readonly CachedGameAssetService CachedGameAssets = new(
         new LegacyGameAssetService(), () => LOL_GameAssistant.LoLApi.Game_Api.gameversion);
+
+    /// <summary>英雄、装备和技能等只读游戏资源服务。</summary>
+    public static IGameAssetService GameAssetService => CachedGameAssets;
+
+    /// <summary>节能时将两类图标的内存上限降到原来的四分之一，保留磁盘缓存和正在进行的请求。</summary>
+    internal static void ConfigurePerformanceCaches(bool highPerformance)
+    {
+        int divisor = highPerformance ? 1 : 4;
+        CachedGameAssets.SetIconCapacity(CachedGameAssetService.DefaultIconCapacity / divisor);
+        AugmentCatalog.ConfigurePerformance(AugmentCatalog.DefaultIconBytes / divisor, refreshOnUse: !highPerformance);
+    }
 
     public static IGameOverlayBridge GameOverlay { get; } = new NativeGameOverlayBridge();
 

@@ -20,8 +20,8 @@
                      BaseViewForm\Downloads\AppUpdateTransferControl.cs;BaseViewForm\Downloads\DownloadCenterForm.cs;
                      BaseViewForm\Downloads\DownloadLocationControl.cs;BaseViewForm\Downloads\FileSkinDownloadControl.cs;
                      BaseViewForm\Downloads\ReplayDownloadControl.cs;BaseViewForm\Downloads\ReplayDownloadsPage.cs;
-                     BaseViewForm\Home\HomeForm.cs;BaseViewForm\LiveGame\LiveGameForm.cs;BaseViewForm\LiveGame\LiveGameWorkspace.cs;
-                     BaseViewForm\LiveGame\LivePlayerForm.cs;BaseViewForm\MatchHistory\MatchHistoryCard.cs;
+                     BaseViewForm\Home\HomeForm.cs;BaseViewForm\LiveGame\LiveGameForm.cs;BaseViewForm\LiveGame\Layout\LiveGameWorkspace.cs;
+                     BaseViewForm\LiveGame\Players\LivePlayerForm.cs;BaseViewForm\MatchHistory\MatchHistoryCard.cs;
                      BaseViewForm\MatchHistory\MatchHistoryDetailPane.cs;BaseViewForm\MatchHistory\MatchHistoryListRow.cs;
                      BaseViewForm\MatchHistory\MatchHistoryPreviewCard.cs;BaseViewForm\MatchHistory\MatchReplayActions.cs;
                      BaseViewForm\MatchHistory\Query\BattleQueryForm.cs;BaseViewForm\MatchHistory\RecentMatchRow.cs;
@@ -40,13 +40,13 @@
                      BaseViewForm\MatchHistory\Query\PlayerCandidatePickerForm.cs;BaseViewForm\MatchHistory\ReplayManagerForm.cs;
                      BaseViewForm\Overlays\JungleRoute\EnemyJungleRouteForm.cs;BaseViewForm\Settings\GameKdaRemarkEditor.cs;
                      BaseViewForm\Settings\TclsAccountsForm.cs;BaseViewForm\Settings\WallpaperPosterPickerForm.cs;
-                     BaseViewForm\Social\PartyHubForm.cs;Helper\AntdContentWindow.cs" SubType="Form" />
+                     BaseViewForm\Social\PartyHubForm.cs;Helper\UI\AntdContentWindow.cs" SubType="Form" />
     <Compile Update="BaseViewForm\Downloads\UpdateDownloadMeter.cs;BaseViewForm\Downloads\UpdateHistoryView.cs;
                      BaseViewForm\MatchHistory\Details\MatchDetailStatisticsView.cs;
                      BaseViewForm\MatchHistory\Details\MatchPlayerCard.cs;BaseViewForm\MatchHistory\MatchHistoryListHeader.cs;
                      BaseViewForm\MatchHistory\MatchHonorBadges.cs;
                      BaseViewForm\MatchHistory\Query\MatchQueryViewport.cs;BaseViewForm\Overlays\JungleRoute\JungleRouteMap.cs;
                      BaseViewForm\Shared\UiWidgets.cs;BaseViewForm\Skins\FileSkinArtTile.cs" SubType="Component" />
-    <Compile Update="Helper\AntdWindowChrome.cs" SubType="Code" />
+    <Compile Update="Helper\UI\AntdWindowChrome.cs" SubType="Code" />
   </ItemGroup>
 </Project>

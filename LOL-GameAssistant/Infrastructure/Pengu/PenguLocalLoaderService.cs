@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace LOL_GameAssistant.Infrastructure.Pengu;
 
-/// <summary>使用选定的本地组件，并支持从 Gitee 安装已校验的发行包。</summary>
+/// <summary>管理 Gitee 发行版、已安装组件路径和区域副本。</summary>
 public sealed class PenguLocalLoaderService(string settingsFile, string? defaultDirectory = null) : IPenguLocalLoaderService
 {
     public string SourceDirectory { get; private set; } = ReadDirectory(settingsFile, defaultDirectory ?? PenguReleaseInstaller.DefaultDirectory);
@@ -36,10 +36,7 @@ public sealed class PenguLocalLoaderService(string settingsFile, string? default
         }
         catch (Exception error) when (error is IOException or InvalidOperationException or JsonException) { }
         release ??= await GetLatestReleaseAsync(cancellationToken).ConfigureAwait(false);
-        if (PenguGiteeReleases.ParseVersion(PenguReleaseInstaller.ReadInstalledTag(SourceDirectory)) is { } installed &&
-            PenguGiteeReleases.ParseVersion(release.Tag) is { } available && available < installed)
-            throw new InvalidOperationException("Gitee 提供的发行版早于当前安装包，已保留当前版本。");
-        string directory = await new PenguReleaseInstaller().InstallAsync(release, cancellationToken).ConfigureAwait(false);
+        string directory = await new PenguReleaseInstaller().InstallAsync(release, cancellationToken, SourceDirectory).ConfigureAwait(false);
         if (previousPlugins != null && !Path.GetFullPath(SourceDirectory).Equals(directory, StringComparison.OrdinalIgnoreCase))
             PreserveConfiguration(Path.Combine(directory, "bin", "config"), previousConfig ?? "", previousPlugins);
         SelectDirectory(directory);
@@ -83,10 +80,10 @@ public sealed class PenguLocalLoaderService(string settingsFile, string? default
     {
         string bin = Path.Combine(source, "bin");
         string metadata = Path.Combine(source, "loader", "src-tauri", "tauri.conf.json");
-        if (!File.Exists(metadata)) throw new InvalidOperationException("请先从 Gitee 安装视觉组件，或选择本地 PenguLoader 组件 / 源码根目录。");
+        if (!File.Exists(metadata)) throw new InvalidOperationException("请先在下载中心从 Gitee 安装视觉组件。");
         string core = Path.Combine(bin, "core.dll");
         if (!File.Exists(core))
-            throw new InvalidOperationException("本地 Loader 尚未构建完成，请运行源码目录中的 scripts/prepare-game-assistant.ps1 -BuildCore，生成 bin/core.dll。");
+            throw new InvalidOperationException("Loader 内核缺失，请在下载中心从 Gitee 重新安装视觉组件。");
         using var json = JsonDocument.Parse(File.ReadAllText(metadata));
         string version = json.RootElement.GetProperty("package").GetProperty("version").GetString() ?? "本地构建";
         string plugins = Path.Combine(bin, "plugins");

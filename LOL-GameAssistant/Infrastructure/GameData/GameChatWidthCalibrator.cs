@@ -17,22 +17,20 @@ public sealed class GameChatWidthCalibrator(IApplicationSettingsStore settingsSt
         if (!await _gate.WaitAsync(0)) return new(false, "行宽校准正在进行，请稍候。");
         try
         {
+            // 确认模型可用后再向游戏聊天发送校准标尺。
+            var models = OcrModelFiles.GetStatus();
+            if (!models.IsAvailable) return new(false, models.Message);
             string probe = GameChatWidthCalibration.CreateProbe();
             return await send(probe, async () =>
             {
                 await Task.Delay(400);
-                var widths = await Task.Run(() =>
+                var widths = await Task.Run(async () =>
                 {
-                    using var engine = AugmentOcrEngine.Create();
                     for (int attempt = 0; attempt < 3; attempt++)
                     {
                         using var screenshot = CaptureGame();
                         if (screenshot == null) return null;
-                        var result = AugmentImageRecognizer.ReadImage(screenshot, engine);
-                        var lines = result.Lines.Where(line => line.RecognitionScore >= .85f)
-                            .OrderBy(line => Math.Min(Math.Min(line.Box.Y1, line.Box.Y2), Math.Min(line.Box.Y3, line.Box.Y4)))
-                            .Select(line => line.Text).ToArray();
-                        var measured = GameChatWidthCalibration.Measure(probe, lines);
+                        var measured = await GameOcrClient.MeasureAsync(screenshot, probe).ConfigureAwait(false);
                         if (measured != null) return measured;
                     }
                     return null;
@@ -51,7 +49,8 @@ public sealed class GameChatWidthCalibrator(IApplicationSettingsStore settingsSt
         }
         catch (Exception ex)
         {
-            RuntimeDiagnostics.Report("聊天行宽校准", "失败", ex.Message);
+            try { RuntimeDiagnostics.Report("聊天行宽校准", "失败", ex.Message); }
+            catch { /* 诊断不可用时仍返回校准失败。 */ }
             return new(false, "自动校准失败，原校准保持不变：" + ex.Message);
         }
         finally { _gate.Release(); }

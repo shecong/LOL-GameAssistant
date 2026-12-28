@@ -26,7 +26,7 @@ public partial class AboutForm
         });
         header.Controls.Add(new AntdUI.Label
         {
-            Text = "LOL 对局小助手",
+            Text = "sc助手",
             Dock = DockStyle.Top,
             Height = 38,
             Font = new Font(UiMetrics.FontFamily, 19, FontStyle.Bold),
@@ -46,8 +46,8 @@ public partial class AboutForm
         AddAboutCard(featureList, "智能建议", "开启后可查看本机对局状态提醒。配置 AI 服务后，还可以查看行动建议、本局建议记录，并按需开启局内浮窗。");
         AddAboutCard(featureList, "奖励与魄罗商店", "在客户端工具领取可用奖励、处理待选奖励。魄罗商店可按类型批量勾选，提交后在后台兑换，完成时通知。");
         AddAboutCard(featureList, "lol休息室与开黑", "在公共频道聊天、查看在线成员和战绩播报，发布或报名同区开黑招募。可复制游戏 ID，在 LOL 客户端添加好友组队。");
-        AddAboutCard(featureList, "下载中心", "管理助手更新、游戏外换肤资源、Pengu 视觉组件与对局回放。助手启动时自动检查 Pengu 更新，发现新版会标记下载中心和组件分类。");
-        AddAboutCard(featureList, "Pengu 视觉组件", "为 LOL 客户端提供段位角标、玩家数据、英雄克制和壁纸等显示选项。在下载中心安装或更新后，可在客户端工具调整配置。");
+        AddAboutCard(featureList, "下载中心", "管理助手更新、游戏外换肤资源、Pengu 视觉组件和对局回放。高性能模式启动后自动检查 Pengu 更新，节能模式在首次打开 Pengu 分类时检查。");
+        AddAboutCard(featureList, "Pengu 视觉组件", "首次启动时自动从 Gitee 下载安装，后续可在下载中心从 Gitee 更新。可在客户端工具中设置段位角标、玩家数据、英雄克制和壁纸。");
         AddAboutCard(featureList, "高级功能", "提供实验性的游戏内皮肤切换、视距调整及其他外观选项。支持范围和使用提示以高级功能页面为准。");
         AddAboutCard(featureList, "客户端工具", "备份与恢复游戏设置，管理在线状态、签名、头像、挑战角标和生涯背景，也可查看英雄强度与大乱斗平衡数据。");
         AddAboutCard(featureList, "客户端、外观与窗口", "设置 LOL 安装目录和启动方式。助手界面支持主题、语言和透明度设置，可使用 LOL 海报或本地图片作为背景，并调节背景强度。");

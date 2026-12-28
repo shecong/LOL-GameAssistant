@@ -12,6 +12,7 @@ public sealed class AssistantSettings
     /// <summary>界面配色：跟随系统、浅色或深色。</summary>
     public string ThemeMode { get; set; } = "System";
     public bool AntdUiAnimationsEnabled { get; set; } = true;
+    public bool HighPerformanceEnabled { get; set; } = true;
     public bool WallpaperEnabled { get; set; }
     public string WallpaperId { get; set; } = "";
     public string WallpaperName { get; set; } = "";
@@ -94,6 +95,8 @@ public sealed class AssistantSettings
     public bool GameKdaAnnouncementEnabled { get; set; }
 
     public bool GameKdaPremadeAnnouncementEnabled { get; set; } = true;
+    /// <summary>默认综合评分，开启后沿用累计 KDA 分档。</summary>
+    public bool UseTraditionalKdaRating { get; set; }
     public int RecentPerformanceMinimumGames { get; set; } = 10;
 
     /// <summary>游戏前台手动发送双方 KDA，独立于自动发送开关。</summary>

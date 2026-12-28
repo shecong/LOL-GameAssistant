@@ -55,6 +55,11 @@ public sealed partial class LoungeForm : UserControl, IThemeAware
     private bool _sending;
     private bool _resourcesDisposed;
 
+    internal bool CanReleaseWhenIdle => !_sending && !_loadingOlder && _connect.Enabled &&
+        _input.Text.Length == 0 && _pendingSticker == null &&
+        _server.Text == _client.Settings.ServerUrl && _share.Checked == _client.Settings.ShareActivity &&
+        _victories.Checked == _client.Settings.ShowVictories;
+
     public LoungeForm(LoungeClient client)
     {
         Name = "LoungeForm";
@@ -160,10 +165,22 @@ public sealed partial class LoungeForm : UserControl, IThemeAware
             else if (e.KeyCode == Keys.Apps || (e.Shift && e.KeyCode == Keys.F10))
             { ShowMemberMenu(_members.PointToScreen(Point.Empty)); e.SuppressKeyPress = true; }
         };
-        _refresh.Tick += (_, _) => { if (PageActivity.IsActive(this)) RefreshView(); };
+        _refresh.Tick += (_, _) =>
+        {
+            if (PageActivity.IsActive(this) && FindForm() is { Visible: true, WindowState: not FormWindowState.Minimized })
+                RefreshView();
+        };
         _refresh.Start();
         ApplyTheme(UiTheme.Palette);
         RefreshView();
+    }
+
+    internal void SetPageActive(bool active)
+    {
+        if (_resourcesDisposed || _refresh.Enabled == active) return;
+        _refresh.Enabled = active;
+        if (!active) _historyLoads.Cancel();
+        else if (PageActivity.IsActive(this)) RefreshView();
     }
 
     internal static string MemberCopyText(LoungeMember member, string field)
@@ -228,7 +245,10 @@ public sealed partial class LoungeForm : UserControl, IThemeAware
     {
         if (IsDisposed) return;
         _ = LoadSocialPreferencesAsync();
-        _client.SetReading(_regionFilter.SelectedIndex <= 0 && _messageFilter.SelectedIndex != 4 && IsHistoryAtBottom() && _pendingMessages.Count == 0 && (_window.Count == 0 || _window.Keys.Last() >= _newestSeen) && Visible && FindForm() is { Visible: true, ContainsFocus: true, WindowState: not FormWindowState.Minimized });
+        _client.SetReading(_refresh.Enabled && PageActivity.IsActive(this) &&
+            FindForm() is { Visible: true, ContainsFocus: true, WindowState: not FormWindowState.Minimized } &&
+            _regionFilter.SelectedIndex <= 0 && _messageFilter.SelectedIndex != 4 && IsHistoryAtBottom() &&
+            _pendingMessages.Count == 0 && (_window.Count == 0 || _window.Keys.Last() >= _newestSeen));
         UpdateFeatureBar();
         var online = _client.OnlineNotice;
         _onlineNotice.Text = _messageFilter.SelectedIndex != 4 || online == null || !MatchesSelectedRegion(online.Region) ? "" : NormalizeRegion($"{online.Name} 加入休息室 · {online.Region}");

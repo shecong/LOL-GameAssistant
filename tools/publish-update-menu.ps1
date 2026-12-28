@@ -9,35 +9,48 @@ param(
     [string]$ReleaseNotesFile,
     [switch]$RebuildUpdater,
     [string]$UpdaterPath,
-    [string]$InstallerCompilerPath,
+    [Alias('CompilerPath')][string]$InstallerCompilerPath,
     [switch]$SkipInstaller,
+    [switch]$ServerOnly,
     [switch]$CheckOnly
 )
 $ErrorActionPreference = 'Stop'
 
 try {
     $releaseRepository = Split-Path $PSScriptRoot -Parent
-    . (Join-Path $PSScriptRoot 'UpdatePublishing.ps1')
-    $releaseEntryName = Get-UpdateEntryExecutable -Repository $releaseRepository
-    $releaseInteractive = -not $Architecture
-    if ($releaseInteractive) {
-        Write-Host '更新包与安装包：1=x64，2=x86（32 位），3=x64 和 x86'
-        $releaseChoice = Read-Host '请选择'
-        $Architecture = @{ '1'='x64'; '2'='x86'; '3'='all' }[$releaseChoice]
-        if (-not $Architecture) { throw '选择无效，请输入 1、2 或 3。' }
-        Write-Host '1=打包 VS 已发布的文件夹（默认），2=自动构建主程序并打包'
-        $releaseMode = Read-Host '请选择发布方式'
-        if ($releaseMode -eq '2') { $Mode = 'Build' }
-        elseif ($releaseMode -and $releaseMode -ne '1') { throw '发布方式无效。' }
+    . (Join-Path $PSScriptRoot 'publishing/UpdatePublishing.ps1')
+    # 没有 E 盘时，使用仓库的 VS 发布配置和本地成品目录，显式路径始终优先。
+    $hasReleaseDrive = [IO.Directory]::Exists('E:\')
+    if (-not $hasReleaseDrive -and -not $PSBoundParameters.ContainsKey('OutputRoot')) {
+        $OutputRoot = Join-Path $releaseRepository 'artifacts/release'
     }
-
-    $Architecture = $Architecture.ToLowerInvariant()
+    $releaseEntryName = Get-UpdateEntryExecutable -Repository $releaseRepository
     [xml]$releaseVersionConfig = Get-Content -LiteralPath (Join-Path $releaseRepository 'build\Version.props') -Raw
     $releaseVersion = [string]$releaseVersionConfig.Project.PropertyGroup.SoftwareVersion
     if ($releaseVersion -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
         throw '请先在 build/Version.props 设置正确的 SoftwareVersion，例如 1.0.2。'
     }
+    $releaseInteractive = -not $Architecture
+    if ($releaseInteractive) {
+        Write-Host "sc助手 发布工具    v$releaseVersion"
+        Write-Host '  1. 一键发布 x86 和 x64 安装版、便携版（默认）'
+        Write-Host '  2. 仅发布 x86'
+        Write-Host '  3. 仅发布 x64'
+        Write-Host '  4. 仅生成服务器更新文件（两个架构）'
+        Write-Host '  0. 退出'
+        $releaseChoice = (Read-Host '请选择，直接回车使用默认项').Trim()
+        if ($releaseChoice -eq '0') { exit 0 }
+        if (-not $releaseChoice) { $releaseChoice = '1' }
+        $Architecture = @{ '1'='all'; '2'='x86'; '3'='x64'; '4'='all' }[$releaseChoice]
+        if (-not $Architecture) { throw '选择无效，请输入 0 到 4。' }
+        if ($releaseChoice -eq '4') { $ServerOnly = $true }
+        if (-not $PSBoundParameters.ContainsKey('Mode') -and -not $PublishDirectory -and -not $PSBoundParameters.ContainsKey('PublishRoot')) {
+            $Mode = 'Build'
+        }
+    }
+    $Architecture = $Architecture.ToLowerInvariant()
     $releaseIndex = New-UpdateIndexJson -Version $releaseVersion -ReleaseNotesFile $ReleaseNotesFile
+    $releaseModelVersion = Get-UpdateOcrVersion -Repository $releaseRepository
     $releaseSettings = Get-Content -LiteralPath (Join-Path $releaseRepository 'LOL-GameAssistant\update-source.json') -Raw | ConvertFrom-Json
     $releaseArchitectures = if ($Architecture -eq 'all') { @('x64','x86') } else { @($Architecture) }
     if ($PublishDirectory -and ($Architecture -eq 'all' -or $Mode -eq 'Build')) {
@@ -55,9 +68,13 @@ try {
     foreach ($releaseArch in $releaseArchitectures) {
         $releaseRuntime = 'win-' + $releaseArch
         $releaseSource = $null
+        $modelVersion = $releaseModelVersion
         if ($Mode -eq 'Existing') {
             $releaseCandidates = @()
             if ($PublishDirectory) { $releaseCandidates += $PublishDirectory }
+            elseif (-not $hasReleaseDrive -and -not $PSBoundParameters.ContainsKey('PublishRoot')) {
+                $releaseCandidates += Join-Path $releaseRepository "LOL-GameAssistant/bin/publish/$releaseRuntime"
+            }
             else {
                 $releaseCandidates += Join-Path $PublishRoot "$releaseVersion\$releaseRuntime\publish"
                 $releaseCandidates += Join-Path $PublishRoot "$releaseVersion\$releaseRuntime"
@@ -69,10 +86,12 @@ try {
                 $releaseSource = (Read-Host "找不到 $releaseRuntime 发布包，请输入 VS 实际发布目录").Trim().Trim('"')
             }
             if (-not $releaseSource -or -not (Test-Path -LiteralPath (Join-Path $releaseSource $releaseEntryName) -PathType Leaf)) {
-                throw "找不到 $releaseRuntime 主程序。先用 VS 发布到 $PublishRoot\$releaseVersion\$releaseRuntime\publish，或通过 -PublishDirectory 指定实际目录；自动构建请使用 -Mode Build。"
+                throw "找不到 $releaseRuntime 主程序。先用 VS 发布到 $($releaseCandidates[0])，或通过 -PublishDirectory 指定实际目录；自动构建请使用 -Mode Build。"
             }
             $releaseSource = [IO.Path]::GetFullPath($releaseSource)
             Assert-UpdatePayloadDependencies -Repository $releaseRepository -PublishDirectory $releaseSource
+            $models = @(Get-UpdateOcrPaths -Directory $releaseSource -ModelVersion $modelVersion -AllowLegacy)
+            if ($models.Count -eq 0) { $modelVersion = $null }
             foreach ($releaseUserPath in @('.update','logs','cache','userdata','settings.json')) {
                 if (Test-Path -LiteralPath (Join-Path $releaseSource $releaseUserPath)) {
                     throw "发布目录包含运行数据 $releaseUserPath，不能直接打包。请用 VS 发布到干净目录，或改用 -Mode Build 自动构建；不要删除正在使用的更新事务或个人配置。"
@@ -95,9 +114,9 @@ try {
             Resolve-UpdateUpdater -Repository $releaseRepository -Runtime $releaseRuntime -PublishDirectory $releaseSource -UpdaterPath $UpdaterPath
         } else { $null }
         if (-not $SkipInstaller) {
-            & (Join-Path $PSScriptRoot 'build-installer.ps1') -Runtime $releaseRuntime -CompilerPath $InstallerCompilerPath -CheckOnly
+            & (Join-Path $PSScriptRoot 'publishing/build-installer.ps1') -Runtime $releaseRuntime -CompilerPath $InstallerCompilerPath -CheckOnly
         }
-        $releaseTasks += [pscustomobject]@{ Runtime=$releaseRuntime; Source=$releaseSource; Updater=$releaseExistingUpdater }
+        $releaseTasks += [pscustomobject]@{ Runtime=$releaseRuntime; Source=$releaseSource; Updater=$releaseExistingUpdater; ModelVersion=$modelVersion }
     }
 
     $releaseRunRoot = [IO.Path]::GetFullPath((Join-Path $OutputRoot $releaseVersion))
@@ -107,30 +126,22 @@ try {
             $releaseVersion + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))))
         Write-Host "本版本已有输出，将保留原文件并改用新目录：$releaseRunRoot"
     }
+    $releaseRuntimes = @($releaseTasks | ForEach-Object { $_.Runtime })
     foreach ($releaseTask in $releaseTasks) {
         if ($releaseTask.Source -and ($releaseRunRoot.Equals($releaseTask.Source, [StringComparison]::OrdinalIgnoreCase) -or $releaseRunRoot.StartsWith($releaseTask.Source.TrimEnd('\','/') + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase))) {
             throw '打包输出不能位于输入发布目录内部，请修改 -OutputRoot。'
         }
-        $releaseAssets = @("LOL-GameAssistant-$($releaseTask.Runtime).zip", "update-$($releaseTask.Runtime).json")
-        if (-not $SkipInstaller) {
-            $setupName = "sc-assistant-setup-$releaseVersion-$($releaseTask.Runtime).exe"
-            $releaseAssets += @($setupName, "$setupName.sha256")
-        }
-        foreach ($releaseAsset in $releaseAssets) {
-            if (Test-Path -LiteralPath (Join-Path $releaseRunRoot $releaseAsset)) { throw "已有本版本的 $releaseAsset，请升级版本号或通过 -OutputRoot 更换输出目录。" }
-        }
     }
+    Assert-UpdateReleaseAvailable -Directory $releaseRunRoot -Version $releaseVersion -Runtime $releaseRuntimes -ServerOnly:$ServerOnly
     Write-Host "版本：$releaseVersion；入口：$releaseEntryName；方式：$Mode；服务器：$($releaseSettings.serverBaseUrl)"
     Write-Host '改名前仍运行 LOL-GameGUI.exe 的旧客户端需先下载一次完整包，无法直接自动更新到新入口。'
-    $releaseTasks | Format-Table Runtime,Source,Updater -AutoSize | Out-Host
+    $releaseTasks | Format-Table Runtime,Source,Updater,ModelVersion -AutoSize | Out-Host
     Write-Host "本次输出目录：$releaseRunRoot"
     if ($Architecture -eq 'all') { Write-Host '默认复用对应架构的现成更新器，无需 C++ 编译器；各架构的 OCR、SkinCore、GameOverlay 依赖仍需兼容性验收。' }
     if ($CheckOnly) { Write-Host '发布配置检查完成。'; exit 0 }
 
-    $releaseSummary = @("版本：$releaseVersion", "主程序入口：$releaseEntryName", "下载服务器：$($releaseSettings.serverBaseUrl)", '改名前仍运行 LOL-GameGUI.exe 的旧客户端需先下载一次完整包。', '请先上传所有版本/架构目录，验证后最后更新 IIS 根目录 update.json。', '')
     foreach ($releaseTask in $releaseTasks) {
-        $releaseOutput = $releaseRunRoot
-        $releaseArguments = @{ Runtime=$releaseTask.Runtime; OutputDirectory=$releaseOutput; FlatOutput=$true }
+        $releaseArguments = @{ Runtime=$releaseTask.Runtime; OutputDirectory=$releaseRunRoot; StageRuntime=$true }
         if ($RebuildUpdater) { $releaseArguments.RebuildUpdater = $true }
         else { $releaseArguments.UpdaterPath = $releaseTask.Updater }
         if ($releaseTask.Source) { $releaseArguments.PublishDirectory = $releaseTask.Source }
@@ -138,41 +149,14 @@ try {
             $releaseArguments.ServerBaseUrl = [string]$releaseSettings.serverBaseUrl
             $releaseArguments.AllowHttpServer = ($releaseSettings.allowHttp -eq $true)
         }
-        & (Join-Path $PSScriptRoot 'publish-update.ps1') @releaseArguments
         if (-not $SkipInstaller) {
-            $installerArguments = @{
-                Runtime = $releaseTask.Runtime
-                CompilerPath = $InstallerCompilerPath
-                OutputDirectory = $releaseOutput
-                UpdaterPath = $releaseTask.Updater
-            }
-            & (Join-Path $PSScriptRoot 'build-installer.ps1') @installerArguments
+            $releaseArguments.BuildInstaller = $true
+            $releaseArguments.InstallerCompilerPath = $InstallerCompilerPath
         }
-        $releaseSummary += @(
-            "[$($releaseTask.Runtime)]",
-            "ZIP：$releaseOutput\LOL-GameAssistant-$($releaseTask.Runtime).zip",
-            "完整配置：$releaseOutput\update-$($releaseTask.Runtime).json",
-            "IIS：上传到 v$releaseVersion/$($releaseTask.Runtime)/，完整配置在服务器重命名为 update.json。",
-            'GitHub：ZIP 与对应 update-win-*.json 直接作为同版本 Release 附件上传。', ''
-        )
-        if (-not $SkipInstaller) {
-            $setupName = "sc-assistant-setup-$releaseVersion-$($releaseTask.Runtime).exe"
-            $releaseSummary += @(
-                "安装程序：$releaseOutput\$setupName",
-                "安装程序校验：$releaseOutput\$setupName.sha256",
-                '安装程序及校验文件可作为服务器下载文件和 GitHub Release 附件。应用内更新继续使用对应架构的 ZIP 与更新配置。', ''
-            )
-        }
+        & (Join-Path $PSScriptRoot 'publishing/publish-update.ps1') @releaseArguments
     }
-    [IO.File]::WriteAllText((Join-Path $releaseRunRoot 'update.json'), $releaseIndex, [Text.UTF8Encoding]::new($false))
-    $releaseServerOutput = Export-UpdateServerLayout -AssetDirectory $releaseRunRoot `
-        -Runtime @($releaseTasks | ForEach-Object { $_.Runtime }) -SkipInstaller:$SkipInstaller
-    $releaseSummary += @("服务器目录：$releaseServerOutput（复用上述成品，无需重新打包）。",
-        '复制服务器目录内的 v版本 文件夹到网站根目录，最后覆盖根目录 update.json。GitHub 继续使用本版本目录根部的 ZIP、安装 EXE 和 update-win-*.json。')
-    $releaseSummary += @("IIS 根索引：$releaseRunRoot\update.json（所有架构上传并验证后最后发布）。", '旧 x64 客户端的 GitHub 兼容：可另外复制 update-win-x64.json 并以 update.json 为附件名上传；不要使用只有版本号的根索引。')
-    $releaseSummaryPath = Join-Path $releaseRunRoot '发布结果.txt'
-    [IO.File]::WriteAllLines($releaseSummaryPath, [string[]]$releaseSummary, [Text.UTF8Encoding]::new($false))
-    Write-Host "全部所选任务成功，上传路径说明：$releaseSummaryPath"
+    Complete-UpdateRelease -Directory $releaseRunRoot -IndexJson $releaseIndex -Runtime $releaseRuntimes `
+        -SkipInstaller:$SkipInstaller -ServerOnly:$ServerOnly
 } catch {
     [Console]::Error.WriteLine('发布未完成：' + $_.Exception.Message)
     exit 1

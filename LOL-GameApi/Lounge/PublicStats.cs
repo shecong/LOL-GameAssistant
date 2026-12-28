@@ -39,7 +39,7 @@ internal sealed class PublicStats(LoungeRoom room, TimeProvider clock)
                   <meta charset="utf-8">
                   <meta name="viewport" content="width=device-width, initial-scale=1">
                   <meta http-equiv="refresh" content="10">
-                  <title>LOL 助手 · 在线人数</title>
+                  <title>sc助手 · 在线人数</title>
                   <style>
                     :root{color-scheme:dark}body{background:#111a20;color:#edf5f4;font:16px/1.6 system-ui,sans-serif;margin:0}
                     main{max-width:640px;margin:8vh auto;padding:24px}h1{margin:0 0 8px}p{color:#b3c4ca}
@@ -49,7 +49,7 @@ internal sealed class PublicStats(LoungeRoom room, TimeProvider clock)
                   </style>
                 </head>
                 <body><main>
-                  <h1>LOL 助手 · 在线人数</h1>
+                  <h1>sc助手 · 在线人数</h1>
                   <p>本页仅可在服务器本机访问。只统计已连接到本服务器、近期有心跳的助手。</p>
                   <dl>
                     <div><dt>在线助手</dt><dd id="online-installs">{{installs}}</dd></div>

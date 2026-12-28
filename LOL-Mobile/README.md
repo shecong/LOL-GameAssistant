@@ -1,4 +1,4 @@
-# SC 手机伴侣 v0.5.1
+# sc助手 · 手机伴侣 v0.5.1
 
 `LOL-Mobile` 是一个独立的 [uni-app Vue 3 工程](https://uniapp.dcloud.net.cn/tutorial/project.html)。H5 和 App 共用页面，使用 JavaScript、Vue 组合式 API、uni-app 内置组件与普通 CSS，无需另装 UI 库。默认进入真实连接页，右上角可以单独体验演示模式。
 
@@ -60,4 +60,4 @@
 
 SC 标识及段位徽章复用桌面项目 `LOL-GameAssistant/Resources`。示例英雄头像、装备、符文、召唤师技能和皮肤插画来自 [Riot Data Dragon](https://developer.riotgames.com/docs/lol#data-dragon)。数据版本为 16.24.1，插画用英雄名和皮肤编号定位。游戏素材的权利归属原权利方。公开提供服务前请核对 [Riot 产品规则](https://developer.riotgames.com/policies/general) 与适用地区的运营要求。
 
-SC 手机伴侣是非官方社区工具，与 Riot Games 或腾讯无隶属关系。
+sc助手的手机伴侣是非官方社区工具，与 Riot Games 或腾讯无隶属关系。

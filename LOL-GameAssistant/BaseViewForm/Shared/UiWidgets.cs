@@ -117,8 +117,19 @@ namespace LOL_GameAssistant.BaseViewForm
                 _phase = (_phase + 0.09) % (Math.PI * 2);
                 Invalidate();
             };
-            if (!Helper.UiDesignMode.IsActive(this)) _timer.Start();
             Disposed += (_, _) => _timer.Dispose();
+        }
+
+        internal void SetAnimating(bool enabled)
+        {
+            if (IsDisposed || Disposing || _timer.Enabled == enabled) return;
+            if (enabled && !Helper.UiDesignMode.IsActive(this)) _timer.Start();
+            else
+            {
+                _timer.Stop();
+                _phase = 0;
+                Invalidate();
+            }
         }
 
         /// <summary>绘制当前控件的自定义外观。</summary>

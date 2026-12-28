@@ -1,7 +1,7 @@
 {
-  "name": "SC 手机伴侣",
+  "name": "sc助手",
   "appid": "",
-  "description": "SC 对局小助手的手机端",
+  "description": "sc助手的手机伴侣",
   "versionName": "0.5.1",
   "versionCode": "501",
   "transformPx": false,
@@ -10,7 +10,7 @@
     "enable": false
   },
   "h5": {
-    "title": "SC 手机伴侣",
+    "title": "sc助手 · 手机伴侣",
     "router": {
       "mode": "hash",
       "base": "./"

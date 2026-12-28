@@ -1,4 +1,5 @@
 using LOL_GameAssistant.Application.Skins;
+using LOL_GameAssistant.Domain.GameData;
 using LOL_GameAssistant.Domain.Skins;
 using LOL_GameAssistant.Helper;
 using Label = AntdUI.Label;
@@ -87,6 +88,106 @@ public sealed partial class SkinToolsForm
     private readonly Label _posterCaption = new() { Dock = DockStyle.Bottom, Height = 60, Text = "连接游戏后显示当前英雄皮肤海报", TextAlign = ContentAlignment.MiddleCenter };
     private CancellationTokenSource? _previewCancellation;
     private string _previewKey = "";
+    private bool _prefetchPosters;
+    private CancellationTokenSource? _posterPrefetch;
+    private string _prefetchSession = "";
+    private (string Key, Task<GameAsset?> Read)? _warmingPoster;
+
+    internal void ConfigurePosterPrefetch(bool highPerformance)
+    {
+        _prefetchPosters = highPerformance;
+        foreach (var browser in Controls.OfType<DeferredPageHost>().SelectMany(host => host.Controls.OfType<FileSkinBrowserForm>()))
+            browser.ConfigurePosterPrefetch(highPerformance);
+        if (highPerformance) StartPosterPrefetch();
+        else
+        {
+            StopPosterPrefetch();
+            if (!PosterInView) ReleaseHiddenPoster();
+        }
+    }
+
+    private bool PosterInView => PageActivity.IsActive(_poster) && FindForm()?.WindowState != FormWindowState.Minimized;
+
+    internal void NotifyPosterActivity()
+    {
+        if (_disposing || IsDisposed) return;
+        if (PosterInView) _ = UpdatePreviewAsync(_companionPreview);
+        else if (!_prefetchPosters && _previewKey.Length != 0) ReleaseHiddenPoster();
+    }
+
+    private void StopPosterPrefetch()
+    {
+        _prefetchSession = "";
+        _warmingPoster = null;
+        var request = _posterPrefetch;
+        _posterPrefetch = null;
+        request?.Cancel();
+    }
+
+    private void StartPosterPrefetch()
+    {
+        if (!_prefetchPosters || _disposing || _catalog is not { } catalog || (!_champSelect && !_inProgress)) return;
+        string session = $"{catalog.Session}:{catalog.Model}";
+        if (_prefetchSession == session) return;
+        StopPosterPrefetch();
+        _prefetchSession = session;
+        _ = WarmPostersAsync(catalog, session);
+    }
+
+    private async Task WarmPostersAsync(SkinCoreReply catalog, string session)
+    {
+        // 只预热当前英雄的少量压缩图片。控件不在前台时不创建 Bitmap，也不改变换肤选择。
+        using var request = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        _posterPrefetch = request;
+        var token = request.Token;
+        try
+        {
+            await Task.Delay(200, token);
+            var resources = await _skinResources.GetCatalogAsync(catalog.Model, token);
+            token.ThrowIfCancellationRequested();
+            int current = (_companionPreview ?? SelectedSkinEntry)?.SkinNum ?? catalog.Skin;
+            var posters = resources.Where(s => !s.IsChroma || s.SkinNumber == current)
+                .OrderByDescending(s => s.SkinNumber == current)
+                .DistinctBy(s => s.PosterPaths.FirstOrDefault() ?? s.SkinNumber.ToString()).Take(3);
+            foreach (var skin in posters)
+            {
+                token.ThrowIfCancellationRequested();
+                string key = $"{session}:{skin.SkinNumber}";
+                if (_previewKey == key) continue;
+                var read = _skinResources.GetPosterAsync(skin, token);
+                _warmingPoster = (key, read);
+                await read;
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) { RuntimeDiagnostics.Report("换肤海报", "预加载未完成", error.GetType().Name); }
+        finally
+        {
+            if (_posterPrefetch == request)
+            {
+                _posterPrefetch = null;
+                _warmingPoster = null;
+            }
+        }
+    }
+
+    private async Task<GameAsset?> ReadPreviewAsync(string key, ChampionSkinResource skin, CancellationToken token)
+    {
+        if (_warmingPoster is { } pending && pending.Key == key)
+        {
+            try { return await pending.Read.WaitAsync(token); }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested) { /* 切档取消预取，继续前台请求。 */ }
+        }
+        return await _skinResources.GetPosterAsync(skin, token);
+    }
+
+    private void ReleaseHiddenPoster()
+    {
+        _previewCancellation?.Cancel();
+        _previewKey = "";
+        _poster.Image?.Dispose();
+        _poster.Image = null;
+    }
 
     private Action<int>? _selectManagementPage;
 
@@ -150,7 +251,8 @@ public sealed partial class SkinToolsForm
         var files = new DeferredPageHost(() => new FileSkinBrowserForm(
             LOL_GameAssistant.Bootstrap.AppCompositionRoot.CslolSkins, _skinEngines, _settings,
             LOL_GameAssistant.Bootstrap.AppCompositionRoot.FileSkinPreferences,
-            LOL_GameAssistant.Bootstrap.AppCompositionRoot.FileSkinArtwork)
+            LOL_GameAssistant.Bootstrap.AppCompositionRoot.FileSkinArtwork,
+            readConfirmedSlot: LOL_GameAssistant.Bootstrap.AppCompositionRoot.ReadConfirmedFileSkinSlotAsync)
             { DraftChampionId = _fileDraftChampion, LockedChampionId = _fileLockedChampion })
         { Dock = DockStyle.Fill, Visible = false };
         var foreign = new DeferredPageHost(() => new ForeignSkinForm(
@@ -201,6 +303,7 @@ public sealed partial class SkinToolsForm
         layout.ClientSizeChanged += (_, _) => FitPreview();
         layout.DpiChangedAfterParent += (_, _) => FitPreview();
         FitPreview();
+        _poster.VisibleChanged += (_, _) => NotifyPosterActivity();
         _pageSurfaces.AddRange([layout, operations, objects, otherSettings, preview]);
     }
 
@@ -274,10 +377,11 @@ public sealed partial class SkinToolsForm
             FilterEntries();
             // During champion select this is a pending choice, not the game's active skin.
             if (previewOnly == null) SelectSkinInControls(_champSelect && !_inProgress ? selected : CurrentSkinEntry());
-            if (!Visible) { _previewKey = ""; return; }
+            if (!PosterInView) { _previewKey = ""; return; }
             var matching = _clientSkins.GetValueOrDefault(skin);
-            var asset = matching == null ? null : await _skinResources.GetPosterAsync(matching, token);
+            var asset = matching == null ? null : await ReadPreviewAsync(key, matching, token);
             if (token.IsCancellationRequested || IsDisposed) return;
+            if (!PosterInView) { _previewKey = ""; return; }
             if (asset is not { IsEmpty: false })
             {
                 _previewKey = "";

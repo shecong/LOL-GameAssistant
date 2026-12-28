@@ -4,7 +4,7 @@ namespace LOL_GameAssistant.Application.Matches;
 public static class MatchDataPolicy
 {
     public const int SummaryLimit = 250;
-    public const int LiveSummaryLimit = 100;
+    public const int LiveSummaryLimit = Domain.MatchAnalysis.MatchStatisticsCalculator.SummaryWindow;
     public const int SummaryConcurrency = 6;
     public const int DetailConcurrency = 6;
     public const int VisibleRecentGames = 10;

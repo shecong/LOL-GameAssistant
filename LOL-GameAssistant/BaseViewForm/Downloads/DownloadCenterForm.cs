@@ -25,7 +25,8 @@ internal sealed partial class DownloadCenterForm : UserControl, IThemeAware
 
     internal DownloadCenterForm(IUpdateReleaseService updates, IFileSkinResourceInstaller? skins, IPenguLocalLoaderService loader,
         IPenguPluginService plugin, IClientFeatureService features, Action resourcesInstalled, Task? penguInitialization = null,
-        Task<PenguGiteeRelease?>? penguStartupCheck = null, Action<bool>? penguUpdateChanged = null)
+        Task<PenguGiteeRelease?>? penguStartupCheck = null, Action<bool>? penguUpdateChanged = null,
+        Action<string>? penguInstalled = null)
     {
         Name = "DownloadCenter";
         Dock = DockStyle.Fill;
@@ -53,7 +54,7 @@ internal sealed partial class DownloadCenterForm : UserControl, IThemeAware
             {
                 SetPenguUpdateAvailable(available);
                 penguUpdateChanged?.Invoke(available);
-            }),
+            }, penguInstalled),
             () => new ReplayDownloadsPage(features),
             () => CreateClientUnlockPage()
         ];
@@ -97,7 +98,8 @@ internal sealed partial class DownloadCenterForm : UserControl, IThemeAware
         {
             RefreshAppUpdateBadge();
             if (_selected < 0) SelectCategory(DownloadCategory.App);
-            if (skins == null) return;
+            // 节能模式等用户打开换肤资源分类后再读取清单，两条路径共用同一次检查。
+            if (skins == null || Program.GameMain?.HighPerformanceEnabled == false) return;
             var token = _lifetime.Token;
             try { await GetInitialSkinCheck(skins); }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -219,27 +221,35 @@ internal sealed partial class DownloadCenterForm : UserControl, IThemeAware
         Fit();
     }
 
+    internal static bool HasPenguUpdate(PreparedPenguLoader? installed, string? pluginVersion, PenguGiteeRelease latest) =>
+        (installed != null && PenguGiteeReleases.ParseVersion(installed.ReleaseTag) == null) ||
+        PenguGiteeReleases.IsUpdateAvailable(installed?.ReleaseTag, pluginVersion, latest);
+
     private static Control CreatePenguPage(IPenguLocalLoaderService loader, IPenguPluginService plugin, Task? initialization,
-        Task<PenguGiteeRelease?>? startupCheck, Action<bool> updateChanged)
+        Task<PenguGiteeRelease?>? startupCheck, Action<bool> updateChanged, Action<string>? installedSuccessfully)
     {
         var page = new UserControl { Dock = DockStyle.Fill };
         var lifetime = new UiRequestScope();
-        var version = new AntdUI.Label { Name = "PenguDownloadVersion", Dock = DockStyle.Top, Height = 68, TextMultiLine = true };
-        var status = new AntdUI.Label { Name = "PenguDownloadStatus", Dock = DockStyle.Top, Height = 96, TextMultiLine = true };
+        var version = new AntdUI.Label { Name = "PenguDownloadVersion", Dock = DockStyle.Top };
+        var status = new AntdUI.Label { Name = "PenguDownloadStatus", Dock = DockStyle.Top };
+        WrapDownloadText(version, 80);
+        WrapDownloadText(status, 54);
         var install = new AntdUI.Button { Name = "PenguDownloadInstall", Text = "从 Gitee 安装 / 更新", AutoSize = true, Height = 38, Enabled = false, Type = AntdUI.TTypeMini.Primary };
         var release = new AntdUI.Button { Text = "Gitee 发布页", AutoSize = true, Height = 38 };
         var refresh = new AntdUI.Button { Name = "PenguDownloadCheck", Text = "检查 Gitee 更新", AutoSize = true, Height = 38 };
-        var source = new DownloadLocationControl("PenguDownloadLocation", "Gitee 安装包地址");
+        var source = new DownloadLocationControl("PenguDownloadLocation", "Gitee Loader 安装包地址");
+        var pluginSource = new DownloadLocationControl("PenguPluginDownloadLocation", "Gitee 视觉插件地址") { Visible = false };
         source.SetLocation(null, "检查 Gitee 发行版后显示");
         PenguGiteeRelease? available = null;
         bool checking = false;
         var directory = new DownloadLocationControl("PenguInstallLocation", "当前 Loader 目录", directory: true);
         var pluginDirectory = new DownloadLocationControl("PenguPluginLocation", "视觉插件目录", directory: true);
         PreparedPenguLoader? currentLoader = null;
+        PenguPluginStatus? currentPlugin = null;
         var uninstall = new AntdUI.Button { Name = "PenguUninstall", Text = "卸载视觉插件", AutoSize = true, Height = 38, Enabled = false, Type = AntdUI.TTypeMini.Error };
         var viewport = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
         var content = new Panel { Dock = DockStyle.Top, AutoSize = true };
-        content.Controls.AddRange([Actions(uninstall), pluginDirectory, directory, source, status, Actions(install, refresh, release), version]);
+        content.Controls.AddRange([Actions(uninstall), pluginDirectory, directory, pluginSource, source, status, Actions(install, refresh, release), version]);
         viewport.Controls.Add(content);
         page.Controls.Add(viewport);
         uninstall.Click += (_, _) =>
@@ -275,30 +285,24 @@ internal sealed partial class DownloadCenterForm : UserControl, IThemeAware
         };
         install.Click += async (_, _) =>
         {
-            if (available is not { } selected) return;
+            if (available is not { } selected || install.Loading) return;
             RefreshVersion();
             install.Enabled = refresh.Enabled = uninstall.Enabled = false;
             install.Loading = true;
             status.Text = "正在从 Gitee 下载并校验视觉组件…";
             try
             {
+                var previous = currentPlugin ?? plugin.Inspect();
+                bool activate = !previous.Installed || currentLoader != null &&
+                    PenguLoaderActivation.Read(Path.GetDirectoryName(currentLoader.CorePath)!).Activated == true;
                 var prepared = await loader.InstallFromGiteeAsync(lifetime.Token, selected);
                 if (page.IsDisposed) return;
                 plugin.SelectDirectory(prepared.PluginsDirectory);
                 plugin.Install();
-                plugin.SetEnabled(true);
+                plugin.SetEnabled(!previous.Installed || previous.Enabled);
+                installedSuccessfully?.Invoke(plugin.PluginsDirectory);
 
-                string result;
-                try
-                {
-                    // Keep the existing conflict checks; auto-activation must not replace another local Loader.
-                    loader.SetActivated(true);
-                    result = UiLanguage.T("视觉组件安装完成，已激活客户端加载。若 LOL 客户端已打开，请完整退出并重启后生效。");
-                }
-                catch (Exception ex)
-                {
-                    result = UiLanguage.T("视觉组件已安装，但未能自动激活客户端加载：") + ex.Message;
-                }
+                string result = FinishInstallation(previous, prepared, activate);
                 RefreshVersion();
                 status.Text = result;
             }
@@ -309,7 +313,7 @@ internal sealed partial class DownloadCenterForm : UserControl, IThemeAware
                 if (!page.IsDisposed)
                 {
                     install.Loading = false;
-                    install.Enabled = available != null;
+                    install.Enabled = CanInstall();
                     refresh.Enabled = true;
                 }
             }
@@ -317,18 +321,37 @@ internal sealed partial class DownloadCenterForm : UserControl, IThemeAware
         page.Disposed += (_, _) => lifetime.Dispose();
         return page;
 
+        string FinishInstallation(PenguPluginStatus previous, PreparedPenguLoader prepared, bool activate)
+        {
+            // 仅首次安装或原来已激活的 Loader 迁移时更新加载入口，保留其它 Loader 的注册。
+            if (activate && (!previous.Installed ||
+                !string.Equals(currentLoader?.CorePath, prepared.CorePath, StringComparison.OrdinalIgnoreCase)))
+            {
+                try { loader.SetActivated(true); }
+                catch (Exception ex) { return UiLanguage.T("视觉组件已安装，但未能自动激活客户端加载：") + ex.Message; }
+            }
+            if (previous.Installed && !previous.Enabled) return "视觉组件已更新，视觉插件仍处于停用状态。";
+            return activate
+                ? UiLanguage.T("视觉组件安装完成，已激活客户端加载。若 LOL 客户端已打开，请完整退出并重启后生效。")
+                : "视觉组件已更新，保留原有启用状态。可在视觉设置中激活客户端加载。";
+        }
+
         async Task CheckReleaseAsync(Task<PenguGiteeRelease?>? existingCheck = null)
         {
             if (checking || page.IsDisposed) return;
             checking = true;
             install.Enabled = refresh.Enabled = false;
-            if (available == null) source.SetLocation(null, "正在检查 Gitee 发行版…");
+            available = null;
+            source.SetLocation(null, "正在检查 Gitee 发行版…");
+            pluginSource.Visible = false;
             RefreshVersion();
             status.Text = "正在检查 Gitee 发行版…";
             PenguGiteeRelease? latest = null;
             try
             {
-                latest = existingCheck == null ? await loader.GetLatestReleaseAsync(lifetime.Token) : await existingCheck;
+                // 切换模式或进入对局会取消后台检查，用户打开此页时仍需正常取数。
+                if (existingCheck != null) latest = await existingCheck.WaitAsync(lifetime.Token);
+                latest ??= await loader.GetLatestReleaseAsync(lifetime.Token);
                 if (page.IsDisposed) return;
                 if (latest == null)
                 {
@@ -338,12 +361,14 @@ internal sealed partial class DownloadCenterForm : UserControl, IThemeAware
                 }
                 available = latest;
                 source.SetLocation(latest.DownloadUrl);
+                pluginSource.SetLocation(latest.PluginDownloadUrl);
+                pluginSource.Visible = !string.IsNullOrWhiteSpace(latest.PluginDownloadUrl);
             }
             catch (OperationCanceledException) when (lifetime.Token.IsCancellationRequested) { }
             catch (Exception ex)
             {
                 if (page.IsDisposed) return;
-                if (available == null) source.SetLocation(null, "未取得下载地址");
+                source.SetLocation(null, "未取得下载地址");
                 status.Text = "检查 Gitee 发行版失败：" + ex.Message;
             }
             finally
@@ -352,45 +377,58 @@ internal sealed partial class DownloadCenterForm : UserControl, IThemeAware
                 if (!page.IsDisposed)
                 {
                     RefreshVersion();
-                    var installedTag = currentLoader?.ReleaseTag;
-                    var installed = PenguGiteeReleases.ParseVersion(installedTag);
-                    install.Enabled = available != null && !(installed > PenguGiteeReleases.ParseVersion(available.Tag));
-                    if (latest != null)
-                    {
-                        var found = PenguGiteeReleases.ParseVersion(latest.Tag);
-                        status.Text = PenguGiteeReleases.IsUpdateAvailable(installedTag, latest.Tag)
-                            ? string.Format(UiLanguage.T("发现新版 {0}（当前 {1}）。"), latest.Tag, installedTag)
-                            : installed == found ? "当前 Loader 已是 Gitee 正式版，可刷新视觉插件。"
-                            : installed > found ? "当前安装包比 Gitee 提供的版本更新。"
-                            : $"Gitee 提供 {latest.Tag}。";
-                    }
+                    install.Enabled = CanInstall();
+                    if (latest != null) status.Text = DescribeRelease(latest);
                     refresh.Enabled = true;
                 }
             }
         }
 
+        bool CanInstall() => available != null && (available.PluginDownloadUrl != null ||
+            !(PenguGiteeReleases.ParseVersion(currentLoader?.ReleaseTag) > PenguGiteeReleases.ParseVersion(available.Tag)));
+
+        string DescribeRelease(PenguGiteeRelease latest)
+        {
+            if (currentLoader == null) return $"可从 Gitee 安装 {latest.Tag} 和视觉插件。";
+            string? tag = currentLoader.ReleaseTag;
+            if (PenguGiteeReleases.ParseVersion(tag) == null) return "检测到旧版组件，请从 Gitee 安装以接收后续更新。";
+            if (PenguGiteeReleases.IsUpdateAvailable(tag, latest.Tag))
+                return string.Format(UiLanguage.T("发现新版 {0}（当前 {1}）。"), latest.Tag, tag);
+            if (!CanInstall()) return "当前安装包比 Gitee 提供的版本更新。";
+            if (currentPlugin?.Installed != true) return "可从 Gitee 重新安装视觉插件。";
+            if (PenguGiteeReleases.IsUpdateAvailable(tag, currentPlugin.Version, latest))
+                return $"发现新版视觉插件 {latest.PluginVersion}（当前 {currentPlugin.Version ?? "未知版本"}），保留当前 Loader。";
+            if (Version.TryParse(currentPlugin.Version, out var local) && Version.TryParse(latest.PluginVersion, out var remote) && local > remote)
+                return "已安装的视觉插件比 Gitee 正式版更新，继续保留当前版本。";
+            return "视觉组件已是最新版本，可从 Gitee 重新安装。";
+        }
+
         void RefreshVersion()
         {
-            directory.SetLocation(loader.SourceDirectory, "尚未选择安装目录");
+            directory.SetLocation(loader.SourceDirectory, "尚未安装 Loader");
             currentLoader = null;
             try { currentLoader = loader.Prepare(); }
             catch (Exception error) { directory.AccessibleDescription = error.Message; }
 
-            PenguPluginStatus? installed = null;
-            try { installed = plugin.Inspect(); }
+            currentPlugin = null;
+            try { currentPlugin = plugin.Inspect(); }
             catch (Exception error) { pluginDirectory.AccessibleDescription = error.Message; }
-            uninstall.Enabled = installed?.Installed == true;
+            uninstall.Enabled = !checking && currentPlugin?.Installed == true;
 
-            string localRelease = currentLoader == null ? "未安装"
-                : currentLoader.ReleaseTag ?? "本地组件";
-            string pluginVersion = installed?.Installed == true ? installed.Version ?? "未知版本" : "未安装";
-            version.Text = $"当前安装包：{localRelease}    ·    Gitee 可安装：{available?.Tag ?? (checking ? "正在查询" : "未获取")}\n"
-                + $"Loader 内核版本：{currentLoader?.Version ?? "未安装"}    ·    已安装视觉插件：{pluginVersion}";
+            string missing = UiLanguage.T("未安装");
+            string pending = UiLanguage.T(checking ? "正在查询" : "未获取");
+            string localRelease = currentLoader == null ? missing : currentLoader.ReleaseTag ?? UiLanguage.T("旧版组件（待迁移）");
+            string pluginVersion = currentPlugin?.Installed == true ? currentPlugin.Version ?? UiLanguage.T("未知版本") : missing;
+            string remotePlugin = available == null ? pending : available.PluginVersion ?? UiLanguage.T("随 Loader 提供");
+            version.Text = string.Join("\n",
+                string.Format(UiLanguage.T("当前安装包：{0}    ·    Gitee 可安装：{1}"), localRelease, available?.Tag ?? pending),
+                string.Format(UiLanguage.T("Loader 内核版本：{0}"), currentLoader?.Version ?? missing),
+                string.Format(UiLanguage.T("已安装视觉插件：{0}    ·    Gitee 插件版本：{1}"), pluginVersion, remotePlugin));
             string? plugins = string.IsNullOrWhiteSpace(plugin.PluginsDirectory) ? currentLoader?.PluginsDirectory : plugin.PluginsDirectory;
             pluginDirectory.SetLocation(plugins == null ? null
                 : Path.Combine(plugins, PenguPluginService.PluginId), "尚未配置视觉插件目录");
             if (available != null)
-                updateChanged(PenguGiteeReleases.IsUpdateAvailable(currentLoader?.ReleaseTag, available.Tag));
+                updateChanged(HasPenguUpdate(currentLoader, currentPlugin?.Version, available));
         }
     }
 

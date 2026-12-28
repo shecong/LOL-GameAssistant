@@ -22,6 +22,7 @@ public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
     private DateTime _taskStart = DateTime.UtcNow;
     private string _taskEta = "";
     private readonly Func<bool> _gameRunning;
+    private readonly Func<int, CancellationToken, Task<int?>>? _readConfirmedSlot;
     private readonly FileSkinBrowserModel _model = new();
     private readonly CslolSkinNames _names = new();
     private readonly CslolChampionSearch _championSearch = new();
@@ -29,6 +30,7 @@ public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
     private FileSkinPreferences _preferences = new();
     private readonly CancellationTokenSource _lifetime = new();
     private CancellationTokenSource? _cardsRequest, _heroesRequest, _applyRequest, _catalogRequest;
+    private bool _prefetchArt;
     private readonly List<Control> _resourceActions = [];
     private bool IsIdle => !_busy && !_switching && _packTask is null && !_disposing;
     private string? _gameNotice;
@@ -38,6 +40,16 @@ public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
     private readonly AntdUI.Input _query = new() { Name = "FileSkinSearch", Dock = DockStyle.Fill, PlaceholderText = "在当前英雄中搜索皮肤…" };
     private readonly AntdUI.Select _filter = new() { Name = "FileSkinFilter", Width = 140, Height = 42, List = true };
     private readonly AntdUI.Label _status = new() { Name = "FileSkinStatus", Dock = DockStyle.Top, Height = 27, Text = "加载本地皮肤资源…", TextMultiLine = false, AutoEllipsis = true };
+    private readonly AntdUI.Label _modeLabel = new() { Name = "FileSkinModeLabel", Dock = DockStyle.Top, Height = 24, Text = "环境检测中…", TextMultiLine = false, AutoEllipsis = true };
+    private readonly Panel _loadPanel = new() { Name = "FileSkinLoadPanel", Dock = DockStyle.Top, Height = 96, Visible = false, Padding = new Padding(12, 0, 12, 4) };
+    private readonly Panel _loadTop = new() { Dock = DockStyle.Top, Height = 25 };
+    private readonly Label _loadSummary = new() { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Text = "尚未加载皮肤" };
+    private readonly Label _loadPage = new() { Dock = DockStyle.Right, Width = 54, TextAlign = ContentAlignment.MiddleCenter, Text = "0 / 0" };
+    private readonly AntdUI.Button _loadNext = new() { Dock = DockStyle.Right, Width = 32, Height = 24, Text = "›" };
+    private readonly AntdUI.Button _loadPrev = new() { Dock = DockStyle.Right, Width = 32, Height = 24, Text = "‹" };
+    private readonly FlowLayoutPanel _loadFlow = new() { Name = "FileSkinLoadFlow", Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, AutoScroll = true, Padding = new Padding(0, 2, 0, 2) };
+    private readonly Label _loadDebug = new() { Name = "FileSkinLoadDebug", Dock = DockStyle.Bottom, Height = 58, Visible = false, Font = new Font(UiMetrics.FontFamily, 8), AutoEllipsis = true };
+    private string _loadSnapshot = "";
     private readonly AntdUI.Label _count = new() { Name = "FileSkinCount", Dock = DockStyle.Top, Height = 30 };
     private readonly FlowLayoutPanel _heroes = new() { Name = "FileSkinHeroes", Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(6) };
     private readonly FlowLayoutPanel _cards = new() { Name = "FileSkinCards", Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(12, 4, 4, 12) };
@@ -84,10 +96,12 @@ public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
     }
 
     public FileSkinBrowserForm(ICslolSkinService files, ISkinEngineCoordinator engines, IApplicationSettingsStore settings,
-        IFileSkinPreferencesStore preferences, IFileSkinArtworkService artwork, Func<bool>? gameRunning = null)
+        IFileSkinPreferencesStore preferences, IFileSkinArtworkService artwork, Func<bool>? gameRunning = null,
+        Func<int, CancellationToken, Task<int?>>? readConfirmedSlot = null)
     {
         _files = files; _engines = engines; _settings = settings; _store = preferences; _artwork = artwork;
         _gameRunning = gameRunning ?? CslolSkinService.IsGameRunning;
+        _readConfirmedSlot = readConfirmedSlot;
         Dock = DockStyle.Fill; Font = new Font(UiMetrics.FontFamily, 10); Name = "FileSkinBrowser";
         _resourceTips.SetToolTip(_sourceSlot, "输入客户端实际使用的 SkinID 槽位（1–999），不是目标皮肤 ID。原皮使用普通应用。");
         BuildLayout();
@@ -144,6 +158,7 @@ public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
         {
             SyncEnabled();
             UpdateControls();
+            SyncLoadFlow();
             if (_catalogRefreshPending && IsIdle) await LoadCatalogAsync();
         };
         _watch.Start();
@@ -185,7 +200,19 @@ public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
         var pagination = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(12, 4, 12, 4) };
         pagination.Controls.AddRange([_next, _pageLabel, _previous]);
         _count.Padding = new Padding(12, 0, 0, 0);
-        gallery.Controls.AddRange([_cards, pagination, _count]);
+        _loadSummary.Dock = DockStyle.Fill;
+        _loadTop.Controls.Add(_loadSummary);
+        _loadTop.Controls.Add(_loadPage);
+        _loadTop.Controls.Add(_loadNext);
+        _loadTop.Controls.Add(_loadPrev);
+        _loadFlow.Scroll += (_, _) => UpdateLoadPage();
+        _loadFlow.Resize += (_, _) => UpdateLoadPage();
+        _loadPrev.Click += (_, _) => ScrollLoadFlow(-220);
+        _loadNext.Click += (_, _) => ScrollLoadFlow(220);
+        _loadPanel.Controls.Add(_loadDebug);
+        _loadPanel.Controls.Add(_loadFlow);
+        _loadPanel.Controls.Add(_loadTop);
+        gallery.Controls.AddRange([_cards, pagination, _loadPanel, _count]);
         _body.Controls.Add(sidebar, 0, 0); _body.Controls.Add(gallery, 1, 0);
 
         var footer = new Panel { Name = "FileSkinFooter", Dock = DockStyle.Bottom, Height = 72, Padding = new Padding(12, 3, 12, 3) };
@@ -283,6 +310,7 @@ public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
         };
         reload.Click += async (_, _) => { if (IsIdle && TrySaveGamePath()) await LoadCatalogAsync(); };
         var config = _settings.Load();
+        _prefetchArt = config.HighPerformanceEnabled;
         _path.Text = FileSkinGamePath.Resolve(config.CslolGamePath, config.GameClientPath) ?? config.CslolGamePath;
         _path.Leave += (_, _) => { if (IsIdle) TrySaveGamePath(); };
         _path.KeyDown += (_, e) =>
@@ -349,7 +377,7 @@ public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
         AddRow(nextRow++, 36, cleanup);
         AddRow(nextRow++, 14, _taskProgress);
         header.Controls.AddRange([tools, _resourceToggle]);
-        header.Controls.AddRange([_status, toggleRow, title]);
+        header.Controls.AddRange([_status, _modeLabel, toggleRow, title]);
         return header;
     }
 
@@ -441,6 +469,8 @@ public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
             RefreshSelection();
             RefreshPresets();
             _status.Text = $"本地资源 {_model.Catalog.Count:N0} 个 · 版本 {_files.CatalogPatch} · 应用后再进入游戏";
+            await UpdateEnvironmentLabelAsync(request.Token);
+            SyncLoadFlow();
             return true;
         }
         catch (Exception error)
@@ -462,6 +492,122 @@ public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
             _busy = false;
             if (!_disposing) UpdateControls();
         }
+    }
+
+    private async Task UpdateEnvironmentLabelAsync(CancellationToken token)
+    {
+        try
+        {
+            string? game = FileSkinGamePath.Resolve(_path.Text, null);
+            var snapshot = await _files.RefreshEnvironmentAsync(game ?? _path.Text, token).ConfigureAwait(true);
+            if (_disposing) return;
+            if (snapshot is null) { _modeLabel.Text = "环境检测不可用：当前资源服务不支持"; return; }
+            string plan = _files.ModePlan?.Summary ?? "";
+            _modeLabel.Text = $"环境：{snapshot.StateText} · 模式：{plan}";
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error) when (!_disposing) { _modeLabel.Text = "环境检测失败：" + error.Message; }
+    }
+
+    private void SyncLoadFlow()
+    {
+        if (_disposing) return;
+        var report = _files.LastLoadReport;
+        var result = _files.LastApplyResult;
+        string snapshot = $"{report?.Sequence ?? 0}|{result?.Stage}|{result?.Ok}|{result?.Message}|{RuntimeDiagnostics.Enabled}";
+        if (snapshot == _loadSnapshot) return;
+        _loadSnapshot = snapshot;
+        if (report is null && result is null) { _loadPanel.Visible = false; return; }
+        _loadPanel.Visible = true;
+        _loadFlow.SuspendLayout();
+        try
+        {
+            foreach (Control control in _loadFlow.Controls.Cast<Control>().ToArray()) control.Dispose();
+            var steps = new List<FileSkinLoadStep>();
+            if (report is not null) steps.AddRange(report.Steps);
+            if (result is not null)
+            {
+                string title = result.Ok ? "⑤ 加载结果" : $"⑤ 失败（{result.Stage}）";
+                string value = result.Ok
+                    ? result.Stage == "waiting" ? "换肤进程已启动，等待进入游戏" : result.Message
+                    : result.Message;
+                var detail = new StringBuilder();
+                detail.AppendLine($"Stage={result.Stage}；Ok={result.Ok}");
+                detail.AppendLine("Message=" + result.Message);
+                if (result.RunoverlayPid is int pid) detail.AppendLine("PID=" + pid);
+                if (!string.IsNullOrEmpty(result.OverlayPath)) detail.AppendLine("Overlay=" + result.OverlayPath);
+                if (result.ResourceReview is { } review) detail.AppendLine("Review=" + review.Summary);
+                steps.Add(new FileSkinLoadStep(title, value, detail.ToString().TrimEnd(), result.Ok));
+            }
+            foreach (var step in steps) _loadFlow.Controls.Add(BuildLoadCard(step, report));
+            _loadSummary.Text = result is null ? report?.Summary ?? "等待加载"
+                : (result.Ok ? "成功 · " : "失败 · ") + (report?.Summary ?? result.Message);
+            bool debug = RuntimeDiagnostics.Enabled;
+            _loadDebug.Visible = debug;
+            _loadPanel.Height = debug ? 158 : 96;
+            if (debug)
+            {
+                var debugText = new StringBuilder();
+                if (result is not null) debugText.AppendLine($"[{result.Stage}] {(result.Ok ? "成功" : "失败")}：{result.Message}");
+                if (report is not null) debugText.AppendLine(report.DebugDetail);
+                debugText.AppendLine($"时间：{(report?.At ?? DateTime.Now):HH:mm:ss}");
+                _loadDebug.Text = debugText.ToString().TrimEnd();
+                _resourceTips.SetToolTip(_loadDebug, _loadDebug.Text);
+            }
+        }
+        finally { _loadFlow.ResumeLayout(true); }
+        UpdateLoadPage();
+        ScrollLoadFlow(100000);
+    }
+
+    private Control BuildLoadCard(FileSkinLoadStep step, FileSkinLoadReport? report)
+    {
+        var palette = UiTheme.Palette;
+        var card = new Panel
+        {
+            Width = 224, Height = 58, Margin = new Padding(0, 0, 8, 0), Padding = new Padding(8, 3, 8, 3),
+            BackColor = step.Ok ? palette.SurfaceMuted : Color.FromArgb(253, 236, 234), Cursor = Cursors.Hand
+        };
+        var title = new Label { Dock = DockStyle.Top, Height = 18, Text = step.Title, Font = new Font(UiMetrics.FontFamily, 8, FontStyle.Bold), AutoEllipsis = true };
+        var value = new Label { Dock = DockStyle.Fill, Text = step.Value, Font = new Font(UiMetrics.FontFamily, 8), AutoEllipsis = true };
+        void Show()
+        {
+            if (RuntimeDiagnostics.Enabled)
+            {
+                _loadDebug.Visible = true;
+                _loadPanel.Height = 158;
+                _loadDebug.Text = step.Title + "：" + step.Value + "\n" + step.Detail + (report is null ? "" : "\n---\n" + report.DebugDetail);
+                _resourceTips.SetToolTip(_loadDebug, _loadDebug.Text);
+            }
+            else _loadSummary.Text = step.Title + "：" + step.Value;
+        }
+        card.Click += (_, _) => Show();
+        title.Click += (_, _) => Show();
+        value.Click += (_, _) => Show();
+        card.Controls.Add(value);
+        card.Controls.Add(title);
+        return card;
+    }
+
+    private void ScrollLoadFlow(int delta)
+    {
+        int current = -_loadFlow.AutoScrollPosition.X;
+        int max = Math.Max(0, _loadFlow.DisplayRectangle.Width - _loadFlow.ClientSize.Width);
+        int target = Math.Clamp(current + delta, 0, max);
+        _loadFlow.AutoScrollPosition = new Point(target, 0);
+        UpdateLoadPage();
+    }
+
+    private void UpdateLoadPage()
+    {
+        int visible = Math.Max(1, _loadFlow.ClientSize.Width);
+        int total = Math.Max(1, _loadFlow.DisplayRectangle.Width);
+        int pages = Math.Max(1, (int)Math.Ceiling(total / (double)visible));
+        int current = -_loadFlow.AutoScrollPosition.X;
+        int page = Math.Min(pages, Math.Max(1, current / visible + 1));
+        _loadPage.Text = $"{page} / {pages}";
+        _loadPrev.Enabled = current > 0;
+        _loadNext.Enabled = page < pages;
     }
 
     private void RenderHeroes()
@@ -571,7 +717,7 @@ public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
                 if (_filter.SelectedIndex == 2) FilterCards();
             };
             tile.ApplyTheme(UiTheme.Palette); _cards.Controls.Add(tile); _skinTiles[tile] = entry;
-            _ = LoadArtAsync(tile, entry, false, _cardsRequest.Token);
+            QueueCardArtwork(tile, entry, _cardsRequest.Token);
         }
         if (_filtered.Count == 0) _cards.Controls.Add(new AntdUI.Label { Text = "没有匹配的皮肤，试试其他关键词或筛选。", AutoSize = true, TextMultiLine = true });
         _pageLabel.Text = $"{_page + 1} / {pages}"; _previous.Enabled = _page > 0; _next.Enabled = _page + 1 < pages;
@@ -643,10 +789,36 @@ public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
     private static int GridWidth(ScrollableControl grid) =>
         grid.Width - grid.Padding.Horizontal - SystemInformation.VerticalScrollBarWidth;
 
+    internal void ConfigurePosterPrefetch(bool highPerformance)
+    {
+        if (_disposing || _prefetchArt == highPerformance) return;
+        _prefetchArt = highPerformance;
+        if (_cardsRequest == null) return;
+        if (highPerformance)
+        {
+            foreach (var tile in _skinTiles.Keys) tile.RequestArtwork();
+            return;
+        }
+        // 节能模式只为实际滚入视口的卡片读取大图，已显示的图片继续复用。
+        _cardsRequest.Cancel();
+        _cardsRequest.Dispose();
+        _cardsRequest = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        foreach (var (tile, entry) in _skinTiles)
+            if (!tile.HasArtwork) QueueCardArtwork(tile, entry, _cardsRequest.Token);
+    }
+
+    private void QueueCardArtwork(FileSkinArtTile tile, CslolSkinEntry entry, CancellationToken token)
+    {
+        tile.DeferArtwork(() => _ = LoadArtAsync(tile, entry, false, token));
+        if (_prefetchArt) tile.RequestArtwork();
+    }
+
     private async Task LoadArtAsync(FileSkinArtTile tile, CslolSkinEntry entry, bool hero, CancellationToken token)
     {
         try
         {
+            if (!hero) await Task.Yield(); // 先完成卡片绘制，再读磁盘或网络。
+            if (_disposing || tile.IsDisposed || token.IsCancellationRequested) return;
             var asset = hero ? await _artwork.GetChampionAsync(entry, token) : await _artwork.GetSkinAsync(entry, token);
             if (tile.IsDisposed || _disposing || token.IsCancellationRequested || asset is not { IsEmpty: false }) return;
             using var stream = new MemoryStream(asset.Content); using var image = Image.FromStream(stream); tile.SetArtwork(new Bitmap(image));
@@ -733,15 +905,59 @@ public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
         _applyRequest = request;
         _busy = true;
         UpdateControls();
+        int? effectiveSlot = sourceSlot;
+        string? slotNotice = null;
         try
         {
             if (!_engines.IsEnabled(SkinEngineMode.File)) throw new InvalidOperationException("请先开启游戏外换肤开关");
+            if (sourceSlot is null && picks.Count == 1 && _readConfirmedSlot is not null && (LockedChampionId > 0 || DraftChampionId > 0))
+            {
+                var pick = picks[0];
+                int championId = pick.ChampionId > 0 ? pick.ChampionId : pick.SkinId / 1000;
+                int chromaId = int.TryParse(pick.ChromaId, out int parsedChroma) ? parsedChroma : 0;
+                int? requestedSlot = FileSkinSlotSelection.RequestedSlot(championId, pick.SkinId, chromaId);
+                if (championId > 0 && requestedSlot is int requested)
+                {
+                    try
+                    {
+                        int? confirmed = await _readConfirmedSlot(championId, request.Token).ConfigureAwait(true);
+                        if (confirmed is int slot)
+                        {
+                            var route = FileSkinSlotSelection.Choose(slot, requested, pick);
+                            if (route == FileSkinSlotRoute.Native)
+                            {
+                                if (_files.IsRunning) await StopRunningAsync();
+                                if (!_disposing) _status.Text = $"客户端已原生选中 {pick.DisplayName}（skin{slot}），无需文件覆盖。";
+                                RuntimeDiagnostics.Report("游戏外换肤", "槽位路由", $"Native skin{slot}，跳过覆盖");
+                                return true;
+                            }
+                            if (route == FileSkinSlotRoute.Remapped)
+                            {
+                                effectiveSlot = slot;
+                                slotNotice = $"检测到客户端正在使用已拥有皮肤 skin{slot}，将 {pick.DisplayName} 应用到 skin{slot}。";
+                                RuntimeDiagnostics.Report("游戏外换肤", "槽位路由", $"Remapped skin{slot} <- {pick.DisplayName}");
+                            }
+                            else if (route == FileSkinSlotRoute.Unsupported)
+                            {
+                                _status.Text = $"客户端当前使用 skin{slot}，目标 {pick.DisplayName} 无法适配到该槽位；请切回原皮或手动指定槽位。";
+                                RuntimeDiagnostics.Report("游戏外换肤", "槽位路由", $"Unsupported requested={requested} confirmed={slot}");
+                                return false;
+                            }
+                        }
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Net.Http.HttpRequestException or InvalidOperationException)
+                    {
+                        RuntimeDiagnostics.Report("游戏外换肤", "槽位读取失败", error.Message);
+                    }
+                }
+            }
             string game = SaveGamePath();
             if (RuntimeDiagnostics.Enabled)
                 RuntimeDiagnostics.Report("游戏外换肤", "手动请求",
-                    $"客户端 skin{sourceSlot ?? 0}，目标 " + string.Join("、", picks.Select(e => $"{e.ChampionKey} {e.SkinId}")));
+                    $"客户端 skin{effectiveSlot ?? 0}，目标 " + string.Join("、", picks.Select(e => $"{e.ChampionKey} {e.SkinId}")));
             // 游戏会拒绝某些增量改写后的 WAD；只挂载 mod-tools 完整生成的覆盖层。
-            var result = sourceSlot is int source
+            var result = effectiveSlot is int source
                 ? await _files.ApplyForSlotAsync(game, picks[0], source, request.Token)
                 : await _files.ApplyAsync(game, picks, cancellationToken: request.Token);
             // 已完成的手动应用由“停止运行”显式停止，不能把已经启动的进程提示成已取消。
@@ -761,14 +977,26 @@ public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
                 return false;
             }
             _status.Text = result.Ok
-                ? result.ResourceReview is { } review ? $"手动 skin{review.Slot} 已准备，{review.Summary}"
-                    : "已启动手动换肤进程，等待进入游戏，尚未确认局内效果。"
+                ? (slotNotice ?? "") + (result.ResourceReview is { } review ? $"手动 skin{review.Slot} 已准备，{review.Summary}"
+                    : "已启动手动换肤进程，等待进入游戏，尚未确认局内效果。")
                 : $"应用失败（{result.Stage}）：{_names.TranslateStatus(result.Message, picks)}";
             return result.Ok;
         }
         catch (OperationCanceledException) { if (!_disposing && !_switching) _status.Text = "已取消应用"; }
-        catch (Exception error) { if (!_disposing) _status.Text = error.Message; }
-        finally { _applyRequest = null; _busy = false; if (!_disposing) UpdateControls(); }
+        catch (Exception error)
+        {
+            if (_disposing) return false;
+            _status.Text = "应用失败：" + error.Message;
+            if (RuntimeDiagnostics.Enabled)
+            {
+                _loadPanel.Visible = true;
+                _loadDebug.Visible = true;
+                _loadPanel.Height = 158;
+                _loadDebug.Text = $"应用异常：{error.GetType().Name}: {error.Message}\n{error.StackTrace}";
+                _resourceTips.SetToolTip(_loadDebug, _loadDebug.Text);
+            }
+        }
+        finally { _applyRequest = null; _busy = false; if (!_disposing) { SyncLoadFlow(); UpdateControls(); } }
         return false;
     }
 

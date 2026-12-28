@@ -8,6 +8,7 @@ namespace LOL_GameAssistant.BaseViewForm;
 internal sealed class FileSkinArtTile : Control, IThemeAware
 {
     private Image? _image;
+    private Action? _requestArtwork;
     private ThemePalette _palette = UiTheme.Palette;
     [System.ComponentModel.DefaultValue("")] public string Caption { get; set; } = "";
     [System.ComponentModel.DefaultValue("")] public string Badge { get; set; } = "";
@@ -36,6 +37,19 @@ internal sealed class FileSkinArtTile : Control, IThemeAware
         _image?.Dispose(); _image = image; Invalidate();
     }
 
+    internal void DeferArtwork(Action read)
+    {
+        _requestArtwork = read;
+        Invalidate();
+    }
+
+    internal void RequestArtwork()
+    {
+        var read = _requestArtwork;
+        _requestArtwork = null;
+        if (!IsDisposed && !HasArtwork) read?.Invoke();
+    }
+
     public void ApplyTheme(ThemePalette palette)
     { _palette = palette; BackColor = palette.Surface; Invalidate(); }
 
@@ -61,6 +75,8 @@ internal sealed class FileSkinArtTile : Control, IThemeAware
     {
         bool hasWallpaper = WallpaperPainter.DrawBackdrop(this, e);
         if (Width < 20 || Height <= (Compact ? 24 : Scale(55))) return;
+        if (_requestArtwork != null && Visible && e.ClipRectangle.IntersectsWith(ClientRectangle))
+            RequestArtwork();
         var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
         var bounds = new Rectangle(2, 2, Width - 5, Height - 5);
         using var background = new SolidBrush(Selected ? Color.FromArgb(25, _palette.Accent)

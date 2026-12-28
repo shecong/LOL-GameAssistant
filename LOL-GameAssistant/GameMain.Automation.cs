@@ -286,7 +286,9 @@ namespace LOL_GameAssistant
                 {
                     await _skinTools.ObserveChampionSelectionAsync(await _championSelectService.GetSessionAsync(cancellationToken), cancellationToken);
                     AssistantSettings buildSettings = _settingsStore.Load();
-                    if (buildSettings.OpggBuildAssistantEnabled || buildSettings.AutoApplyRuneBuild)
+                    // 手动推荐仅在有需求时采集上下文。自动配置始终跟随选人，不受页面或模式限制。
+                    if (buildSettings.AutoApplyRuneBuild ||
+                        buildSettings.OpggBuildAssistantEnabled && coachForm.CanPrepareBuilds(HighPerformanceEnabled))
                         await coachForm.PromptOpggBuildIfNeededAsync(cancellationToken);
                     if (buildSettings.AutoSwapAramBench &&
                         DateTimeOffset.UtcNow - _lastAramBenchPoll >= TimeSpan.FromSeconds(1))

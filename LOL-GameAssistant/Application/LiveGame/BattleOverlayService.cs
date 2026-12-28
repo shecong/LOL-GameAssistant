@@ -14,6 +14,16 @@ public sealed class BattleOverlayService(IPlayerProfileService profiles, IRanked
 {
     private readonly BattleOverlayHistoryLoader _history = new(history);
 
+    internal BattleOverlayPlayer Recalculate(BattleOverlayPlayer player, ActiveGameSnapshot session)
+    {
+        var member = player.Member;
+        if (!player.HistoryLoaded || string.IsNullOrWhiteSpace(member.Puuid)) return player;
+        var snapshot = PlayerHistoryRepository.For(history).Peek(member.Puuid, MatchDataPolicy.LiveSummaryLimit);
+        if (snapshot?.Data?.Games?.Games is not { } games) return player;
+        return player with { History = BattleHistoryStatistics.Analyze(games, member.Puuid, member.ChampionId,
+            session.QueueId, session.GameMode, MatchAnalysisSettings.Policy()) };
+    }
+
     public async Task<BattleOverlayPlayer> GetPlayerAsync(GameTeamMember member, ActiveGameSnapshot session,
         CancellationToken cancellationToken, Action<BattleOverlayPlayer>? onUpdated = null)
     {

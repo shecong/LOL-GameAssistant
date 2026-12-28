@@ -38,6 +38,23 @@ public partial class BattleQueryForm
     private MatchHistoryListHeader _columnHeader = null!;
     private MatchQueryViewport? _queryViewport;
     private readonly UiRequestScope _detailScope = new();
+    private readonly RecentDetailPrefetch _recentDetails = new();
+    private bool _prefetchDetails = Program.GameMain?.HighPerformanceEnabled == true;
+
+    internal void NotifyPerformanceChanged(bool highPerformance)
+    {
+        _prefetchDetails = highPerformance;
+        RefreshDetailPrefetch();
+    }
+
+    private void RefreshDetailPrefetch()
+    {
+        if (IsDisposed || Disposing) return;
+        _recentDetails.Cancel();
+        if (!_prefetchDetails || _currentPage != 1 || _currentPlayer == null || !_matchWorkspace.Visible) return;
+        var rows = stackMatches.Controls.OfType<MatchHistoryListRow>().Select(row => row.Game);
+        _ = _recentDetails.LoadAsync(_matchHistoryService, _currentPlayer.Puuid, rows);
+    }
     private MatchHistoryGame? _selectedGame;
     private readonly AntdUI.Select _championFilter = new() { Width = 150, Height = UiMetrics.ControlHeight };
     private readonly AntdUI.Select _resultFilter = new() { Width = 112, Height = UiMetrics.ControlHeight };
@@ -134,8 +151,13 @@ public partial class BattleQueryForm
         panelPlayer.Controls.Add(_recentSummary);
         _sourceLabel.Click += async (_, _) => { if (_currentPlayer != null) await RenderMatchPageAsync(); };
         _sourceLabel.Cursor = Cursors.Hand;
+        _matchWorkspace.VisibleChanged += (_, _) => RefreshDetailPrefetch();
         UiLanguage.Changed += RefreshFilterLanguage;
-        Disposed += (_, _) => UiLanguage.Changed -= RefreshFilterLanguage;
+        Disposed += (_, _) =>
+        {
+            _recentDetails.Dispose();
+            UiLanguage.Changed -= RefreshFilterLanguage;
+        };
     }
 
     private void LayoutListFilters()

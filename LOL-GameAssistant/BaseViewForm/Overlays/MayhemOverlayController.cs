@@ -25,12 +25,14 @@ internal sealed class MayhemOverlayController : IDisposable
     private OpggBuildChoices? _choices;
     private DateTimeOffset _loadedAt, _lastAutoScanAt;
     private int _championId, _autoScanMisses;
-    private bool _autoScan, _automaticScanRunning;
+    private bool _autoScan, _automaticScanRunning, _autoScanPaused;
     private int _epoch, _modeMisses;
     private CancellationTokenSource? _scan;
     private Domain.Coaching.AiGameContext? _match;
     private bool _tracking, _mayhemActive, _busy, _scanning, _collapsed;
     private string _lastRarityOfferKey = "";
+    private GameOverlayFrame? _lastFrame;
+    internal bool HighPerformance { get; set; }
     public bool IsDisposed { get; private set; }
 
     public MayhemOverlayController() : this(AppCompositionRoot.AugmentScanner)
@@ -43,9 +45,35 @@ internal sealed class MayhemOverlayController : IDisposable
         _context = context ?? AppCompositionRoot.AiCoachingService;
         _scanner = scanner; _overlay = overlay ?? AppCompositionRoot.GameOverlay;
         _augments = augments ?? AppCompositionRoot.AugmentInfoService;
-        _timer.Tick += async (_, _) => await PollAsync();
+        _timer.Tick += async (_, _) =>
+        {
+            try { await PollAsync(); }
+            catch (Exception error) { Report("增幅推荐", "定时刷新失败", error.Message, error); }
+        };
         _visibilityTimer.Tick += (_, _) => MaintainOverlayVisibility();
         UiLanguage.Changed += LanguageChanged;
+    }
+
+    private static void Report(string component, string status, string detail, Exception? error = null)
+    {
+        try
+        {
+            RuntimeDiagnostics.Report(component, status, detail);
+            if (error != null) RuntimeDiagnostics.WriteException(error);
+        }
+        catch { /* 诊断订阅者异常不影响扫描和界面回调。 */ }
+    }
+
+    private static string ErrorText(string message)
+    {
+        try { return UiLanguage.T(message); }
+        catch { return message; }
+    }
+
+    private static void CancelSafely(CancellationTokenSource? source)
+    {
+        try { source?.Cancel(); }
+        catch (Exception error) { Report("增幅 OCR", "取消回调失败", error.Message, error); }
     }
 
     private async void LanguageChanged(object? sender, EventArgs args)
@@ -53,13 +81,13 @@ internal sealed class MayhemOverlayController : IDisposable
         if (IsDisposed) return;
         _offered = "";
         if (_choices != null) try { await RenderRecommendationsAsync(); }
-            catch (Exception ex) { if (!IsDisposed) _status = UiLanguage.T($"数据暂不可用：{ex.Message}"); }
+            catch (Exception ex) { if (!IsDisposed) _status = ErrorText($"数据暂不可用：{ex.Message}"); }
     }
 
     public void StartTracking(bool automatic = false)
     {
         if (IsDisposed) return;
-        if (_autoScan && !automatic && _automaticScanRunning) _scan?.Cancel();
+        if (_autoScan && !automatic && _automaticScanRunning) CancelSafely(_scan);
         if (!_autoScan && automatic && _mayhemActive && !_collapsed) _timer.Interval = 6000;
         _autoScan = automatic;
         if (_tracking) return;
@@ -71,30 +99,49 @@ internal sealed class MayhemOverlayController : IDisposable
     public void StopTracking()
     {
         if (IsDisposed) return;
-        _tracking = _mayhemActive = false; _timer.Stop(); _visibilityTimer.Stop(); _overlay.Disable();
+        _tracking = _mayhemActive = false; _timer.Stop(); _visibilityTimer.Stop();
+        try { _overlay.Disable(); }
+        catch (Exception error) { Report("游戏覆盖层", "关闭侧边栏失败", error.Message, error); }
         _epoch++; _modeMisses = 0;
-        _scan?.Cancel();
-        _match = null; _choices = null; _autoScanMisses = 0;
+        CancelSafely(_scan);
+        _match = null; _choices = null; _autoScanMisses = 0; _autoScanPaused = false;
+        _lastFrame = null;
         _collapsed = false; _lastAutoScanAt = default;
         _lastRarityOfferKey = _offered = _recommendations = _coreRecommendation = "";
     }
 
     internal void MaintainOverlayVisibility()
     {
+        try { UpdateOverlayVisibility(); }
+        catch (Exception error) { Report("游戏覆盖层", "刷新侧边栏失败", error.Message, error); }
+    }
+
+    private void UpdateOverlayVisibility()
+    {
         if (IsDisposed) return;
         if (!_tracking || !_mayhemActive) { _overlay.Disable(); return; }
         // Keep command polling alive for the native panel, but back off while
         // neither the foreground game nor its interactive panel is active.
-        int interval = VisibilityPollInterval(GameBounds() != null, _collapsed);
+        int interval = VisibilityPollInterval(GameBounds() != null, _collapsed, HighPerformance);
         if (_visibilityTimer.Interval != interval) _visibilityTimer.Interval = interval;
-        int command = _overlay.Publish(new(UiLanguage.T("海克斯大乱斗 · 增幅侧边栏"), _status, _recommendations, _offered, _rarity, _collapsed, _scanning));
+        // Publish 同时接收点击指令。内容相同时复用原帧，让桥接层跳过重复绘制，仍能响应操作。
+        string title = UiLanguage.T("海克斯大乱斗 · 增幅侧边栏");
+        if (_lastFrame == null || _lastFrame.Title != title || _lastFrame.Status != _status ||
+            _lastFrame.Recommendations != _recommendations || _lastFrame.Offered != _offered ||
+            _lastFrame.Rarity != _rarity || _lastFrame.Collapsed != _collapsed || _lastFrame.Scanning != _scanning)
+            _lastFrame = new(title, _status, _recommendations, _offered, _rarity, _collapsed, _scanning);
+        int command = _overlay.Publish(_lastFrame);
         if (command == 1 && !_collapsed && !_scanning) _ = ScanAsync();
         else if (command == 2) { if (_collapsed) Expand(); else Collapse(); }
         else if (command is >= 10 and <= 12) { _rarity = command - 10; RenderSelectedRarity(); }
     }
 
-    internal static int VisibilityPollInterval(bool foreground, bool collapsed) =>
-        foreground ? (collapsed ? 200 : 100) : 500;
+    internal static int VisibilityPollInterval(bool foreground, bool collapsed, bool highPerformance = false)
+    {
+        if (!foreground) return 500;
+        if (collapsed) return 200;
+        return highPerformance ? 66 : 100;
+    }
 
     private void Collapse()
     {
@@ -102,13 +149,13 @@ internal sealed class MayhemOverlayController : IDisposable
         _visibilityTimer.Interval = 200;
         _timer.Stop();
         if (_scanning) _offered = "";
-        _scan?.Cancel();
+        CancelSafely(_scan);
     }
 
     private void Expand()
     {
         _collapsed = false;
-        _visibilityTimer.Interval = 100;
+        _visibilityTimer.Interval = VisibilityPollInterval(true, false, HighPerformance);
         _timer.Interval = 1000;
         _timer.Start();
     }
@@ -119,9 +166,9 @@ internal sealed class MayhemOverlayController : IDisposable
         if (!_tracking || _busy || _collapsed || IsDisposed) return;
         int epoch = _epoch;
         _busy = true;
-        _timer.Interval = 6000;
         try
         {
+            _timer.Interval = 6000;
             var context = _match ?? await _context.CollectContextAsync(_lifetime.Token);
             if (!_tracking || _collapsed || IsDisposed || epoch != _epoch) return;
             if (context.Phase != "InProgress")
@@ -142,13 +189,17 @@ internal sealed class MayhemOverlayController : IDisposable
             if (!_mayhemActive)
             {
                 _mayhemActive = true;
-                if (_autoScan) (_scanner as IAugmentScannerWarmup)?.WarmUp();
+                if (HighPerformance && _autoScan)
+                {
+                    try { (_scanner as IAugmentScannerWarmup)?.WarmUp(); }
+                    catch (Exception error) { HandleScanFailure(error, automatic: true); }
+                }
                 _visibilityTimer.Interval = 100;
                 _visibilityTimer.Start();
                 MaintainOverlayVisibility();
             }
             if (_collapsed) return;
-            if (_autoScan && GameBounds() != null &&
+            if (_autoScan && !_autoScanPaused && !_scanning && GameBounds() != null &&
                 DateTimeOffset.UtcNow - _lastAutoScanAt >= TimeSpan.FromSeconds(_autoScanMisses >= 2 ? 60 : 18))
             {
                 _lastAutoScanAt = DateTimeOffset.UtcNow;
@@ -182,9 +233,9 @@ internal sealed class MayhemOverlayController : IDisposable
         {
             if (!_tracking || epoch != _epoch || _collapsed) return;
             _timer.Interval = 30000;
-            RuntimeDiagnostics.Report("增幅推荐", "失败", $"{ex.GetType().Name}: {ex.Message}");
+            Report("增幅推荐", "失败", $"{ex.GetType().Name}: {ex.Message}", ex);
             if (!IsDisposed)
-                _status = UiLanguage.T($"数据暂不可用：{ex.Message}") +
+                _status = ErrorText($"数据暂不可用：{ex.Message}") +
                     (UiLanguage.IsEnglish ? "; OCR scanning is still available" : "；仍可扫描增幅卡片");
         }
         finally { _busy = false; }
@@ -206,7 +257,7 @@ internal sealed class MayhemOverlayController : IDisposable
             : $"{_choices.ChampionName} · 专属增幅与出装；游戏内可点击扫描";
         var choices = _choices;
         var all = choices.Augments ?? Array.Empty<OpggAugmentRecommendation>();
-        var named = (await _augments.ResolveAsync(all.Select(item => item.Id))).ToDictionary(item => item.Id);
+        var named = (await _augments.ResolveAsync(all.Select(item => item.Id))).DistinctBy(item => item.Id).ToDictionary(item => item.Id);
         if (IsDisposed || _lifetime.IsCancellationRequested) return;
         string coreRecommendation = "";
         var core = choices.Options.FirstOrDefault()?.CoreItemIds ?? Array.Empty<int>();
@@ -259,36 +310,48 @@ internal sealed class MayhemOverlayController : IDisposable
     /// <summary>执行本机强化选项识别。</summary>
     private async Task ScanAsync()
     {
-        if (_scanning || GameBounds() == null) return;
-        try
-        {
-            _offered = UiLanguage.T("正在识别屏幕中央的增幅卡片…");
-            await ScanOffersAsync(automatic: false);
-        }
+        try { await ScanOffersAsync(automatic: false); }
         catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
-        catch (Exception ex) { if (!IsDisposed) _offered = UiLanguage.T($"OCR 扫描失败：{ex.Message}"); }
+        catch (Exception error) { HandleScanFailure(error, automatic: false); }
+    }
+
+    private void HandleScanFailure(Exception error, bool automatic, bool readingRecommendations = false)
+    {
+        if (IsDisposed || !_tracking) return;
+        Exception cause = error.GetBaseException();
+        string message = readingRecommendations
+            ? "[OCR-05] 卡片已识别，推荐数据处理失败，请重试。"
+            : error is AugmentScanException ? error.Message : $"OCR 扫描失败：{cause.Message}";
+        if (automatic && error is AugmentScanException)
+        {
+            _autoScanPaused = true;
+            _offered = ErrorText(message) + (UiLanguage.IsEnglish
+                ? " Auto-scan paused. Scan manually to resume."
+                : " 自动扫描已暂停，手动识别成功后恢复。");
+        }
+        else if (!automatic) _offered = ErrorText(message);
+        Report("增幅 OCR", "失败", $"{message} · {cause.GetType().Name} 0x{cause.HResult:X8} · {cause.Message}", cause);
     }
 
     /// <summary>识别当前屏幕中的强化选项并更新推荐结果。</summary>
     private async Task ScanOffersAsync(bool automatic)
     {
-        if (_scanning || GameBounds() == null) return;
-        if (_collapsed) return;
+        if (IsDisposed || !_tracking || _collapsed || _scanning || (automatic && _autoScanPaused) || GameBounds() == null) return;
         using var scan = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _scan = scan;
         _automaticScanRunning = automatic;
         _scanning = true;
+        bool readingRecommendations = false;
         try
         {
-            // A manual request can overlap the first model load with catalog refresh and capture.
-            if (!automatic) (_scanner as IAugmentScannerWarmup)?.WarmUp();
+            if (!automatic) _offered = UiLanguage.T("正在识别屏幕中央的增幅卡片…");
             // The game capture runs before the overlay is drawn, so we don't
             // need to move or hide the sidebar while scanning the cards.
             AugmentScanResult result = await _scanner.ScanAsync(scan.Token);
             if (IsDisposed || scan.IsCancellationRequested || !_tracking) return;
             if (result.AugmentIds.Count == 0)
             {
-                RuntimeDiagnostics.Report("增幅 OCR", "未识别", result.Message);
+                Report("增幅 OCR", "未识别", result.Message);
                 if (!automatic) _offered = UiLanguage.T(result.Message);
                 else
                 {
@@ -297,12 +360,18 @@ internal sealed class MayhemOverlayController : IDisposable
                 return;
             }
             _autoScanMisses = 0;
-            RuntimeDiagnostics.Report("增幅 OCR", "已识别", result.Message);
+            if (!automatic && _autoScanPaused)
+            {
+                _autoScanPaused = false;
+                _lastAutoScanAt = DateTimeOffset.UtcNow;
+            }
+            Report("增幅 OCR", "已识别", result.Message);
+            readingRecommendations = true;
             string offerKey = string.Join(",", result.AugmentIds.Order());
-            var named = (await _augments.ResolveAsync(result.AugmentIds)).ToDictionary(item => item.Id);
+            var named = (await _augments.ResolveAsync(result.AugmentIds)).DistinctBy(item => item.Id).ToDictionary(item => item.Id);
             if (IsDisposed || scan.IsCancellationRequested || !_tracking) return;
             var stats = (_choices?.Augments ?? Array.Empty<OpggAugmentRecommendation>())
-                .ToDictionary(item => item.Id);
+                .OrderByDescending(item => item.Matches).DistinctBy(item => item.Id).ToDictionary(item => item.Id);
             if (DetectOfferRarity(result.AugmentIds, named, stats) is int rarity)
             {
                 // Do not undo a manual tab change on each automatic scan of the same cards.
@@ -326,10 +395,7 @@ internal sealed class MayhemOverlayController : IDisposable
         catch (OperationCanceledException) when (scan.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            if (scan.IsCancellationRequested) return;
-            Exception cause = ex.GetBaseException();
-            RuntimeDiagnostics.Report("增幅 OCR", "失败", $"{cause.GetType().Name}: {cause.Message}");
-            if (!IsDisposed && !automatic) _offered = UiLanguage.T($"OCR 扫描失败：{cause.Message}");
+            if (!scan.IsCancellationRequested) HandleScanFailure(ex, automatic, readingRecommendations);
         }
         finally
         {
@@ -362,7 +428,7 @@ internal sealed class MayhemOverlayController : IDisposable
     public void Dispose()
     {
         if (IsDisposed) return;
-        StopTracking(); IsDisposed = true; _lifetime.Cancel(); UiLanguage.Changed -= LanguageChanged;
+        StopTracking(); IsDisposed = true; CancelSafely(_lifetime); UiLanguage.Changed -= LanguageChanged;
         _timer.Dispose(); _visibilityTimer.Dispose(); _lifetime.Dispose();
     }
 }

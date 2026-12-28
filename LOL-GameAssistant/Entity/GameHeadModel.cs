@@ -81,6 +81,8 @@
             /// </summary>
             [Newtonsoft.Json.JsonProperty("endOfGameResult")]
             public string? EndOfGameResult { get; set; }
+            [Newtonsoft.Json.JsonProperty("isRemake")] public bool? IsRemake { get; set; }
+            [Newtonsoft.Json.JsonProperty("gameEndedInRemake")] public bool? GameEndedInRemake { get; set; }
 
             /// <summary>
             /// 游戏创建时间戳（毫秒）
@@ -268,6 +270,11 @@
         /// </summary>
         public class Participant
         {
+            [Newtonsoft.Json.JsonProperty("teamPosition")] public string? TeamPosition { get; set; }
+            [Newtonsoft.Json.JsonProperty("individualPosition")] public string? IndividualPosition { get; set; }
+            [Newtonsoft.Json.JsonProperty("lane")] public string? Lane { get; set; }
+            [Newtonsoft.Json.JsonProperty("role")] public string? Role { get; set; }
+
             /// <summary>
             /// 英雄ID
             /// </summary>
@@ -341,7 +348,7 @@
             // 基础数据
             [Newtonsoft.Json.JsonProperty("champLevel")] public int ChampLevel { get; set; }
 
-            [Newtonsoft.Json.JsonProperty("goldEarned")] public int GoldEarned { get; set; }
+            [Newtonsoft.Json.JsonProperty("goldEarned")] public int? GoldEarned { get; set; }
             [Newtonsoft.Json.JsonProperty("goldSpent")] public int GoldSpent { get; set; }
 
             // 补刀数据
@@ -370,21 +377,22 @@
             [Newtonsoft.Json.JsonProperty("trueDamageDealt")] public int TrueDamageDealt { get; set; }
             [Newtonsoft.Json.JsonProperty("trueDamageDealtToChampions")] public int TrueDamageDealtToChampions { get; set; }
 
-            [Newtonsoft.Json.JsonProperty("totalDamageTaken")] public int TotalDamageTaken { get; set; }
+            [Newtonsoft.Json.JsonProperty("totalDamageTaken")] public int? TotalDamageTaken { get; set; }
             [Newtonsoft.Json.JsonProperty("magicalDamageTaken")] public int MagicalDamageTaken { get; set; }
             [Newtonsoft.Json.JsonProperty("physicalDamageTaken")] public int PhysicalDamageTaken { get; set; }
             [Newtonsoft.Json.JsonProperty("trueDamageTaken")] public int TrueDamageTaken { get; set; }
 
             [Newtonsoft.Json.JsonProperty("damageSelfMitigated")] public int DamageSelfMitigated { get; set; }
-            [Newtonsoft.Json.JsonProperty("damageDealtToObjectives")] public int DamageDealtToObjectives { get; set; }
+            [Newtonsoft.Json.JsonProperty("damageDealtToObjectives")] public int? DamageDealtToObjectives { get; set; }
             [Newtonsoft.Json.JsonProperty("damageDealtToTurrets")] public int DamageDealtToTurrets { get; set; }
 
             // 治疗和控制
-            [Newtonsoft.Json.JsonProperty("totalHeal")] public int TotalHeal { get; set; }
+            [Newtonsoft.Json.JsonProperty("totalHeal")] public int? TotalHeal { get; set; }
 
             [Newtonsoft.Json.JsonProperty("totalUnitsHealed")] public int TotalUnitsHealed { get; set; }
             [Newtonsoft.Json.JsonProperty("timeCCingOthers")] public int TimeCCingOthers { get; set; }
-            [Newtonsoft.Json.JsonProperty("totalTimeCrowdControlDealt")] public int TotalTimeCrowdControlDealt { get; set; }
+            [Newtonsoft.Json.JsonProperty("totalTimeCrowdControlDealt")] public int? TotalTimeCrowdControlDealt { get; set; }
+            [Newtonsoft.Json.JsonProperty("totalTimeCCDealt")] public int? TotalTimeCCDealt { get; set; }
 
             // 装备信息
             [Newtonsoft.Json.JsonProperty("item0")] public int Item0 { get; set; }
@@ -420,9 +428,12 @@
 
             // 投降相关
             [Newtonsoft.Json.JsonProperty("causedEarlySurrender")] public bool CausedEarlySurrender { get; set; }
+            [Newtonsoft.Json.JsonProperty("isAfk")] public bool? IsAfk { get; set; }
+            [Newtonsoft.Json.JsonProperty("leaver")] public bool? Leaver { get; set; }
 
             [Newtonsoft.Json.JsonProperty("earlySurrenderAccomplice")] public bool EarlySurrenderAccomplice { get; set; }
             [Newtonsoft.Json.JsonProperty("gameEndedInEarlySurrender")] public bool GameEndedInEarlySurrender { get; set; }
+            [Newtonsoft.Json.JsonProperty("gameEndedInRemake")] public bool? GameEndedInRemake { get; set; }
             [Newtonsoft.Json.JsonProperty("gameEndedInSurrender")] public bool GameEndedInSurrender { get; set; }
             [Newtonsoft.Json.JsonProperty("teamEarlySurrendered")] public bool TeamEarlySurrendered { get; set; }
 
@@ -445,7 +456,8 @@
 
             [Newtonsoft.Json.JsonProperty("longestTimeSpentLiving")] public int LongestTimeSpentLiving { get; set; }
             [Newtonsoft.Json.JsonProperty("playerSubteamId")] public int PlayerSubteamId { get; set; }
-            [Newtonsoft.Json.JsonProperty("subteamPlacement")] public int SubteamPlacement { get; set; }
+            [Newtonsoft.Json.JsonProperty("subteamPlacement")] public int? SubteamPlacement { get; set; }
+            [Newtonsoft.Json.JsonProperty("placement")] public int? Placement { get; set; }
         }
 
         /// <summary>

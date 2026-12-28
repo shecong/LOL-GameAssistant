@@ -1,6 +1,6 @@
 {
   "pages": [
-    { "path": "pages/index/index", "style": { "navigationBarTitleText": "SC 对局助手" } },
+    { "path": "pages/index/index", "style": { "navigationBarTitleText": "sc助手 · 手机伴侣" } },
     { "path": "pages/queue/index", "style": { "navigationBarTitleText": "匹配控制" } },
     { "path": "pages/runes/index", "style": { "navigationBarTitleText": "符文配置" } },
     { "path": "pages/shop/index", "style": { "navigationBarTitleText": "魄罗商店" } },

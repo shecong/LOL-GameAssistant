@@ -30,6 +30,7 @@ public sealed partial class CoachForm : UserControl, IThemeAware
     private readonly RecommendationOverlayPresenter _overlay;
     private bool _applyingOpgg;
     private bool _opggPickerOpen;
+    private CancellationTokenSource? _buildPrefetch;
     private OpggBuildPickerForm? _activeBuildPicker;
     private TaskCompletionSource<string>? _activeBuildPickerCompletion;
     private TaskCompletionSource _opggStateChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -75,8 +76,10 @@ public sealed partial class CoachForm : UserControl, IThemeAware
         };
         _recommendationCoordinator.StateChanged += OnRecommendationStateChanged;
         HandleCreated += (_, _) => RenderState(_recommendationCoordinator.Current);
+        VisibleChanged += (_, _) => CancelUnneededBuildPrefetch();
         Disposed += (_, _) =>
         {
+            _buildPrefetch?.Cancel();
             _recommendationCoordinator.StateChanged -= OnRecommendationStateChanged;
             _overlay.Dispose();
             _recommendation.Dispose();
@@ -158,6 +161,18 @@ public sealed partial class CoachForm : UserControl, IThemeAware
         bool enabled = _settingsStore.ReadRuntime().OpggBuildAssistantEnabled;
         _applyOpgg.Visible = enabled;
         _applyOpgg.Enabled = enabled && !_applyingOpgg;
+        CancelUnneededBuildPrefetch();
+    }
+
+    internal bool CanPrepareBuilds(bool highPerformance) => highPerformance ||
+        PageActivity.IsActive(this) && FindForm() is { Visible: true, WindowState: not FormWindowState.Minimized };
+
+    internal void CancelUnneededBuildPrefetch()
+    {
+        if (_buildPrefetch is not { IsCancellationRequested: false } pending) return;
+        var settings = _settingsStore.Load();
+        if (!settings.OpggBuildAssistantEnabled || settings.AutoApplyRuneBuild ||
+            !CanPrepareBuilds(settings.HighPerformanceEnabled)) pending.Cancel();
     }
 
     /// <summary>
@@ -198,6 +213,7 @@ public sealed partial class CoachForm : UserControl, IThemeAware
     /// <summary>一次选人阶段结束后重置“已提示”状态，下一局可再次展示方案。</summary>
     public void ResetOpggChampSelectPrompt()
     {
+        _buildPrefetch?.Cancel();
         _opggPromptedContext = "";
         _opggPromptedAutoApply = false;
         _opggFailedContext = "";
@@ -281,13 +297,22 @@ public sealed partial class CoachForm : UserControl, IThemeAware
     private async Task PromptOpggBuildIfNeededCoreAsync(CancellationToken cancellationToken)
     {
         AssistantSettings settings = _settingsStore.Load();
-        if (AppCompositionRoot.Automation.IsPaused || _applyingOpgg || _opggPickerOpen || (!settings.OpggBuildAssistantEnabled && !settings.AutoApplyRuneBuild)) return;
+        if (AppCompositionRoot.Automation.IsPaused || _applyingOpgg || _opggPickerOpen ||
+            !settings.AutoApplyRuneBuild && (!settings.OpggBuildAssistantEnabled || !CanPrepareBuilds(settings.HighPerformanceEnabled))) return;
 
+        // 只允许性能模式和页面可见性取消预取。手动配置和自动应用仍使用各自的原始令牌。
+        using var prefetch = settings.AutoApplyRuneBuild ? null : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        if (prefetch != null)
+        {
+            _buildPrefetch = prefetch;
+            cancellationToken = prefetch.Token;
+        }
         // 采集上下文期间也占用入口，避免手动点击与自动检测交错执行。
         _opggPickerOpen = true;
         try
         {
             AiGameContext context = await _aiCoachingService.CollectContextAsync(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
             if (AppCompositionRoot.Automation.IsPaused) return;
             if (!string.Equals(context.Phase, "ChampSelect", StringComparison.OrdinalIgnoreCase) || context.MyChampionId <= 0)
             {
@@ -303,8 +328,11 @@ public sealed partial class CoachForm : UserControl, IThemeAware
             if (_opggFailedContext == promptKey && DateTimeOffset.UtcNow < _opggRetryAfter) return;
 
             // 同一英雄只应用一次；切换英雄、分路或开启自动配置后重新应用。
-            _opggPromptedContext = promptKey;
-            _opggPromptedAutoApply = settings.AutoApplyRuneBuild;
+            if (settings.AutoApplyRuneBuild)
+            {
+                _opggPromptedContext = promptKey;
+                _opggPromptedAutoApply = true;
+            }
             PersonalRunePreset? personal = null;
             if (settings.AutoApplyRuneBuild && modeKey != "aram_mayhem")
             {
@@ -355,6 +383,11 @@ public sealed partial class CoachForm : UserControl, IThemeAware
                 cancellationToken.ThrowIfCancellationRequested();
                 if (IsDisposed) return;
                 if (!choices.Succeeded) ScheduleOpggRetry(promptKey);
+                else
+                {
+                    _opggPromptedContext = promptKey;
+                    _opggPromptedAutoApply = false;
+                }
                 _buildStatus.Text = choices is { Succeeded: true, Options.Count: > 0 }
                     ? "推荐方案已就绪，点击一键配置查看并应用。" : choices.Message;
                 RuntimeDiagnostics.Report("OP.GG 选人推荐", choices.Succeeded ? "后台已加载" : "后台加载失败", _buildStatus.Text);
@@ -363,8 +396,10 @@ public sealed partial class CoachForm : UserControl, IThemeAware
             await ApplyOpggBuildAsync(context, automatic: true, cancellationToken,
                 autoApply: true, personalPreset: personal);
         }
+        catch (OperationCanceledException) when (prefetch?.IsCancellationRequested == true) { }
         finally
         {
+            _buildPrefetch = null;
             _opggPickerOpen = false;
             NotifyOpggStateChanged();
         }

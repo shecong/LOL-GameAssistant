@@ -4,6 +4,7 @@ using LOL_GameAssistant.Application.Lobby;
 using LOL_GameAssistant.Bootstrap;
 using LOL_GameAssistant.Domain.LeagueClient;
 using LOL_GameAssistant.Domain.LiveGame;
+using LOL_GameAssistant.Domain.MatchAnalysis;
 using LOL_GameAssistant.Domain.Ranked;
 using LOL_GameAssistant.Helper;
 using System.Drawing.Drawing2D;
@@ -21,8 +22,10 @@ internal sealed class BattleOverlayController : IDisposable
     private readonly ILiveClientGameStateService _live;
     private readonly IGameAssetService _assets;
     private readonly IChampionCatalog _champions;
-    private readonly System.Windows.Forms.Timer _timer = new() { Interval = 2000 };
-    private readonly System.Windows.Forms.Timer _frameTimer = new() { Interval = 66 };
+    private const int RosterInterval = 2000;
+    private const int FastScoreInterval = 500;
+    private readonly System.Windows.Forms.Timer _timer = new() { Interval = RosterInterval };
+    private readonly System.Windows.Forms.Timer _frameTimer = new() { Interval = 150 };
     private readonly Dictionary<string, BattleOverlayPlayer> _players = new();
     private readonly Dictionary<int, Image> _icons = new();
     private readonly HashSet<string> _loading = new();
@@ -39,6 +42,8 @@ internal sealed class BattleOverlayController : IDisposable
     private Bitmap? _surface;
     private bool _dirty = true;
     private bool _refreshing;
+    private bool _refreshingScores;
+    private int _scoreTicks;
     internal bool OverlayVisible { get; private set; }
     private int _generation;
 
@@ -51,7 +56,15 @@ internal sealed class BattleOverlayController : IDisposable
     {
         _overlay = overlay;
         _lobby = lobby; _details = details; _live = live; _assets = assets; _champions = champions;
-        _timer.Tick += (_, _) => _ = RefreshAsync();
+        _timer.Tick += (_, _) =>
+        {
+            if (!OverlayVisible || _tracking == null || IsDisposed) return;
+            // 高频采样只读取本局实时计分板，阵容、段位和历史的重试频率保持不变。
+            if (++_scoreTicks * _timer.Interval < RosterInterval)
+                _ = RefreshScoresAsync(_tracking.Token);
+            else
+                _ = RefreshAsync();
+        };
         _frameTimer.Tick += (_, _) => PublishFrame();
         UiLanguage.Changed += LanguageChanged;
     }
@@ -65,6 +78,16 @@ internal sealed class BattleOverlayController : IDisposable
         using var graphics = Graphics.FromImage(bitmap);
         graphics.Clear(Color.FromArgb(18, 24, 36));
         OnPaint(new PaintEventArgs(graphics, bounds));
+    }
+
+    internal void ConfigurePerformance(bool highPerformance)
+    {
+        int interval = highPerformance ? FastScoreInterval : RosterInterval;
+        if (IsDisposed || _timer.Interval == interval) return;
+        _scoreTicks = 0;
+        _timer.Interval = interval;
+        // 只在内容变更后启动一次，将同时到达的资料、图标和战绩合并到同一帧。
+        _frameTimer.Interval = highPerformance ? 66 : 150;
     }
 
     public void StartTracking()
@@ -109,9 +132,12 @@ internal sealed class BattleOverlayController : IDisposable
         bool firstFrame = !OverlayVisible;
         OverlayVisible = true;
         if (changed || previousSize != ClientSize) _dirty = true;
-        if (firstFrame || _dirty) PublishFrame();
-        if (_tracking != null) _timer.Start();
-        _ = RefreshAsync();
+        if (firstFrame || changed || previousSize != ClientSize) PublishFrame();
+        if (firstFrame && _tracking != null)
+        {
+            _timer.Start();
+            _ = RefreshAsync();
+        }
     }
 
     public void Hide()
@@ -123,6 +149,14 @@ internal sealed class BattleOverlayController : IDisposable
     }
 
     private void LanguageChanged(object? sender, EventArgs args) => RefreshOverlay();
+
+    internal void RefreshPerformanceRatings()
+    {
+        if (_session == null || IsDisposed) return;
+        foreach (var key in _players.Keys.ToArray())
+            _players[key] = _details.Recalculate(_players[key], _session);
+        RefreshOverlay();
+    }
 
     private void RefreshOverlay()
     {
@@ -148,6 +182,7 @@ internal sealed class BattleOverlayController : IDisposable
 
     private async Task RefreshAsync()
     {
+        _scoreTicks = 0;
         if (!OverlayVisible || _refreshing || _tracking == null || IsDisposed) return;
         _refreshing = true;
         CancellationToken token = _tracking.Token;
@@ -167,17 +202,18 @@ internal sealed class BattleOverlayController : IDisposable
 
     private async Task RefreshScoresAsync(CancellationToken token)
     {
+        if (_refreshingScores || !OverlayVisible || token.IsCancellationRequested || IsDisposed) return;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        _refreshingScores = true;
         var previous = _scores;
         try
         {
             var liveScores = await _live.GetScoreboardAsync(timeout.Token).WaitAsync(timeout.Token);
             if (token.IsCancellationRequested || !OverlayVisible || IsDisposed) return;
-            if (previous == null && liveScores == null ||
-                previous != null && liveScores != null && previous.SequenceEqual(liveScores))
+            if (SameDisplayedScores(previous, liveScores))
             {
-                if (previous != null) EnsureLoadoutIcons(previous, token);
+                if (previous != null && _loadoutIconRetryAt.Count > 0) EnsureLoadoutIcons(previous, token);
                 return;
             }
             _scores = liveScores;
@@ -194,7 +230,24 @@ internal sealed class BattleOverlayController : IDisposable
             RuntimeDiagnostics.Report("本局实时数据", "等待数据", ex.Message);
             if (previous == null) return;
         }
+        finally { _refreshingScores = false; }
         if (!token.IsCancellationRequested && !IsDisposed) RefreshOverlay();
+    }
+
+    private static bool SameDisplayedScores(IReadOnlyList<LiveScoreboardPlayer>? previous, IReadOnlyList<LiveScoreboardPlayer>? current)
+    {
+        if (ReferenceEquals(previous, current)) return true;
+        if (previous == null || current == null || previous.Count != current.Count) return false;
+        for (int i = 0; i < previous.Count; i++)
+        {
+            var before = previous[i];
+            var after = current[i];
+            if (before == after) continue;
+            // 视野得分只显示整数。小数变化未改变显示内容时，不重新绘制整张记分板。
+            if (before.VisionScore == after.VisionScore || before.VisionScore?.ToString("0") != after.VisionScore?.ToString("0") ||
+                (before with { VisionScore = after.VisionScore }) != after) return false;
+        }
+        return true;
     }
 
     private async Task RefreshRosterAsync(CancellationToken token)
@@ -296,7 +349,12 @@ internal sealed class BattleOverlayController : IDisposable
             RefreshOverlay();
         }
         catch { if (!token.IsCancellationRequested && !IsDisposed) _loadoutIconRetryAt[key] = DateTimeOffset.UtcNow.AddSeconds(30); }
-        finally { _loadingLoadoutIcons.Remove(key); }
+        finally
+        {
+            _loadingLoadoutIcons.Remove(key);
+            // 同图标在切换对局时可能等待上一轮请求释放，允许新一轮在下次取数时补齐。
+            if (token.IsCancellationRequested && !IsDisposed) _loadoutIconRetryAt[key] = DateTimeOffset.MinValue;
+        }
     }
 
     private static string MemberKey(GameTeamMember member) =>
@@ -446,7 +504,15 @@ internal sealed class BattleOverlayController : IDisposable
                     g.FillRectangle(brush, x + 299 + i * 10, y + 15, 7, 13);
                 }
             else DrawText(g, "—", new RectangleF(x + 299, y + 9, 110, 22), 10, Color.LightSlateGray);
-            string kdaScope = player?.History.Assessment?.UsesAllModes == true ? (en ? "All KDA" : "全模式KDA") : "近50场 KDA";
+            var rating = player?.History.Assessment;
+            string kdaScope = rating?.UsesAllModes == true ? (en ? "All KDA" : "全模式KDA") : (en ? "KDA" : "近50场 KDA");
+            if (rating is { HasEnoughSample: true })
+            {
+                string grade = en ? $"{(rating.IsComposite ? "Form" : "KDA")} {rating.Score}" :
+                    $"{RecentPerformanceLabelFormatter.GetText(rating)} {rating.Score}分";
+                DrawText(g, grade, new RectangleF(x + 422, y + 61, 103, 16), 8,
+                    rating.Label == RecentPerformanceLabel.Upper ? Color.MediumAquamarine : Color.LightSteelBlue);
+            }
             DrawText(g, player?.RecentKda is double kda ? $"{kdaScope} {kda:0.00}" : $"{kdaScope} —",
                 new RectangleF(x + 299, y + 32, 110, 20), 9, Color.LightGray);
             DrawText(g, RecentRecordText(player, en), new RectangleF(x + 299, y + 51, 110, 13), 7,

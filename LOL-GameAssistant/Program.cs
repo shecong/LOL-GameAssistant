@@ -1,4 +1,5 @@
 using LOL_GameAssistant.Helper;
+using LOL_GameAssistant.Infrastructure.GameData;
 
 namespace LOL_GameAssistant
 {
@@ -11,7 +12,19 @@ namespace LOL_GameAssistant
         ///  The main entry point for the application.
         /// </summary>
         [STAThread]
-        private static void Main()
+        private static void Main(string[] args)
+        {
+            // OCR 进程必须在提权和单实例检查前分流，否则会要求正在运行的助手退出。
+            if (args.Length > 0 && args[0] == GameOcrWorker.Switch)
+            {
+                Environment.ExitCode = args.Length == 1 ? GameOcrWorker.Run() : 2;
+                return;
+            }
+            try { RunAssistant(); }
+            finally { GameOcrClient.Shutdown(); }
+        }
+
+        private static void RunAssistant()
         {
             // Complete elevation before acquiring the instance lock or creating any windows.
             using (new StartupDiagnostics("权限检查"))
@@ -100,8 +113,6 @@ namespace LOL_GameAssistant
         private static void Application_ThreadException(object sender, ThreadExceptionEventArgs e)
         {
             HandleException(e.Exception);
-
-            GameMain?.infoMsg.AddMsg($"{e.Exception}");
         }
 
         // 非UI线程异常处理
@@ -110,16 +121,15 @@ namespace LOL_GameAssistant
             if (e.ExceptionObject is Exception ex)
             {
                 HandleException(ex);
-                GameMain?.infoMsg.AddMsg($"{ex}");
             }
         }
 
         /// <summary>记录未处理异常，并提供用户可见的错误提示。</summary>
         private static void HandleException(Exception ex)
         {
-            RuntimeDiagnostics.Report("应用", "未处理异常", ex.Message);
             try
             {
+                RuntimeDiagnostics.Report("应用", "未处理异常", ex.Message);
                 // 用相对路径时，开机自启（注册表 Run 项没有工作目录，CWD 是 System32）
                 // 会写失败；而这里本身就在异常处理路径上，再抛一次会直接把进程带崩。
                 RuntimeDiagnostics.WriteException(ex);

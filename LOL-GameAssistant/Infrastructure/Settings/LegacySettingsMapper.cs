@@ -14,6 +14,7 @@ internal static class LegacySettingsMapper
         {
             ThemeMode = source.ThemeMode,
             AntdUiAnimationsEnabled = source.AntdUiAnimationsEnabled,
+            HighPerformanceEnabled = source.HighPerformanceEnabled,
             WallpaperEnabled = source.WallpaperEnabled,
             WallpaperId = source.WallpaperId,
             WallpaperName = source.WallpaperName,
@@ -71,6 +72,7 @@ internal static class LegacySettingsMapper
             ChampSelectKdaAnnouncementEnabled = source.ChampSelectKdaAnnouncementEnabled,
             GameKdaAnnouncementEnabled = source.GameKdaAnnouncementEnabled,
             GameKdaPremadeAnnouncementEnabled = source.GameKdaPremadeAnnouncementEnabled,
+            UseTraditionalKdaRating = source.UseTraditionalKdaRating,
             RecentPerformanceMinimumGames = source.RecentPerformanceMinimumGames,
             GameKdaOnePlayerPerLine = source.GameKdaOnePlayerPerLine,
             GameChatFirstLineWidth = source.GameChatFirstLineWidth,
@@ -126,6 +128,7 @@ internal static class LegacySettingsMapper
         {
             ThemeMode = source.ThemeMode,
             AntdUiAnimationsEnabled = source.AntdUiAnimationsEnabled,
+            HighPerformanceEnabled = source.HighPerformanceEnabled,
             WallpaperEnabled = source.WallpaperEnabled,
             WallpaperId = source.WallpaperId,
             WallpaperName = source.WallpaperName,
@@ -183,6 +186,7 @@ internal static class LegacySettingsMapper
             ChampSelectKdaAnnouncementEnabled = source.ChampSelectKdaAnnouncementEnabled,
             GameKdaAnnouncementEnabled = source.GameKdaAnnouncementEnabled,
             GameKdaPremadeAnnouncementEnabled = source.GameKdaPremadeAnnouncementEnabled,
+            UseTraditionalKdaRating = source.UseTraditionalKdaRating,
             RecentPerformanceMinimumGames = source.RecentPerformanceMinimumGames,
             GameKdaOnePlayerPerLine = source.GameKdaOnePlayerPerLine,
             GameChatFirstLineWidth = source.GameChatFirstLineWidth,

@@ -373,6 +373,9 @@ FodyWeavers.xsd
 !/docs/玩家使用指南.md
 !/docs/league-region-codes.md
 !/docs/match-layout-designs/
+!/docs/screenshots/
+/docs/screenshots/*
+!/docs/screenshots/*.png
 
 # Public lounge runtime database (including SQLite WAL files).
 /LOL-GameApi/data/

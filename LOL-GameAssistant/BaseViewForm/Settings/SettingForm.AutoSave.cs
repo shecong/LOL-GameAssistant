@@ -5,6 +5,25 @@ namespace LOL_GameAssistant.BaseViewForm;
 
 public partial class SettingForm
 {
+    private void BindModeAutoSave(AntdUI.Segmented control, Func<AssistantSettings, bool> read,
+        Action<AssistantSettings, bool> update, Action refreshText)
+    {
+        control.SelectIndexChanged += (_, _) =>
+        {
+            if (_isLoading || control.SelectIndex is not (0 or 1)) return;
+            bool value = control.SelectIndex == 1;
+            if (read(_config) == value) return;
+            try { PersistValue(settings => update(settings, value)); }
+            finally
+            {
+                // 批量保存出错会抛出异常，原页和通用管理都应显示实际保存的选项。
+                int saved = read(_config) ? 1 : 0;
+                if (control.SelectIndex != saved) control.SelectIndex = saved;
+                refreshText();
+            }
+        };
+    }
+
     private void BindBooleanAutoSave()
     {
         void Switch(AntdUI.Switch control, Action<AssistantSettings, bool> update) =>

@@ -17,7 +17,26 @@ internal static class UpdatePlatform
 
     internal static string Package(string runtime) => "LOL-GameAssistant-" + runtime + ".zip";
 
+    internal static string LegacyInstaller(Version version) =>
+        $"sc-assistant-setup-{AppVersion.Normalize(version).ToString(3)}-{Current}.exe";
+
     internal static string GithubManifest => "update-" + Current + ".json";
+
+    // 公开下载名独立于旧版 IIS 协议。按助手进程位数选择，不能依据系统位数切换。
+    internal static string PublicPortable => $"sc助手-{Current[4..]}-便携版.zip";
+    internal static string PublicInstaller => $"sc助手-{Current[4..]}-安装版.exe";
+
+    internal static bool MatchesPublicFile(string? name, bool installer)
+    {
+        if (string.IsNullOrEmpty(name)) return false;
+        if (name == (installer ? PublicInstaller : PublicPortable)) return true;
+        // GitHub 可能将中文段替换为标点，只接受保留 sc 和当前架构的对应文件。
+        string extension = installer ? ".exe" : ".zip";
+        return name.Length <= 64 && name.StartsWith("sc", StringComparison.Ordinal) &&
+            name.EndsWith(extension, StringComparison.Ordinal) &&
+            name[..^extension.Length].Split(['.', '-', '_'], StringSplitOptions.RemoveEmptyEntries)
+                .SequenceEqual(["sc", Current[4..]]);
+    }
 
     internal static void ValidateExecutable(string path)
     {

@@ -15,7 +15,8 @@ public sealed class PlayerAnalysisCoordinator(IMatchHistoryService matches)
         string puuid, int queueId, string? mode, string modeText, int championId = 0,
         CancellationToken token = default, bool refresh = false)
     {
-        var snapshot = await PlayerHistoryRepository.For(matches).GetBatchAsync(puuid, token, refresh).ConfigureAwait(false);
+        var snapshot = await PlayerHistoryRepository.For(matches)
+            .GetBatchAsync(puuid, token, refresh, MatchDataPolicy.LiveSummaryLimit).ConfigureAwait(false);
         if (!snapshot.Available) throw new IOException(snapshot.Error ?? "战绩摘要暂不可用");
         return (snapshot, Analyze(snapshot.Data!, puuid, queueId, mode, modeText, championId));
     }

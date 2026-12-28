@@ -52,10 +52,27 @@ namespace LOL_GameAssistant
             return Task.CompletedTask;
         }
 
+        // 阵容需要提前加载时仍保持页面的真实可见性，避免后台绘制战绩和图标。
+        internal bool PreloadLiveRoster =>
+            HighPerformanceEnabled && gameFlowPhase is (GameFlowPhase.ChampSelect or GameFlowPhase.InProgress);
+        internal bool WantsLiveRosterData => PreloadLiveRoster || IsLiveGamePageVisible;
+
+        private void RefreshRosterDemand()
+        {
+            liveGameForm.NotifyRosterActivity();
+            if (gameFlowPhase is not (GameFlowPhase.ChampSelect or GameFlowPhase.InProgress)) return;
+            if (liveGameForm.RosterHasConsumer()) StartPhaseDataLoad(gameFlowPhase);
+            else StopPhaseDataLoad();
+        }
+
         private async Task RefreshVisibleRosterAsync()
         {
+            // 已预取完整的本局阵容时，切回来只需展示缓存。选人仍需核实可能漏掉的阶段切换。
+            if (HighPerformanceEnabled && gameFlowPhase == GameFlowPhase.InProgress &&
+                !liveGameForm.NeedsVisibleRosterRefresh) return;
             // The page can retain ChampSelect when a transition event has not arrived.
-            await liveGameForm.AddView(force: gameFlowPhase is GameFlowPhase.ChampSelect or GameFlowPhase.GameStart or GameFlowPhase.Reconnect);
+            await liveGameForm.AddView(force: gameFlowPhase is GameFlowPhase.GameStart or GameFlowPhase.Reconnect ||
+                gameFlowPhase == GameFlowPhase.ChampSelect && _roster.WhenIdle.IsCompleted);
             if (!IsDisposed && IsLiveGamePageVisible && (gameFlowPhase is GameFlowPhase.ChampSelect or GameFlowPhase.InProgress))
                 StartPhaseDataLoad(gameFlowPhase);
         }
@@ -72,11 +89,9 @@ namespace LOL_GameAssistant
             {
                 if (IsDisposed || cancellationToken.IsCancellationRequested || gameFlowPhase != expectedPhase) return false;
                 var settings = _settingsStore.ReadRuntime();
-                return PerformanceManager.HasRosterConsumer(expectedPhase, IsLiveGamePageVisible,
-                    settings.GameKdaAnnouncementEnabled, settings.ChampSelectKdaAnnouncementEnabled) &&
-                    (IsLiveGamePageVisible && liveGameForm.NeedsVisibleRosterRefresh ||
-                     (!playing && settings.ChampSelectKdaAnnouncementEnabled) ||
-                     playing && settings.GameKdaAnnouncementEnabled && liveGameForm.NeedsGameAssessmentRoster);
+                return WantsLiveRosterData && liveGameForm.NeedsVisibleRosterRefresh ||
+                    !playing && settings.ChampSelectKdaAnnouncementEnabled ||
+                    playing && settings.GameKdaAnnouncementEnabled && liveGameForm.NeedsGameAssessmentRoster;
             }, liveGameForm.AddView, cancellationToken);
         }
 
@@ -117,13 +132,12 @@ namespace LOL_GameAssistant
             LOL_GameAssistant.Infrastructure.LeagueClient.ChampionSelectSessionCache.Shared.Clear();
             _postGame.ConnectionChanged();
             _connectionLost = !connected;
+            home.NotifyClientConnection(connected);
 
             if (connected)
             {
                 RuntimeDiagnostics.Report("LCU WebSocket", "已连接", "已订阅游戏流程事件");
                 infoMsg.AddMsg("WebSocket已连接");
-                // 客户端是后启动的，刷新首页玩家数据
-                _ = home.RefreshAsync();
                 // 连接成功后重新订阅事件（重连后 LCU 侧需要重新订阅）
                 _ = _eventStream.SubscribeToJsonApiEventsAsync();
                 _ = SynchronizeCurrentGameFlowAsync();
@@ -190,7 +204,8 @@ namespace LOL_GameAssistant
                 if (selection != null)
                 {
                     _overlays.Observe(selection);
-                    if (gameFlowPhase == GameFlowPhase.ChampSelect && IsLiveGamePageVisible && liveGameForm.NeedsVisibleRosterRefresh)
+                    if (gameFlowPhase == GameFlowPhase.ChampSelect && WantsLiveRosterData &&
+                        liveGameForm.ObserveDraftRoster(selection))
                         StartPhaseDataLoad(GameFlowPhase.ChampSelect);
                     RunOnUiThread(() => _ = _skinTools.ObserveChampionSelectionAsync(selection));
                 }
@@ -238,6 +253,7 @@ namespace LOL_GameAssistant
                 liveGameForm.ResetRosterCache();
             }
             _postGame.Observe(parsedPhase);
+            home.NotifyGamePhase(parsedPhase);
             if (parsedPhase != GameFlowPhase.ChampSelect) Infrastructure.LeagueClient.ChampionSelectSessionCache.Shared.Clear();
             PresentPhase();
             if (parsedPhase != GameFlowPhase.ReadyCheck)
@@ -268,7 +284,8 @@ namespace LOL_GameAssistant
                     liveGameForm.ResetRosterCache();
                     //在大厅,如果有开启自动对局,则自动开启
                     _ = TryAutoMatchAsync();
-                    _ = liveGameForm.AddView(force: true);
+                    if (IsLiveGamePageVisible) _ = liveGameForm.AddView(force: true);
+                    else _ = liveGameForm.CapturePartyLobbyAsync(PhaseToken);
                     break;
 
                 case GameFlowPhase.Matchmaking:
@@ -283,7 +300,7 @@ namespace LOL_GameAssistant
                     break;
 
                 case GameFlowPhase.ChampSelect:
-                    // 立即加载，并在选人会话/玩家列表就绪后自动重试两次。
+                    // 有数据需求时立即加载，选人会话未就绪时由协调器有限重试。
                     StartPhaseDataLoad(GameFlowPhase.ChampSelect);
                     _work.Start(GameWork.DraftActions, PhaseToken, AutoBanPickLoopAsync);
                     StartOpggChampSelectMonitor();

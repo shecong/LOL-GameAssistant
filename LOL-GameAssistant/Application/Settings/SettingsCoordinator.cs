@@ -25,7 +25,7 @@ internal static class RuntimeSettingsExtensions
 internal enum SettingsChange
 {
     None = 0, Appearance = 1, Input = 2, Overlays = 4, Refresh = 8, Announcements = 16,
-    Recommendations = 32, Builds = 64, All = 127
+    Recommendations = 32, Builds = 64, Performance = 128, Rating = 256, All = 511
 }
 
 /// <summary>Compare only fields with runtime side effects. Never mutate the caller's settings or log their contents.</summary>
@@ -43,7 +43,7 @@ internal sealed class SettingsCoordinator
         (s.BattleOverlayEnabled, s.ChampSelectCompanionEnabled, s.MayhemOverlayEnabled, s.MayhemAutoScanEnabled);
     private static object Announcements(AssistantSettings s) =>
         (s.ChampSelectKdaAnnouncementEnabled, s.GameKdaAnnouncementEnabled, s.GameKdaPremadeAnnouncementEnabled,
-            s.ChampSelectKdaAnnouncementTemplate, s.RecentPerformanceMinimumGames, s.GameKdaOnePlayerPerLine);
+            s.ChampSelectKdaAnnouncementTemplate, s.GameKdaOnePlayerPerLine);
     private static object Advice(CloudAiSettings a) => (a.RecommendationEnabled, a.Provider, a.Model, a.BaseUrl,
         a.EncryptedApiKey, a.DynamicRefreshEnabled, a.DynamicRefreshSeconds, a.MinimumRequestSeconds, a.MatchRequestBudget,
         a.StructuredOutputEnabled, a.ShowRecommendationPopup, a.RecommendationOverlayEnabled, a.RecommendationOverlayPosition,
@@ -61,6 +61,11 @@ internal sealed class SettingsCoordinator
         if (old.AutoRefresh != next.AutoRefresh || old.AutoRefreshIntervalSeconds != next.AutoRefreshIntervalSeconds)
             changes |= SettingsChange.Refresh;
         if (!Announcements(old).Equals(Announcements(next))) changes |= SettingsChange.Announcements;
+        if (old.UseTraditionalKdaRating != next.UseTraditionalKdaRating ||
+            old.RecentPerformanceMinimumGames != next.RecentPerformanceMinimumGames)
+            // 评分变更由现有卡片重新发布结果。只有发送开关等实际变化才重取阵容。
+            changes |= SettingsChange.Rating;
+        if (old.HighPerformanceEnabled != next.HighPerformanceEnabled) changes |= SettingsChange.Performance;
         if (!Advice(old.Ai).Equals(Advice(next.Ai))) changes |= SettingsChange.Recommendations;
         if (old.OpggBuildAssistantEnabled != next.OpggBuildAssistantEnabled || old.AutoApplyRuneBuild != next.AutoApplyRuneBuild)
             changes |= SettingsChange.Builds;

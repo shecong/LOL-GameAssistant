@@ -6,10 +6,10 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../LOL-GameAssistant/Helper/WebSocketClient.cs" Link="Helper/WebSocketClient.cs" />
-    <Compile Include="../LOL-GameAssistant/Helper/WebSocketMessagePump.cs" Link="Helper/WebSocketMessagePump.cs" />
-    <Compile Include="../LOL-GameAssistant/Helper/TrafficWebSocket.cs" Link="Helper/TrafficWebSocket.cs" />
-    <Compile Include="../LOL-GameAssistant/Helper/NetworkTrafficService.cs" Link="Helper/NetworkTrafficService.cs" />
+    <Compile Include="../LOL-GameAssistant/Helper/Network/WebSocketClient.cs" Link="Helper/Network/WebSocketClient.cs" />
+    <Compile Include="../LOL-GameAssistant/Helper/Network/WebSocketMessagePump.cs" Link="Helper/Network/WebSocketMessagePump.cs" />
+    <Compile Include="../LOL-GameAssistant/Helper/Network/TrafficWebSocket.cs" Link="Helper/Network/TrafficWebSocket.cs" />
+    <Compile Include="../LOL-GameAssistant/Helper/Network/NetworkTrafficService.cs" Link="Helper/Network/NetworkTrafficService.cs" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="11.0.1" />
     <PackageReference Include="xunit" Version="2.9.3" />

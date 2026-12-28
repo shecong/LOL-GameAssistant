@@ -26,10 +26,22 @@ public sealed class PenguFirstRunSetup
             Directory.CreateDirectory(Path.GetDirectoryName(_stateFile)!);
             File.WriteAllText(_stateFile, "pending");
             await _initialize(cancellationToken).ConfigureAwait(false);
-            File.WriteAllText(_stateFile, "complete");
+            MarkInstalled();
             return true;
         }
         finally { _gate.Release(); }
+    }
+
+    public void MarkInstalled()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_stateFile)!);
+        string temporary = _stateFile + "." + Guid.NewGuid().ToString("N");
+        try
+        {
+            File.WriteAllText(temporary, "complete");
+            File.Move(temporary, _stateFile, overwrite: true);
+        }
+        finally { File.Delete(temporary); }
     }
 
     internal static readonly PenguVisualSettings VisualDefaults = new() { WallpaperEnabled = false };

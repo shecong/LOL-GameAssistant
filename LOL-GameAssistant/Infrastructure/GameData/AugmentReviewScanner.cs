@@ -1,4 +1,5 @@
 using LOL_GameAssistant.Application.GameData;
+using LOL_GameAssistant.Helper;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -31,7 +32,14 @@ internal sealed class AugmentReviewScanner(IAugmentScanner inner, Func<IReadOnly
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await Load(cancellationToken).ConfigureAwait(false);
+            if (result.Cards.Count == 0) return LastScan = result;
+            try { await Load(cancellationToken).ConfigureAwait(false); }
+            catch (UnauthorizedAccessException ex)
+            {
+                // 受限账户可能无法访问校正文件。保留原始识别结果，禁止用空数据覆盖旧校正。
+                RuntimeDiagnostics.Report("增幅校正", "无法读取", ex.Message);
+                return LastScan = result;
+            }
             var cards = result.Cards.Select(c => !string.IsNullOrWhiteSpace(c.Text) && _corrections!.TryGetValue(Key(c), out int id) && Choices.Any(x => x.Id == id)
                 ? c with { Id = id, Corrected = true } : c).ToArray();
             LastScan = cards.Length == 0 ? result : result with { Cards = cards, AugmentIds = cards.Where(c => c.Id.HasValue).Select(c => c.Id!.Value).Distinct().ToArray() };

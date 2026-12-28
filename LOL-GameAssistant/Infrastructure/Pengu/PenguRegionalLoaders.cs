@@ -32,11 +32,39 @@ public sealed class PenguRegionalLoader
         _sourceDirectory = sourceDirectory;
         Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "LOL-GameAssistant", "PenguLoader", "regions", Key);
-        Directory.CreateDirectory(Home);
         _loader = new PenguLocalLoaderService(Path.Combine(Home, "local.json"), Home);
-        _plugin = new PenguPluginService(
-            Path.Combine(AppContext.BaseDirectory, "Tools", "PenguPlugin"),
-            Path.Combine(Home, "plugin.json"));
+        _plugin = CreatePluginService("plugin.json");
+    }
+
+    // Gitee 升级会改变发行版目录，安装时才解析来源，避免复用上次启动或区域目录中的旧副本。
+    private PenguPluginService CreatePluginService(string settingsFile) =>
+        new(() => PenguReleaseInstaller.GetPluginDirectory(_sourceDirectory()), Path.Combine(Home, settingsFile));
+
+    internal void RefreshInstalledPlugins(HashSet<string> handled)
+    {
+        Refresh(_plugin);
+        // 已停止复用时可能还留有 adopted.json，只有当前会话仍指向该目录才更新。
+        if ((_adoptedPlugins ?? ReadSession()?.PluginsDirectory) is { Length: > 0 } adopted)
+            Refresh(CreatePluginService("adopted.json"), adopted);
+
+        void Refresh(PenguPluginService plugin, string? expected = null)
+        {
+            try
+            {
+                var directory = plugin.PluginsDirectory;
+                if (!Path.IsPathFullyQualified(directory) || !Directory.Exists(directory)) return;
+                var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
+                if (expected != null && !path.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(expected)),
+                    StringComparison.OrdinalIgnoreCase)) return;
+                // 不重装用户已卸载的插件。Install 会保留禁用入口、个人配置及自定义版本。
+                if (!handled.Add(path) || !plugin.Inspect().Installed) return;
+                plugin.Install();
+            }
+            catch (Exception error)
+            {
+                RuntimeDiagnostics.Report("Pengu 视觉组件", $"{Key} 区域插件更新失败", error.Message);
+            }
+        }
     }
 
     public PenguRegion Region { get; }
@@ -121,12 +149,14 @@ public sealed class PenguRegionalLoader
                 string source = _sourceDirectory();
                 if (string.IsNullOrWhiteSpace(source) || !Directory.Exists(Path.Combine(source, "bin")))
                 {
-                    message = "缺少 Pengu Loader 组件，请先在 Pengu 设置页安装视觉组件。";
+                    message = "缺少 Pengu Loader 组件，请先在下载中心从 Gitee 安装视觉组件。";
                     return false;
                 }
-                CopyDirectory(Path.Combine(source, "bin"), BinDirectory);
+                // 先验证下载的发行包，再准备区域文件。不要把全局 plugins 中的用户数据复制到区域。
+                _ = PenguReleaseInstaller.GetPluginDirectory(source);
+                CopyDirectory(Path.Combine(source, "bin"), BinDirectory, excludedDirectory: "plugins");
                 string extensions = Path.Combine(source, "extensions");
-                if (Directory.Exists(extensions)) CopyDirectory(extensions, Path.Combine(Home, "extensions"));
+                if (Directory.Exists(extensions)) CopyDirectory(extensions, Path.Combine(Home, "extensions"), PenguPluginService.PluginId);
                 string metadata = Path.Combine(source, "loader", "src-tauri", "tauri.conf.json");
                 if (File.Exists(metadata))
                 {
@@ -146,7 +176,7 @@ public sealed class PenguRegionalLoader
             return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException
-            or InvalidOperationException or ArgumentException)
+            or InvalidOperationException or ArgumentException or InvalidDataException or JsonException)
         {
             message = "准备 Pengu Loader 失败：" + error.Message;
             return false;
@@ -200,16 +230,14 @@ public sealed class PenguRegionalLoader
                     string plugins = ResolvePluginsDirectory(Path.GetDirectoryName(core)!);
                     try
                     {
-                        var adopted = new PenguPluginService(
-                            Path.Combine(AppContext.BaseDirectory, "Tools", "PenguPlugin"),
-                            Path.Combine(Home, "adopted.json"));
+                        var adopted = CreatePluginService("adopted.json");
                         adopted.SelectDirectory(plugins);
                         adopted.Install();
                         adopted.SetEnabled(true);
                         _adoptedPlugins = plugins;
                     }
                     catch (Exception error) when (error is IOException or UnauthorizedAccessException
-                        or InvalidOperationException or ArgumentException)
+                        or InvalidOperationException or ArgumentException or InvalidDataException or JsonException)
                     {
                         message = "复用现有 Loader 失败：" + error.Message;
                         return false;
@@ -351,13 +379,17 @@ public sealed class PenguRegionalLoader
         return plugins;
     }
 
-    private static void CopyDirectory(string source, string target)
+    private static void CopyDirectory(string source, string target, string? excludedDirectory = null)
     {
         Directory.CreateDirectory(target);
         foreach (string file in Directory.EnumerateFiles(source))
             File.Copy(file, Path.Combine(target, Path.GetFileName(file)), overwrite: true);
         foreach (string directory in Directory.EnumerateDirectories(source))
-            CopyDirectory(directory, Path.Combine(target, Path.GetFileName(directory)));
+        {
+            string name = Path.GetFileName(directory);
+            if (name.Equals(excludedDirectory, StringComparison.OrdinalIgnoreCase)) continue;
+            CopyDirectory(directory, Path.Combine(target, name));
+        }
     }
 
     /// <summary>把区域 Loader 的 config 里 plugins_dir 固定到本区域目录，避免沿用源目录的绝对路径。</summary>
@@ -430,6 +462,17 @@ public static class PenguRegionalLoaders
 
     public static PenguRegionalLoader International { get; } = new(PenguRegion.International,
         () => Bootstrap.AppCompositionRoot.PenguLocalLoader.SourceDirectory);
+
+    /// <summary>更新已安装的区域插件，不触碰区域加载入口、会话及启用状态。</summary>
+    internal static void RefreshInstalledPlugins(string globalPluginsDirectory)
+    {
+        var handled = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            Path.TrimEndingDirectorySeparator(globalPluginsDirectory)
+        };
+        China.RefreshInstalledPlugins(handled);
+        International.RefreshInstalledPlugins(handled);
+    }
 
     /// <summary>当前生效的插件目录：复用会话优先，否则区域 Loader 的 plugins 目录。</summary>
     public static string? ActivePluginsDirectory()

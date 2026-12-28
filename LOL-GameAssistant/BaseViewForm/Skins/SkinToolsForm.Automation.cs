@@ -77,6 +77,7 @@ public sealed partial class SkinToolsForm
             _current.Text = $"{model} · 英雄已锁定 · {entries.Length} 个皮肤";
             _status.Text = "可提前选择皮肤，进入游戏后自动应用；未选择时沿用已记住的皮肤。";
             if (Visible) { _ = UpdatePreviewAsync(); _ = LoadSkinPopularityAsync(); }
+            StartPosterPrefetch();
             UpdateButtons();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }

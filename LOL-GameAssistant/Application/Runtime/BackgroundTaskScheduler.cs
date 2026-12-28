@@ -3,7 +3,7 @@ using LOL_GameAssistant.Domain.LeagueClient;
 
 namespace LOL_GameAssistant.Application.Runtime;
 
-internal enum GameWork { Roster, DraftBuild, DraftActions, SessionIdentity, PhaseSync, Catalog, Updates }
+internal enum GameWork { Roster, DraftBuild, DraftActions, SessionIdentity, PhaseSync, Catalog, Updates, VisualUpdates }
 
 /// <summary>Supervises UI-owned async loops. No polling thread: the caller supplies the event and lease.</summary>
 internal sealed class BackgroundTaskScheduler(Action<Exception> report) : IDisposable

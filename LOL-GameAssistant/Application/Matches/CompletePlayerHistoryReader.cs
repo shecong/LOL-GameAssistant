@@ -6,7 +6,8 @@ namespace LOL_GameAssistant.Application.Matches;
 internal static class CompletePlayerHistoryReader
 {
     internal static async Task<MatchHistoryResponse> ReadAsync(IMatchHistoryService source, string puuid,
-        MatchHistoryResponse? seed, Action<MatchHistoryResponse> progress, CancellationToken token)
+        MatchHistoryResponse? seed, Action<MatchHistoryResponse> progress, CancellationToken token,
+        bool prefetchPages = true)
     {
         const int pageSize = 100;
         var games = new List<MatchHistoryGame>();
@@ -73,7 +74,7 @@ internal static class CompletePlayerHistoryReader
                 page = null;
                 token.ThrowIfCancellationRequested();
                 // SGP 使用稳定的100条原始索引分页；最多预取两页，响应仍按原始顺序校验与合并。
-                if (data.Source == "SGP" && consumed >= pageSize)
+                if (prefetchPages && data.Source == "SGP" && consumed >= pageSize)
                 {
                     foreach (int next in new[] { offset, checked(offset + pageSize) })
                         if (!pending.ContainsKey(next)) pending[next] = Prefetch(next);

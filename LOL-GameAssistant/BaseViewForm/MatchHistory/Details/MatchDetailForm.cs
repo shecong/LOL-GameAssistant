@@ -27,6 +27,8 @@ namespace LOL_GameAssistant.BaseViewForm
         private readonly IPremadeDetectionService _premadeDetectionService;
         private readonly Dictionary<string, AntdUI.Label> _premadeTagsByPuuid = new(StringComparer.Ordinal);
         private readonly Dictionary<string, PerformanceTagLabel> _performanceTagsByPuuid = new(StringComparer.Ordinal);
+        private readonly string _ratingSession = PlayerHistorySession.Key;
+        private readonly ToolTip _ratingTip = new() { CustomWidth = 418, AutoPopDelay = 16000 };
         private readonly ToolTip _assetToolTip = new();
         private readonly AssetDetailToolTip _detailToolTip = new();
         private const int PlayerCardWidth = 455;
@@ -73,6 +75,8 @@ namespace LOL_GameAssistant.BaseViewForm
             Disposed += (_, _) => detailIcon.Dispose();
             UiTheme.Apply(this);
             this.Load += async (_, _) => await LoadDataAsync();
+            UiLanguage.Changed += RefreshRatingLanguage;
+            Disposed += (_, _) => { UiLanguage.Changed -= RefreshRatingLanguage; _ratingTip.Dispose(); };
             Disposed += (_, _) => { _lifetime.Dispose(); _assetToolTip.Dispose(); };
             Disposed += (_, _) => _detailToolTip.Dispose();
         }
@@ -353,7 +357,7 @@ namespace LOL_GameAssistant.BaseViewForm
                     Anchor = AnchorStyles.Top | AnchorStyles.Right,
                     Size = new Size(106, 22),
                     AutoEllipsis = true,
-                    Text = "评估中",
+                    Text = UiLanguage.IsEnglish ? "Rating…" : "评估中",
                     TextAlign = ContentAlignment.MiddleCenter
                 };
                 void SizePerformanceTag()
@@ -683,26 +687,55 @@ namespace LOL_GameAssistant.BaseViewForm
             await Task.WhenAll(playerPuuids.Select(ApplyRecentModePerformanceTagAsync));
         }
 
+        private int RatingQueueId => int.TryParse(
+            string.IsNullOrWhiteSpace(_gameInfo.queueId) ? _gameInfo._queueId : _gameInfo.queueId,
+            out int queueId) ? queueId : 0;
+
+        /// <summary>设置改变仅重算本会话中已存在的快照，不补发战绩请求。</summary>
+        internal void RefreshPerformanceRating()
+        {
+            if (IsDisposed || Disposing || _ratingSession != PlayerHistorySession.Key) return;
+            var repository = PlayerHistoryRepository.For(_matchHistoryService);
+            var policy = MatchAnalysisSettings.Policy();
+            foreach (string puuid in _performanceTagsByPuuid.Keys)
+            {
+                var snapshot = repository.Peek(puuid) ?? repository.Peek(puuid, MatchDataPolicy.LiveSummaryLimit);
+                if (snapshot?.Data is not { Games: not null } history) continue;
+                var assessment = PlayerAnalysisCoordinator.Analyze(history, puuid, RatingQueueId, _gameInfo.gameMode,
+                    _gameInfo.GetModeText(), _gameInfo.GetParticipant(puuid)?.championId ?? 0, policy).Assessment;
+                SetPerformanceTag(puuid, assessment with { Detail = $"{snapshot.ScopeText}。{assessment.Detail}" });
+            }
+        }
+
+        private void RefreshRatingLanguage(object? sender, EventArgs e)
+        {
+            if (IsDisposed || Disposing) return;
+            foreach (var (puuid, tag) in _performanceTagsByPuuid)
+                if (tag.Rating != null) SetPerformanceTag(puuid, tag.Rating);
+        }
+
         /// <summary>读取单名玩家的近期同模式表现并更新评估标签。</summary>
         private async Task ApplyRecentModePerformanceTagAsync(string puuid)
         {
             try
             {
-                string queueText = string.IsNullOrWhiteSpace(_gameInfo.queueId)
-                    ? _gameInfo._queueId : _gameInfo.queueId;
-                int.TryParse(queueText, out int queueId);
                 var service = new RecentModePerformanceService(_matchHistoryService);
                 RecentModePerformanceAssessment assessment = await service.EvaluateAsync(
-                    puuid, queueId, _gameInfo.gameMode, _gameInfo.GetModeText(), cancellationToken: _lifetime.Token);
+                    puuid, RatingQueueId, _gameInfo.gameMode, _gameInfo.GetModeText(), cancellationToken: _lifetime.Token,
+                    championId: _gameInfo.GetParticipant(puuid)?.championId ?? 0);
+                if (_ratingSession != PlayerHistorySession.Key) return;
                 SetPerformanceTag(puuid, assessment);
             }
             catch
             {
                 if (_performanceTagsByPuuid.TryGetValue(puuid, out PerformanceTagLabel? tag) && !tag.IsDisposed)
                 {
-                    tag.Text = "数据不足";
+                    tag.Text = UiLanguage.IsEnglish ? "Unavailable" : "暂无数据";
+                    tag.Rating = null;
                     tag.SetAssessment(null);
-                    _assetToolTip.SetToolTip(tag, "最近 50 场同模式战绩暂时无法读取，未作表现判定。");
+                    _ratingTip.SetToolTip(tag, UiLanguage.IsEnglish
+                        ? "Recent match history is unavailable. No rating was assigned."
+                        : "近期战绩暂时无法读取，未作表现判定。");
                 }
             }
         }
@@ -711,21 +744,17 @@ namespace LOL_GameAssistant.BaseViewForm
         private void SetPerformanceTag(string puuid, RecentModePerformanceAssessment assessment)
         {
             if (IsDisposed || !_performanceTagsByPuuid.TryGetValue(puuid, out PerformanceTagLabel? tag) || tag.IsDisposed) return;
-            if (!assessment.HasEnoughSample)
-            {
-                tag.Text = "数据不足";
-                tag.SetAssessment(null);
-                _assetToolTip.SetToolTip(tag, assessment.Detail);
-                return;
-            }
-            tag.Text = RecentPerformanceLabelFormatter.GetText(assessment);
-            tag.SetAssessment(assessment.Label);
-            _assetToolTip.SetToolTip(tag, $"{(assessment.UsesAllModes ? "全模式参考（排除自定义）" : "同模式近期表现")} · {assessment.Score} 分\n{assessment.Detail}");
+            tag.Rating = assessment;
+            tag.Text = HistoryRatingText.Badge(assessment);
+            tag.SetAssessment(assessment.HasEnoughSample ? assessment.Label : null);
+            _ratingTip.SetToolTip(tag, HistoryRatingText.Detail(assessment));
         }
 
         /// <summary>保留评分状态，在动态添加、异步评分和主题切换后使用一致的语义配色。</summary>
         private sealed class PerformanceTagLabel : AntdUI.Label, IThemeAware
         {
+            [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+            internal RecentModePerformanceAssessment? Rating { get; set; }
             private RecentPerformanceLabel? _assessment;
 
             public void SetAssessment(RecentPerformanceLabel? assessment)

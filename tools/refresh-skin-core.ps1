@@ -44,7 +44,10 @@ function Test-PythonModule([string]$interpreter, [string]$module) {
 
 function Ensure-Capstone([string]$interpreter) {
     if (Test-PythonModule $interpreter 'capstone') { return }
-    $local = Join-Path $root '.artifacts\rank-border-20261026\python-deps'
+    $local = Join-Path $root 'tools\vendor\python-deps'
+    if (-not (Test-Path -LiteralPath (Join-Path $local 'capstone'))) {
+        $local = Join-Path $root '.artifacts\rank-border-20261026\python-deps'
+    }
     if (Test-Path -LiteralPath (Join-Path $local 'capstone')) {
         $env:PYTHONPATH = if ($env:PYTHONPATH) { "$local;$env:PYTHONPATH" } else { $local }
         if (Test-PythonModule $interpreter 'capstone') { return }

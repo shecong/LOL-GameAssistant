@@ -36,12 +36,12 @@ public partial class SettingForm
         };
         source.Controls.Add(_wallpaperName);
         source.Controls.Add(buttons);
-        AddSegmentRow(layout, 1, "背景图片：", source);
-        AddSegmentRow(layout, 2, "启用背景图：", _wallpaperEnabled);
+        AddSegmentRow(layout, 2, "背景图片：", source);
+        AddSegmentRow(layout, 3, "启用背景图：", _wallpaperEnabled);
         var strengthRow = new Panel { Height = 36 };
         strengthRow.Controls.Add(_wallpaperStrength);
         strengthRow.Controls.Add(_wallpaperStrengthText);
-        AddSegmentRow(layout, 3, "背景强度：", strengthRow);
+        AddSegmentRow(layout, 4, "背景强度：", strengthRow);
 
         var strengthTimer = new System.Windows.Forms.Timer { Interval = 250 };
         strengthTimer.Tick += (_, _) =>

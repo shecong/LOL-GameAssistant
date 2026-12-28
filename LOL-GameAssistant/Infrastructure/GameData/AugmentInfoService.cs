@@ -8,8 +8,8 @@ public sealed class AugmentInfoService : IAugmentInfoService
     /// <summary>解析给定标识对应的展示信息。</summary>
     public async Task<IReadOnlyList<AugmentInfo>> ResolveAsync(IEnumerable<int> ids)
     {
-        await AugmentCatalog.RefreshAsync().ConfigureAwait(false);
-        return (await AugmentCatalog.ResolveAsync(ids).ConfigureAwait(false))
+        // 展示本地快照，不让远端版本检查阻塞当次识别结果。
+        return (await AugmentCatalog.ResolveAsync(ids.Distinct()).ConfigureAwait(false))
             .Select(item => new AugmentInfo(item.Id, item.Name, item.IconUrl, item.EnglishName, item.Rarity)
             { Description = AugmentCatalog.GetDescription(item.Id) }).ToArray();
     }

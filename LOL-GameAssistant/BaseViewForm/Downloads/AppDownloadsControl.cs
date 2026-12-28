@@ -2,6 +2,7 @@ using LOL_GameAssistant.Application.ApplicationInfo;
 using LOL_GameAssistant.Domain.ApplicationInfo;
 using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Infrastructure.ApplicationInfo;
+using LOL_GameAssistant.Infrastructure.GameData;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -11,6 +12,8 @@ internal sealed class AppDownloadsControl : UserControl
     private readonly UiRequestScope _lifetime = new();
     private readonly AntdUI.Label _status = new() { Name = "AppDownloadVersion", Dock = DockStyle.Top, Height = 48, TextMultiLine = true };
     private readonly AntdUI.Button _check = new() { Name = "AppDownloadCheck", Text = "检查更新", Height = 38, AutoSize = true };
+    private readonly AntdUI.Label _models = new() { Name = "OcrModelsStatus", Dock = DockStyle.Top, Margin = Padding.Empty };
+    private readonly AntdUI.Button _repair = new() { Name = "OcrModelsRepair", Height = 38, AutoSize = true, Anchor = AnchorStyles.Right };
     private readonly Panel _transferHost = new() { Dock = DockStyle.Fill };
     private readonly DownloadLocationControl _releaseLocation = new("AppReleaseLocation", "助手下载安装地址");
     private readonly DownloadLocationControl _installLocation = new("AppInstallLocation", "当前安装目录", directory: true);
@@ -26,7 +29,16 @@ internal sealed class AppDownloadsControl : UserControl
         Dock = DockStyle.Fill;
         var uninstall = new AntdUI.Button { Name = "AppUninstall", Text = "卸载助手", AutoSize = true, Height = 38, Type = AntdUI.TTypeMini.Error };
         var maintenance = DownloadCenterForm.Actions(uninstall);
-        Controls.AddRange([_transferHost, _releaseLocation, _installLocation, DownloadCenterForm.Actions(_check), _status, maintenance]);
+        var models = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, RowCount = 1
+        };
+        models.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        models.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        models.Controls.Add(_models, 0, 0);
+        models.Controls.Add(_repair, 1, 0);
+        DownloadCenterForm.WrapDownloadText(_models, 52);
+        Controls.AddRange([_transferHost, models, _releaseLocation, _installLocation, DownloadCenterForm.Actions(_check), _status, maintenance]);
         maintenance.Dock = DockStyle.Bottom;
         DownloadCenterForm.FitDownloadViewport(this, () => _transfer is null ? 0 :
             WindowLayout.LogicalWidth(this) < 640 ? 410 : 360);
@@ -35,6 +47,11 @@ internal sealed class AppDownloadsControl : UserControl
         uninstall.Click += (_, _) => Uninstall();
         _status.Text = $"当前版本 {AppVersion.Current.ToString(3)}";
         _check.Click += async (_, _) => await CheckAsync();
+        _repair.Click += async (_, _) => await RepairModelsAsync(maintenance);
+        VisibleChanged += (_, _) =>
+        {
+            if (Visible && !_lifetime.HasActiveRequest) ShowModels();
+        };
         AppUpdateChecker.AvailabilityChanged += OnAvailabilityChanged;
         Load += (_, _) => ShowAvailable();
         Disposed += (_, _) =>
@@ -42,6 +59,58 @@ internal sealed class AppDownloadsControl : UserControl
             AppUpdateChecker.AvailabilityChanged -= OnAvailabilityChanged;
             _lifetime.Dispose();
         };
+    }
+
+    private void ShowModels(string? result = null)
+    {
+        var status = OcrModelFiles.GetStatus();
+        string size = $"{status.TotalBytes / 1048576d:F1} MiB";
+        bool en = UiLanguage.IsEnglish;
+        _repair.Text = en ? "Verify and repair" : "校验并修复";
+        string state = status.IsAvailable ? (en ? "Installed" : "本机已安装") : (en ? "Unavailable" : "文件缺失或不可用");
+        string hint = result ?? (en ? "Downloads only if files are missing or damaged." : "仅在模型缺失或损坏时下载。");
+        _models.Text = $"{(en ? "OCR model" : "OCR 模型")} v{OcrModelFiles.Version} · {size} · {state}\n{hint}";
+    }
+
+    private async Task RepairModelsAsync(Control maintenance)
+    {
+        if (_lifetime.HasActiveRequest) return;
+        bool en = UiLanguage.IsEnglish;
+        if (_checking || _transfer?.IsBusy == true)
+        {
+            ShowModels(en ? "Wait for the app update to finish." : "请等助手更新任务结束后再校验。");
+            return;
+        }
+
+        using var request = _lifetime.Begin();
+        _check.Enabled = _transferHost.Enabled = maintenance.Enabled = false;
+        _repair.Loading = true;
+        _models.Text = en ? "Verifying OCR models…" : "正在校验 OCR 模型…";
+        try
+        {
+            var progress = new Progress<UpdateDownloadProgress>(value =>
+            {
+                if (!request.IsCurrent || IsDisposed) return;
+                _models.Text = value.Total > 0 ? $"{value.Stage}  {value.Percent}%" : value.Stage;
+            });
+            bool repaired = await new UpdatePackageService().RepairOcrModelsAsync(progress, request.Token);
+            if (request.IsCurrent) ShowModels(repaired
+                ? (en ? "Repaired. Restart to reload any open models." : "已修复。已加载的模型将在重启助手后更新。")
+                : (en ? "Verified. No download needed." : "校验通过，无需下载。"));
+        }
+        catch (OperationCanceledException) when (request.Token.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            if (request.IsCurrent) ShowModels((en ? "Verification or repair failed. " : "校验或修复失败，") + error.Message);
+        }
+        finally
+        {
+            if (!IsDisposed)
+            {
+                _repair.Loading = false;
+                _check.Enabled = _transferHost.Enabled = maintenance.Enabled = true;
+            }
+        }
     }
 
     private void Uninstall()

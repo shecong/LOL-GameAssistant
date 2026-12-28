@@ -7,7 +7,8 @@ namespace LOL_GameAssistant.Infrastructure.GameData;
 internal static class AugmentCatalog
 {
     private const string ResourceName = "LOL_GameAssistant.Resources.AugmentNames.json";
-    private static readonly HttpClient Http = new(NetworkTrafficService.Handler(NetworkModule.Augments)) { Timeout = TimeSpan.FromSeconds(10) };
+    private static readonly Lazy<HttpClient> Http = new(() =>
+        new HttpClient(NetworkTrafficService.Handler(NetworkModule.Augments)) { Timeout = TimeSpan.FromSeconds(10) });
     private static readonly Lazy<IReadOnlyDictionary<int, AugmentDisplay>> Catalog = new(Load);
 
     private static readonly Lazy<MayhemCatalogUpdater> Updates = new(() => new(Path.Combine(
@@ -38,7 +39,15 @@ internal static class AugmentCatalog
     internal static string? GetDescription(int id) => Updates.Value.Entries.TryGetValue(id, out var entry)
         ? entry.Description : Descriptions.Value.GetValueOrDefault(id.ToString());
 
+    internal const long DefaultIconBytes = AsyncByteCache.DefaultMaxBytes;
     private static readonly AsyncByteCache IconCache = new(LoadIconAsync);
+    private static volatile bool _refreshOnUse;
+
+    internal static void ConfigurePerformance(long iconByteLimit, bool refreshOnUse)
+    {
+        IconCache.SetByteLimit(iconByteLimit);
+        _refreshOnUse = refreshOnUse;
+    }
 
     internal static (int Entries, long Bytes) MeasureIconCache() => IconCache.MeasureMemory();
 
@@ -62,14 +71,26 @@ internal static class AugmentCatalog
     /// <summary>返回当前目录中的全部条目。</summary>
     public static IReadOnlyList<AugmentDisplay> GetAll() => Current().Values.ToArray();
 
+    private sealed record CatalogSnapshot(IReadOnlyDictionary<int, MayhemCatalogUpdater.Entry> Source,
+        IReadOnlyDictionary<int, AugmentDisplay> Items);
+    private static CatalogSnapshot? _snapshot;
+
     private static IReadOnlyDictionary<int, AugmentDisplay> Current()
     {
+        // 先返回本机数据。按需检查与扫描共用更新器，其内部合并并发请求并限制检查频率。
+        var updater = Updates.Value;
+        if (_refreshOnUse) _ = updater.RefreshAsync();
+        var entries = updater.Entries;
+        if (entries.Count == 0) return Catalog.Value;
+        var cached = Volatile.Read(ref _snapshot);
+        if (cached != null && ReferenceEquals(cached.Source, entries)) return cached.Items;
         var result = new Dictionary<int, AugmentDisplay>(Catalog.Value);
-        foreach (var (id, entry) in Updates.Value.Entries)
+        foreach (var (id, entry) in entries)
         {
             result.TryGetValue(id, out var existing);
             result[id] = new(id, entry.Name, existing?.IconUrl, existing?.EnglishName, entry.Rarity);
         }
+        Volatile.Write(ref _snapshot, new CatalogSnapshot(entries, result));
         return result;
     }
 
@@ -106,7 +127,7 @@ internal static class AugmentCatalog
     /// <summary>下载图标二进制内容，失败时返回空结果。</summary>
     private static async Task<byte[]?> LoadIconAsync(string url)
     {
-        try { return await Http.GetByteArrayAsync(url).ConfigureAwait(false); }
+        try { return await Http.Value.GetByteArrayAsync(url).ConfigureAwait(false); }
         catch { return null; }
     }
 }

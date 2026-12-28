@@ -46,7 +46,6 @@ namespace LOL_GameAssistant.BaseViewForm
         private string _selectedMode = "全部";
         private bool _suppressModeEvents;
         private readonly AntdUI.Select _modeSelect = new() { Width = 180, Height = UiMetrics.ControlHeight };
-        private const int DetailLoadConcurrency = 6;
         private const int MatchListHorizontalInset = 20;
 
         private List<FavoritePlayer> _favorites;
@@ -63,6 +62,22 @@ namespace LOL_GameAssistant.BaseViewForm
         private CancellationTokenSource? _pageLoadCts;
         private readonly UiRequestScope _searchScope = new();
         private readonly UiRequestScope _exportScope = new();
+        private string _searchSession = PlayerHistorySession.Key;
+        internal sealed record SearchDraft(string Session, string Platform, string Input);
+
+        internal bool CanReleaseWhenIdle => _pageLoadCts == null && !_searchScope.HasActiveRequest &&
+            !_exportScope.HasActiveRequest && !_detailScope.HasActiveRequest && !_spectateScope.HasActiveRequest;
+
+        internal SearchDraft CaptureSearchDraft() => new(_searchSession, _queryPlatform, inpSearch.Text);
+
+        internal void RestoreSearchDraft(SearchDraft draft)
+        {
+            if (draft.Session != PlayerHistorySession.Key) return;
+            if (draft.Platform.Length != 0 && _regionalQueries?.Regions.Any(r => r.Platform == draft.Platform) == true)
+                SelectQueryRegion(draft.Platform);
+            inpSearch.Text = draft.Input;
+        }
+
         private bool _suppressPaginationEvents;
         private readonly ToolTip _playerIdentityTip = new();
         private readonly AntdUI.Label _historyTitle = new();
@@ -122,6 +137,7 @@ namespace LOL_GameAssistant.BaseViewForm
             _listChampions = listChampions ?? AppCompositionRoot.ChampionCatalog;
             _favorites = UiDesignMode.IsActive(this) ? [] : _favoritePlayerStore.Load();
             InitializeComponent();
+            inpSearch.TextChanged += (_, _) => _searchSession = PlayerHistorySession.Key;
             WindowLayout.ConfigureDpi(this);
             Resize += (_, _) => UpdateResponsiveLayout();
             DpiChangedAfterParent += (_, _) => UpdateResponsiveLayout();
@@ -536,6 +552,7 @@ namespace LOL_GameAssistant.BaseViewForm
         private async Task InitializeDefaultSearchAsync()
         {
             string initial = inpSearch.Text;
+            if (!string.IsNullOrWhiteSpace(initial) || _queryPlatform.Length != 0) return;
             try
             {
                 PlayerProfile? self = await _playerProfileService.GetCurrentAsync(_searchScope.Token);
@@ -1002,6 +1019,7 @@ namespace LOL_GameAssistant.BaseViewForm
                 finally { stackMatches.ResumeLayout(false); }
                 ResizeMatchRows();
                 UpdateSummaryWidgets(pageGames, puuid);
+                RefreshDetailPrefetch();
                 lblStatus.Text = (_historyTotalKnown ? $"本页 {pageGames.Count} 场 · 第 {requestedPage} 页" : $"{page.Games?.Source ?? "接口"} · 第 {requestedPage} 页 · 总场数未知") + " · 点击一行查看详情";
                 if (HasListFilters) lblStatus.Text += $" · 筛选范围：最近 {_filterHistory?.Count ?? 0} 场" + (_filterHistoryTruncated ? "（非全部历史）" : "");
                 if (page.Games?.MissingSummaryCount > 0) lblStatus.Text += " · " + page.Games.DataWarning;
@@ -1031,6 +1049,7 @@ namespace LOL_GameAssistant.BaseViewForm
         /// <summary>取消旧战绩页的后台加载，避免结果回写新页面。</summary>
         private void CancelPageLoad()
         {
+            _recentDetails.Cancel();
             CloseSelectedDetail();
             _pageLoadCts?.Cancel();
             _pageLoadCts = null;
@@ -1226,7 +1245,8 @@ namespace LOL_GameAssistant.BaseViewForm
             for (int offset = 0; offset < games.Count; offset += 50)
             {
                 var batch = games.Skip(offset).Take(50).ToList();
-                using var semaphore = new SemaphoreSlim(DetailLoadConcurrency, DetailLoadConcurrency);
+                int concurrency = Program.GameMain?.HighPerformanceEnabled == true ? 6 : 2;
+                using var semaphore = new SemaphoreSlim(concurrency, concurrency);
                 var details = await Task.WhenAll(batch.Select(async head =>
                 {
                     await semaphore.WaitAsync(token);

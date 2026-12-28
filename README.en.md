@@ -1,8 +1,8 @@
-<p align="center"><img src=".github/sc-icon.png" width="80" height="80" alt="LOL Game Assistant icon"></p>
+<p align="center"><img src=".github/sc-icon.png" width="80" height="80" alt="sc助手 icon"></p>
 
-<h1 align="center">LOL Game Assistant</h1>
+<h1 align="center">sc助手</h1>
 
-<p align="center"><strong>Prepare runes in champ select, see match information in game, and review your games afterward.</strong></p>
+<p align="center"><strong>Pick a build in champion select, check both teams in game, and review the match afterward.</strong></p>
 
 <p align="center">
   <a href="README.md">简体中文</a> · English · <a href="README.zh-TW.md">繁體中文</a>
@@ -17,46 +17,77 @@
 
 ---
 
-LOL Game Assistant is a Windows desktop companion for League of Legends. It detects champ select, active games, and post-game screens after you sign into the client. You can use it just for match history or enable other features as needed. Basic history lookup and rune recommendations do not require AI setup.
+sc助手 is a Windows desktop companion for League of Legends. Once you sign in to the League client, it follows you from champion select through the post-game screen. You can look up matches, compare builds, and check historical jungle routes without an AI key.
 
 ## Quick start
 
-1. Download the Windows package from [GitHub Releases](https://github.com/shecong/LOL-GameAssistant/releases), extract it completely, and run `sc助手.exe`.
-2. Sign into the League client and wait for the assistant to connect. To check your games, open **Match History → My History** or search by **Name#Tag**.
-3. To enable champ-select assistance, review **Settings → Match Automation**. You can configure pick/ban automation, chat shortcuts, overlays, and cloud AI separately.
+Choose one file from [GitHub Releases](https://github.com/shecong/LOL-GameAssistant/releases/latest) for your version of Windows.
 
-## Key features
+| Windows | Installer | Portable ZIP |
+| --- | --- | --- |
+| 64-bit | `sc助手-x64-安装版.exe` | `sc助手-x64-便携版.zip` |
+| 32-bit | `sc助手-x86-安装版.exe` | `sc助手-x86-便携版.zip` |
 
-| Stage | What you can do |
+**Upgrading from an older version?** Choose **Server download** under **Downloads → App Updates**. After upgrading, you can use either the server or GitHub.
+
+1. Run the installer and open **sc助手** from the Start menu, or extract the entire portable ZIP and run `sc助手.exe`. See the [installation and sign-in guide](docs/玩家使用指南.md#start).
+2. To switch the interface to English, open **设置 → 外观与窗口 → 界面语言** and choose **English**. Sign in to League and check your name and region on **Home**.
+3. Open **Player Search → My Matches** for your own history, or enter a Riot ID such as `Name#Tag`. For fewer automatic actions, choose **Settings → Match Automation → Minimal**. Review skin settings separately under **Advanced Features**.
+
+> [Pengu Visuals](docs/玩家使用指南.md#pengu-updates) ships separately from the assistant's executable, installer, and update packages. On first launch, both performance modes download the components from [stable Gitee releases](https://gitee.com/sc_c/PenguLoader/releases), verify their SHA-256 checksums, install them, and attempt activation. If installation fails, the assistant retries on the next launch.
+
+> The screenshots show the Simplified Chinese interface offline, with fictional data. Some game icons may be blank. The settings shown are examples and may differ from the defaults. The links below open the [illustrated player guide](docs/玩家使用指南.md#navigation) in Simplified Chinese.
+
+![Home showing the player profile, ranked stats, and recent matches](docs/screenshots/home.png)
+
+## Champion select
+
+| Feature | How to use it |
 | --- | --- |
-| Champ select | See teammates’ recent form, set pick and ban priorities, hover a champion without locking in, and choose or apply rune and item presets. |
-| In game | Switch between classic cards and a two-row roster; open match information with a configured shortcut. In ARAM: Mayhem, view augment information and scan the current choices. |
-| Post-game | Filter history by mode, champion, or result. Click a row to expand it, then click the same row to collapse it. Open supported replays or record a practice goal. |
-| More tools | Scan for client rewards, browse the Poro Shop, back up game settings, or find teammates in the lounge. |
+| [Queue, picks, and bans](docs/玩家使用指南.md#automation) | Set the ready-check delay and champion priorities in **Match Automation**. Choose hover-only mode to lock in manually. Check the post-game options before queueing again. |
+| [Runes and items](docs/玩家使用指南.md#builds) | Compare builds or save one in **Recommendations → My Rune Presets**. Automatic setup is off by default. The ranked and ARAM presets enable it along with auto-accept. Check your active rune page before applying a build. |
+| [ARAM bench and augments](docs/玩家使用指南.md#aram) | Swap bench champions in the companion window or set a priority list. In ARAM Mayhem, expand the sidebar and scan all three cards. Check the detected names and choose an augment in game. |
 
-> The live match page reads up to **100 recent matches per player** and shows the first available batch without waiting for the rest. It does not infer enemy identities hidden by the client during champ select. Cross-region lookup, replays, and rewards depend on client and release support.
+## During a game
 
-## Optional setup
+In [Live Game](docs/玩家使用指南.md#live), switch between classic cards and a two-row roster. Double-click a player to open their match history. The assistant loads up to **100 recent matches per player**, showing the first available results as they arrive. It only shows identities the client makes available.
 
-<details>
-<summary>Client visuals (Pengu)</summary>
+![Live Game with both teams’ recent performance and KDA](docs/screenshots/live.png)
 
-Manage the component under **Download Center → Pengu Visual Components**. For manual installation, use the [Gitee releases](https://gitee.com/sc_c/PenguLoader/releases). Restart the League client completely after enabling it. Basic match-history lookup does not depend on Pengu. See the [player guide (Simplified Chinese)](docs/玩家使用指南.md).
+- **Match overlay.** Enable **In-game Match Details** under **Settings → AI & Recommendations**. With the game in focus, hold the backtick key (usually below Esc) to see both teams. Release it to hide the panel.
+- **[Jungle routes](docs/玩家使用指南.md#jungle).** In a supported Summoner’s Rift match, press **F10** to analyze the enemy jungler’s completed games. Press it again to hide the map. The map shows historical patterns only.
+- **[KDA summaries](docs/玩家使用指南.md#kda) and [Quick Chat](docs/玩家使用指南.md#shout).** Check the chat audience before using shortcuts. When enabled, **F6–F8** send phrases and **F9** sends a KDA summary. Manual shortcuts work independently of automatic messages.
+- **[AI advice](docs/玩家使用指南.md#ai).** For cloud advice, choose a provider and model, test and save the connection, then enable AI timeline advice. Open **Recommendations** to check the data behind each suggestion.
 
-</details>
+## Review a match
 
-<details>
-<summary>Experimental features and account risk</summary>
+In [Player Search](docs/玩家使用指南.md#history), filter by mode, champion, or result. Click a match to expand it, switch among three comparison layouts, or open a separate window. Click the same row again to collapse it. **Export matches** retrieves up to 5,000 recent games regardless of the current filters.
 
-Experimental modules such as skin swapping are separate from regular tools and disabled by default. They do not grant skins to your account, can break after a game update, and third-party skin swapping may put your account at risk. Check the in-app status for your version before use.
+![Player Search showing match history and the mode, champion, and result filters](docs/screenshots/history.png)
 
-</details>
+For a cross-region lookup, choose the region and enter the player’s PUUID. Ranked data, spectating, and replays are limited to the current region and depend on the client.
+
+## Client tools and settings
+
+| Feature | How to use it |
+| --- | --- |
+| [Rewards and Poro Shop](docs/玩家使用指南.md#rewards) | Open **Settings → Client Tools → Replays & Backups**. Scan for eligible rewards or select shop items. Check the quantities and total cost before redeeming. |
+| [Friends, lounge, and parties](docs/玩家使用指南.md#social) | Refresh friend activity or join a recruitment listing in the lounge. A sign-up reserves a spot. Accept the party invitation in the client to join the lobby. |
+| [Replays, backups, and profiles](docs/玩家使用指南.md#tools) | Open a replay from match details or **Downloads**. In **Client Tools**, save and preview a settings backup, update your profile, or check champion stats. |
+| [Appearance and hotkeys](docs/玩家使用指南.md#window) | Change the assistant’s theme, language, opacity, background, and hold-to-show key under **Settings → Appearance & Window**. |
+| [Pengu client visuals](docs/玩家使用指南.md#pengu-settings) | High performance checks for updates at startup. Power saver checks on demand. Confirm updates under **Downloads → Pengu Visuals**, then restart the League client to see badges, stats, and wallpapers. |
+| [Updates and diagnostics](docs/玩家使用指南.md#maintenance) | Check for updates in **Downloads**. Enable diagnostics before reproducing a problem, then check the latest log entries. |
+| [Network access](docs/玩家使用指南.md#traffic) | Review traffic by module. Turning monitoring off stops the counters and leaves access rules in place. |
+
+### [Experimental features and account risk](docs/玩家使用指南.md#skins)
+
+Check **Advanced Features** before your first game. In-game skin changes require Windows 11 or later and may already be enabled. Third-party skin changes can lead to account penalties and may stop working after game updates. They do not grant ownership of skins.
 
 ## Documentation and feedback
 
-- **Usage and troubleshooting:** [Full player guide](docs/玩家使用指南.md) · [Changelog](CHANGELOG.md), both in Simplified Chinese
-- **Development:** [Architecture notes (Simplified Chinese)](LOL-GameAssistant/ARCHITECTURE.md) · [SDK version](global.json) · [MIT License](LICENSE.txt)
-- **Feedback:** [GitHub Issues](https://github.com/shecong/LOL-GameAssistant/issues) · In-app QQ group link (1067459719)
+- [Full player guide](docs/玩家使用指南.md) · [Troubleshooting](docs/玩家使用指南.md#faq) · [Changelog](CHANGELOG.md) (Simplified Chinese)
+- [Architecture notes (Simplified Chinese)](LOL-GameAssistant/ARCHITECTURE.md) · [SDK version](global.json) · [MIT License](LICENSE.txt)
+- [GitHub Issues](https://github.com/shecong/LOL-GameAssistant/issues) · In-app QQ group link (1067459719)
 
 When reporting a bug, include the assistant version, client region, and steps to reproduce. Redact personal information and sign-in credentials before sharing screenshots or logs.
 

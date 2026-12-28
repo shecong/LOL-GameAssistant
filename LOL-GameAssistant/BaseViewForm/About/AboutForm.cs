@@ -9,6 +9,8 @@ namespace LOL_GameAssistant.BaseViewForm
     /// <summary>关于页：展示项目说明、版本更新和外部数据来源。</summary>
     public partial class AboutForm : UserControl, IThemeAware
     {
+        internal bool CanReleaseWhenIdle => btn_update.Enabled;
+
         private readonly IUpdateReleaseService _updateReleaseService;
         private readonly Action<string> _openUrl;
 

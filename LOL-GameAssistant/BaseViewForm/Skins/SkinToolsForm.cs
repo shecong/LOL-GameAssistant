@@ -248,6 +248,7 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
     {
         if (_inProgress == inProgress && _champSelect == champSelect) return;
         _champSelect = champSelect;
+        StopPosterPrefetch();
         SetFileDraftChampion(0);
         _selectionChampion = 0;
         _inProgress = inProgress;
@@ -261,6 +262,7 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
         _companionPreview = null;
         _companionPage = 0;
         ResetSkinPopularity();
+        StopPosterPrefetch();
         _previewCancellation?.Cancel();
         _previewKey = "";
         _clientSkins.Clear();
@@ -392,6 +394,7 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
             await ApplyRememberedSkinAsync(result, revision, token);
             if (Visible || _skinPicker?.OverlayVisible == true) _ = LoadSkinPopularityAsync();
             if (Visible) _ = UpdatePreviewAsync();
+            StartPosterPrefetch();
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
@@ -614,6 +617,7 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
         if (disposing && !_disposing)
         {
             _disposing = true;
+            StopPosterPrefetch();
             ResetSkinPopularity();
             _clientRegaliaLifetime.Cancel(); _clientRegaliaLifetime.Dispose();
             _borderLifetime.Cancel(); _borderLifetime.Dispose();

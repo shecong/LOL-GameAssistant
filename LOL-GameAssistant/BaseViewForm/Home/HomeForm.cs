@@ -105,6 +105,7 @@ namespace LOL_GameAssistant.BaseViewForm
             game_pagin.Click -= game_pagin_Click;
             InitializeDashboardLayout();
             InitializeQuickActions();
+            InitializePerformance();
             SizeChanged += (_, _) => LayoutSummary();
             DpiChangedAfterParent += (_, _) => { LayoutSummary(); LayoutRecordCards(); };
             VisibleChanged += (_, _) => { if (Visible) LayoutSummary(); };
@@ -289,24 +290,34 @@ namespace LOL_GameAssistant.BaseViewForm
         {
             if (UiDesignMode.IsActive(this)) return;
             play_name.Text = "正在连接 LOL 客户端…";
-            await LoadGame();
+            _loaded = true;
+            _refreshPending = true;
+            await ApplyHomeDemandAsync();
         }
 
         /// <summary>
         /// 初始化游戏
         /// </summary>
         /// <returns></returns>
-        private Task LoadGame() => LoadPlayerAsync(null);
+        private Task LoadGame() => LoadPlayerAsync(null, refreshHistory: _refreshPending);
 
         public Task RefreshAsync() => LoadPlayerAsync(UserStatus == 2 ? userOhterinfo?.Puuid : null, refreshHistory: true);
 
-        internal async Task LoadPlayerAsync(string? puuid, string? search = null, bool refreshHistory = false)
+        internal async Task LoadPlayerAsync(string? puuid, string? search = null, bool refreshHistory = false,
+            bool automatic = false)
         {
             if (IsDisposed) return;
             using var request = _loads.Begin();
+            _loadingPlayer = true;
+            _automaticLoad = automatic;
+            int settlementRevision = _settlementRevision;
+            _renderPending = false;
+            _recentDetails.Cancel();
+            if (search == null && puuid == null) _refreshPending = false;
             _regionLoads.Cancel();
             _pages.Cancel();
-            var token = request.Token;
+            using var operation = CancellationTokenSource.CreateLinkedTokenSource(request.Token);
+            var token = operation.Token;
             if (stackPanel1.Controls.Count == 0) ShowHistoryMessage("正在加载近期战绩…");
             if (IsHandleCreated) Search_Player.Loading = refeash.Loading = true;
             try
@@ -350,11 +361,28 @@ namespace LOL_GameAssistant.BaseViewForm
                     if (!stackPanel1.Controls.OfType<RecordForm>().Any()) ShowHistoryMessage("加载失败，请点击刷新重试");
                     return;
                 }
+                // 当前账号可能由 GetCurrentAsync 首次确认，绑定后再跟随会话取消。
+                var session = PlayerHistorySession.Current.Capture();
+                using var registration = session.Token.Register(operation.Cancel);
+                token.ThrowIfCancellationRequested();
+                bool Current() => request.IsCurrent && !token.IsCancellationRequested && session.Key == PlayerHistorySession.Key;
+                var shown = UserStatus == 1 ? userinfo : userOhterinfo;
+                if ((shown != null && shown.Puuid != player.Puuid) ||
+                    (_historySession != null && _historySession != session.Key))
+                {
+                    ClearAccountDisplay();
+                    matchlists = null;
+                    InitPagin(null);
+                    ShowHistoryMessage("正在加载近期战绩…");
+                }
                 UserStatus = puuid == null ? 1 : 2;
                 if (UserStatus == 1) userinfo = player; else userOhterinfo = player;
                 play_name.Text = player.GameName;
                 play_number.Text = $"#{player.TagLine}";
-                inp_playname.Text = player.RiotId;
+                // 后台更新统计时，保留用户尚未提交的搜索内容。
+                if (!automatic || !inp_playname.ContainsFocus &&
+                    (string.IsNullOrWhiteSpace(inp_playname.Text) || inp_playname.Text == shown?.RiotId))
+                    inp_playname.Text = player.RiotId;
                 play_QF.Text = "";
                 play_dj.Text = player.SummonerLevel.ToString();
                 _historyTip.SetToolTip(play_dj, player.SourceText);
@@ -368,21 +396,26 @@ namespace LOL_GameAssistant.BaseViewForm
                 var iconTask = _profileIconService.GetProfileIconAsync(player.ProfileIconId, token);
                 var rankedTask = _rankedStatsService.GetAsync(player.Puuid, isCurrentUser: puuid == null, cancellationToken: token);
                 var historyTask = PlayerHistoryRepository.For(_matchHistoryService).GetBatchAsync(player.Puuid, token, refresh: refreshHistory);
-                var completeSnapshot = await ShowCachedModeCountsAsync(player, () => request.IsCurrent, token);
+                var completeSnapshot = await ShowCachedModeCountsAsync(player, Current, token);
                 async Task UpdateIconAsync()
                 {
-                    try { var icon = await iconTask; if (request.IsCurrent && icon is { Length: > 0 }) ReplaceProfileIcon(icon); }
+                    try { var icon = await iconTask.WaitAsync(token); if (Current() && icon is { Length: > 0 }) ReplaceProfileIcon(icon); }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested) { }
                     catch (Exception ex) { RuntimeDiagnostics.WriteException(ex); }
                 }
                 async Task UpdateRankAsync()
                 {
-                    try { var ranked = await rankedTask; if (request.IsCurrent) ApplyRankedStats(ranked, _historySnapshot?.Data, player.Puuid); }
+                    try { var ranked = await rankedTask.WaitAsync(token); if (Current()) ApplyRankedStats(ranked, _historySnapshot?.Data, player.Puuid); }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested) { }
                     catch (Exception ex) { RuntimeDiagnostics.WriteException(ex); }
                 }
-                _ = UpdateIconAsync();
-                _ = UpdateRankAsync();
+                var iconUpdate = UpdateIconAsync();
+                var rankUpdate = UpdateRankAsync();
                 var snapshot = await historyTask;
-                if (!request.IsCurrent) return;
+                if (!Current()) return;
+                // WebSocket 首次连接和首页首次读取可能重叠。本次已拿到当前账号的新摘要，无需重复整批拉取。
+                if (puuid == null && snapshot.Available && !snapshot.IsStale && settlementRevision == _settlementRevision)
+                    _refreshPending = false;
                 if (!snapshot.Available) throw new IOException(snapshot.Error ?? "首页战绩摘要暂不可用");
                 var history = snapshot.Data;
                 _historySnapshot = snapshot;
@@ -392,13 +425,19 @@ namespace LOL_GameAssistant.BaseViewForm
                 _historyTip.SetToolTip(lblHistoryTitle, snapshot.ScopeText);
                 _historyTip.SetToolTip(game_pagin, snapshot.ScopeText);
                 matchlists = history;
+                _historySession = session.Key;
                 if (!_cachedModeCountsVisible) UpdateModeCounts(history);
                 UpdateModeOptions();
                 InitPagin(history);
-                var completeHistory = LoadCompleteHistoryAsync(player, history!, () => request.IsCurrent, token, completeSnapshot);
-                await GetGameInfo(player, 1);
+                var completeHistory = LoadCompleteHistoryAsync(player, history!, Current, token, completeSnapshot);
+                if (_pageActive) await GetGameInfo(player, 1);
+                else
+                {
+                    _renderPending = true;
+                    PrefetchHomeDetails();
+                }
                 if (request.IsCurrent && IsHandleCreated) Search_Player.Loading = refeash.Loading = false;
-                await completeHistory;
+                await Task.WhenAll(completeHistory, iconUpdate, rankUpdate);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception ex)
@@ -414,7 +453,12 @@ namespace LOL_GameAssistant.BaseViewForm
             }
             finally
             {
-                if (request.IsCurrent && !IsDisposed && IsHandleCreated) Search_Player.Loading = refeash.Loading = false;
+                if (request.IsCurrent && !IsDisposed)
+                {
+                    _loadingPlayer = _automaticLoad = false;
+                    if (IsHandleCreated) Search_Player.Loading = refeash.Loading = false;
+                    if (_refreshPending && UserStatus == 1) _ = ApplyHomeDemandAsync();
+                }
             }
         }
 
@@ -486,7 +530,8 @@ namespace LOL_GameAssistant.BaseViewForm
                 {
                     if (!request.IsCurrent) return null;
                     record = visibleRecords[index];
-                    await record.setInfo(head, userinfo.Puuid, cancellationToken: token, history: history);
+                    await record.setInfo(head, userinfo.Puuid, cancellationToken: token, history: history,
+                        deferDetail: _powerSaving);
                     return record;
                 }
                 catch

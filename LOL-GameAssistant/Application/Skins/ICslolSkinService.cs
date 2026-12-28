@@ -16,6 +16,16 @@ public interface ICslolSkinService
 
     string CatalogPatch => "";
 
+    /// <summary>最近一次环境检测结果与模式计划（仅游戏外换肤实现提供）。</summary>
+    FileSkinEnvironmentSnapshot? LastEnvironment => null;
+    FileSkinModePlan? ModePlan => null;
+    /// <summary>最近一次实际加载轨迹（来源、缓存复用、槽位、失败尝试）。</summary>
+    FileSkinLoadReport? LastLoadReport => null;
+    /// <summary>最近一次应用结果，用于展示失败阶段与调试详情。</summary>
+    CslolApplyResult? LastApplyResult => null;
+    Task<FileSkinEnvironmentSnapshot?> RefreshEnvironmentAsync(string gamePath, CancellationToken cancellationToken = default) =>
+        Task.FromResult<FileSkinEnvironmentSnapshot?>(null);
+
     /// <summary>进度文案（"正在导入皮肤资源..."）。</summary>
     event Action<string>? StatusChanged;
 

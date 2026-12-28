@@ -96,19 +96,20 @@ public partial class SettingForm
                 Toggle("SkipAutoPickOnFill", "补位时跳过", "分配到补位时，不执行自动选人。", _skipFill,
                     () => _config.AutoPick, "需开启自动选择英雄；关闭主开关会保留此偏好。"),
                 Check("AutoSwapAramBench", "自动交换备战席英雄", "大乱斗选人阶段按已设优先级交换备战席英雄。", _autoSwapAramBench),
-                Toggle("AutoRefresh", "自动刷新对局", "按设置的间隔刷新对局面板信息。", swi_auto_refresh),
+                Toggle("AutoRefresh", "自动刷新对局", AutoRefreshTip, swi_auto_refresh),
                 Toggle("NotifyOnGameEnd", "对局结束提醒", "检测到本局结束时发送提醒。", swi_notify_end),
                 Toggle("AutoHonor", "自动点赞", "赛后按已设策略为队友点赞。", _autoHonor),
                 Toggle("AutoReturnToLobby", "自动返回大厅", "赛后自动离开结算页并返回队列大厅。", _autoReturn),
                 Toggle("AutoReturnStartMatchmaking", "返回后继续匹配", "自动返回大厅后尝试再次开始匹配。", _returnAndSearch,
                     () => _config.AutoReturnToLobby, "需开启自动返回大厅；关闭主开关会保留此偏好。")
             ]),
-            new("客户端与数据",
+            new("助手端与数据",
             [
                 Link("CompanionConnection", "手机伴侣", "绑定手机查看匿名记分板，分别授权对局与换肤操作。",
                     () => Main()?.ShowCompanion(), () => Main() != null),
                 Check("AutoLaunchGameClient", "随助手启动 LOL", "启动助手时，尝试启动配置的 LOL 客户端。", _autoLaunchClient),
                 Check("TclsAutoLoginEnabled", "TCLS 自动登录", "使用所选账号自动登录并选择大区。不配置账号也能启动 LOL，可在启动器里手动登录。", _tclsAutoLogin),
+                Toggle("LaunchOnStartup", "开机自启", "登录 Windows 时自动启动助手。", swi_startup),
                 new("RuntimeDiagnosticsEnabled", "运行诊断", "开启时才记录运行状态和诊断日志。", () => _settingsStore.Load().RuntimeDiagnosticsEnabled, value =>
                 {
                     _settingsStore.Update(s => s.RuntimeDiagnosticsEnabled = value);
@@ -123,8 +124,10 @@ public partial class SettingForm
             ]),
             new("外观与窗口",
             [
+                new("HighPerformanceEnabled", "高性能模式", PerformanceTip,
+                    () => _config.HighPerformanceEnabled, high => _performanceMode.SelectIndex = high ? 1 : 0, () => !_isLoading),
+                Toggle("AntdUiAnimationsEnabled", "界面动画", AnimationTip, _antdUiAnimations),
                 Toggle("MinimizeToTray", "最小化到托盘", "最小化或关闭助手窗口时隐藏到系统托盘，而不是退出程序。", swi_tray),
-                Toggle("LaunchOnStartup", "开机自启", "登录 Windows 时自动启动助手。", swi_startup),
                 Check("HoldToTopOnlyWhenLeagueFocused", "仅在 LOL 前台时响应", "限制临时置顶快捷键，只在 LOL 位于前台时响应。", _onlyLeagueFocused),
                 Check("BattleOverlayEnabled", "局内对局信息面板", "允许用快捷键查看双方对局信息。", _battleOverlayEnabled),
                 new("WallpaperEnabled", "助手背景图", "显示已选的助手背景；可在外观与窗口中选图或调整强度。",
@@ -146,6 +149,8 @@ public partial class SettingForm
             ]),
             new("AI 与推荐",
             [
+                new("CompositeRatingEnabled", "综合评分", "开启后综合评估近期对局表现，关闭后使用传统 KDA 评分。",
+                    () => !_config.UseTraditionalKdaRating, composite => _ratingMode.SelectIndex = composite ? 0 : 1, () => !_isLoading),
                 Check("RecommendationEnabled", "AI 时间线建议", "允许本机状态提醒与已配置的云端战术分析。", _recommendationEnabled),
                 Check("DynamicRefreshEnabled", "游戏中自动刷新建议", "在对局中按设定的间隔和预算刷新建议。", _dynamicRefresh,
                     AiEnabled, "需开启 AI 时间线建议；关闭主开关会保留此偏好。"),
@@ -185,7 +190,7 @@ public partial class SettingForm
                             throw new InvalidOperationException(UiLanguage.T("Pengu 插件不可用，请先在客户端视觉插件页配置。"));
                         penguVisuals.Save(current! with { Enabled = enabled });
                     }, () => !_isLoading && TryReadPengu(out _)),
-                Link("Pengu", "客户端视觉插件（Pengu）", "管理客户端视觉、英雄评级、玩家数据、英雄克制、导航与壁纸；安装和加载需要在原页确认。", OpenPengu),
+                Link("Pengu", "客户端视觉插件（Pengu）", "管理英雄评级、玩家数据、英雄克制、导航与壁纸。可在下载中心从 Gitee 安装或更新。", OpenPengu),
                 Link("PenguClientOptions", "客户端启动选项", "优化、低配、静默及客户端 API 等选项由插件页保存，重启客户端后生效。", OpenPengu)
             ]),
             new("高级功能",

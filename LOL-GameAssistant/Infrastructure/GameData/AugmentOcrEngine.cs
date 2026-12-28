@@ -1,17 +1,16 @@
 using Sdcb.SimdPaddleOCR;
-using Sdcb.SimdPaddleOCR.Models.ChineseV6Small;
+using System.Runtime.InteropServices;
 
 namespace LOL_GameAssistant.Infrastructure.GameData;
 
-/// <summary>从程序集内嵌模型加载 CPU OCR，支持单文件发布。</summary>
+/// <summary>从安装目录按需加载 OCR 模型，供增幅扫描、聊天行宽校准及登录器识别使用。</summary>
 internal sealed class AugmentOcrEngine : IDisposable
 {
     private readonly Lock _gate = new();
     private PaddleOcrAll? _model;
     private bool _disposed;
 
-    // The scanner owns this session. Chat calibration and login still create
-    // independent pipelines and can dispose them without affecting a scan.
+    // 增幅识别和局内行宽校准在工作进程串行复用模型，登录器单独管理自己的实例。
     internal PaddleOcrAll GetOrCreate()
     {
         lock (_gate)
@@ -33,14 +32,19 @@ internal sealed class AugmentOcrEngine : IDisposable
         }
     }
 
-    internal static PaddleOcrAll Create() => PaddleOcrAll.Load(ChineseV6SmallModels.Default, Options());
+    internal static PaddleOcrAll Create() => OcrModelFiles.Load(Options());
+
+    // 32 位助手不依赖网吧机器上的 32 位 Vulkan 驱动。64 位保留库的自动选择。
+    internal static OcrBackend Backend => RuntimeInformation.ProcessArchitecture == Architecture.X86
+        ? OcrBackend.Cpu : OcrBackend.Auto;
 
     internal static PaddleOcrOptions Options() => new()
     {
         UseDirectionClassification = false, // Game titles are upright.
         LineWorkerCount = 1,
         DetIntraOpThreads = 2,
-        Detector = new PaddleOcrDetectorOptions { MaxPooledSessions = 1 },
-        Recognizer = new PaddleOcrRecognizerOptions { MaxPooledSessions = 1 }
+        Detector = new PaddleOcrDetectorOptions { Backend = Backend, MaxPooledSessions = 1 },
+        Classifier = new PaddleOcrClassifierOptions { Backend = Backend, MaxPooledSessions = 1 },
+        Recognizer = new PaddleOcrRecognizerOptions { Backend = Backend, MaxPooledSessions = 1 }
     };
 }

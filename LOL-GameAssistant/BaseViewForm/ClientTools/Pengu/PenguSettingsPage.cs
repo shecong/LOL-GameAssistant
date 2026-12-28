@@ -95,7 +95,7 @@ internal sealed class PenguSettingsPage : UserControl, IThemeAware
         void Refresh(bool reload = false)
         {
             var state = plugin.Inspect();
-            status.Text = state.Message;
+            status.Text = state.Installed ? state.Message : "请前往下载中心，从 Gitee 安装 Pengu 视觉组件。";
             bool changed = displayedDirectory != plugin.PluginsDirectory || installed != state.Installed;
             displayedDirectory = plugin.PluginsDirectory;
             installed = state.Installed;
@@ -128,12 +128,21 @@ internal sealed class PenguSettingsPage : UserControl, IThemeAware
             WallpaperName = selectedName,
             RefreshNonce = refreshNonce
         };
-        void Install()
+        void ActivateInstalledPlugin()
         {
-            var prepared = loader.Prepare();
-            plugin.SelectDirectory(prepared.PluginsDirectory);
-            plugin.Install();
+            // 这里只启用已经安装好的发行版，安装和修复统一从下载中心进行。
+            PreparedPenguLoader? prepared = null;
+            try { prepared = loader.Prepare(); }
+            catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException or System.Text.Json.JsonException)
+            { RuntimeDiagnostics.WriteException(error); }
+            if (prepared == null || PenguGiteeReleases.ParseVersion(prepared.ReleaseTag) == null || !plugin.Inspect().Installed ||
+                !string.Equals(prepared.PluginsDirectory, plugin.PluginsDirectory, StringComparison.OrdinalIgnoreCase))
+            {
+                DownloadCenterForm.TryOpen(this, DownloadCategory.Pengu);
+                throw new InvalidOperationException("请先在下载中心从 Gitee 安装或修复 Pengu 视觉组件。");
+            }
             plugin.SetEnabled(true);
+            loader.SetActivated(true, replaceLocalPengu: true);
         }
         void ReadSettings()
         {
@@ -168,13 +177,9 @@ internal sealed class PenguSettingsPage : UserControl, IThemeAware
             }, "视觉设置已更新。");
         }
 
-        body.Controls.Add(Button("前往下载中心", (_, _) => DownloadCenterForm.TryOpen(this, DownloadCategory.Pengu)));
-        body.Controls.Add(Button("激活客户端加载", (_, _) => Run(() =>
-        {
-            Install();
-            settingsService.Save(Values());
-            loader.SetActivated(true, replaceLocalPengu: true);
-        }, "已激活，请重启 LOL 客户端。此后直接从本软件控制视觉功能。")));
+        body.Controls.Add(Button("从 Gitee 安装 / 更新", (_, _) => DownloadCenterForm.TryOpen(this, DownloadCategory.Pengu)));
+        body.Controls.Add(Button("激活客户端加载", (_, _) => Run(ActivateInstalledPlugin,
+            "已激活，请重启 LOL 客户端。此后直接从本软件控制视觉功能。")));
         body.Controls.Add(Button("停用客户端加载", (_, _) => Run(() => loader.SetActivated(false), "已停用加载入口，下次启动客户端生效。")));
         uninstall.Click += (_, _) =>
         {
@@ -245,12 +250,6 @@ internal sealed class PenguSettingsPage : UserControl, IThemeAware
             checkWindow = new PenguPluginStatusForm(plugin, message => { if (!status.IsDisposed) status.Text = message; });
             checkWindow.Show(FindForm());
         }, "正在检查视觉组件加载状态。")));
-        body.Controls.Add(Button("选择本地组件 / 源码目录", (_, _) =>
-        {
-            using var picker = new FolderBrowserDialog { Description = "选择 PenguLoader 源码根目录", SelectedPath = loader.SourceDirectory };
-            if (picker.ShowDialog(FindForm()) != DialogResult.OK) return;
-            Run(() => { loader.SelectDirectory(picker.SelectedPath); Install(); Refresh(reload: true); }, "已切换本地视觉内核，请重新激活并重启客户端。");
-        }));
         body.SetFlowBreak(body.Controls[^1], true);
         body.Controls.Add(status);
         // Reflow the four wide rows and let the outer viewport scroll vertically.

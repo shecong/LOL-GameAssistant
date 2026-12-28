@@ -41,7 +41,10 @@ try {
 
     $python = 'C:\Users\Administrator\.dsh\dsh-runtimes\dsh-primary-runtime\dependencies\python\python.exe'
     if (-not (Test-Path -LiteralPath $python)) { $python = 'python' }
-    $capstone = Join-Path $root '.artifacts\rank-border-20261026\python-deps'
+    $capstone = Join-Path $root 'tools\vendor\python-deps'
+    if (-not (Test-Path -LiteralPath (Join-Path $capstone 'capstone'))) {
+        $capstone = Join-Path $root '.artifacts\rank-border-20261026\python-deps'
+    }
     if (Test-Path -LiteralPath (Join-Path $capstone 'capstone')) {
         $env:PYTHONPATH = if ($env:PYTHONPATH) { "$capstone;$env:PYTHONPATH" } else { $capstone }
     }

@@ -45,8 +45,28 @@ public partial class GameMain
 
     private void ScheduleMaintenance()
     {
+        ScheduleResourceMaintenance();
         if (!CanRunMaintenance) return;
         TryShowStartupUpdate();
+        if (_appChecked) return;
+        _work.Start(GameWork.Updates, PhaseToken, async token =>
+        {
+            // 助手版本提醒独立于可选资源，不因切换性能模式被取消或重复触发。
+            await Task.Delay(3000, token);
+            token.ThrowIfCancellationRequested();
+            _appChecked = await AppUpdateChecker.CheckAsync(this, _shell.UpdateReleaseService,
+                automatic: true, cancellationToken: token);
+        });
+    }
+
+    private void ScheduleResourceMaintenance()
+    {
+        if (!HighPerformanceEnabled || !CanRunMaintenance)
+        {
+            _work.Stop(GameWork.Catalog);
+            _work.Stop(GameWork.VisualUpdates);
+            return;
+        }
         _work.Start(GameWork.Catalog, PhaseToken, async token =>
         {
             await Task.Delay((int)Math.Clamp(_nextCatalogCheck - Environment.TickCount64, 4000, 300000), token);
@@ -54,26 +74,16 @@ public partial class GameMain
             await Task.Run(() => AugmentCatalog.RunUpdatesAsync(
                 message => RuntimeDiagnostics.Report("增幅对照表", "自动更新", message), token), token);
         });
-        if (_appChecked && _penguCheckCompleted) return;
-        _work.Start(GameWork.Updates, PhaseToken, async token =>
+        if (_penguCheckCompleted) return;
+        _work.Start(GameWork.VisualUpdates, PhaseToken, async token =>
         {
-            // Give startup phase synchronisation priority over optional update probes.
             await Task.Delay(3000, token);
             token.ThrowIfCancellationRequested();
-            if (!_penguCheckCompleted)
-                _penguStartupCheck = CheckPenguAsync(token);
-            if (!_appChecked)
-                _appChecked = await AppUpdateChecker.CheckAsync(this, _shell.UpdateReleaseService,
-                    automatic: true, cancellationToken: token);
-            if (_penguStartupCheck is { } pending) await pending;
-            token.ThrowIfCancellationRequested();
-
-            async Task<Application.ClientFeatures.PenguGiteeRelease?> CheckPenguAsync(CancellationToken phase)
-            {
-                var result = await CheckForPenguUpdateAsync(_shell.PenguLocalLoader, phase);
-                if (!phase.IsCancellationRequested) _penguCheckCompleted = true;
-                return result;
-            }
+            var check = _penguStartupCheck = CheckForPenguUpdateAsync(_shell.PenguLocalLoader, token);
+            var result = await check;
+            if (!ReferenceEquals(_penguStartupCheck, check)) return;
+            if (!token.IsCancellationRequested) _penguCheckCompleted = true;
+            if (result == null || token.IsCancellationRequested) _penguStartupCheck = null;
         });
     }
 }

@@ -46,7 +46,7 @@ public partial class HomeForm
                         UpdateModeCounts(page);
                     }
                     if (InvokeRequired) BeginInvoke((Action)Apply); else Apply();
-                }, token);
+                }, token, prefetchPages: Program.GameMain?.HighPerformanceEnabled == true);
             if (!isCurrent() || session != PlayerHistorySession.Key) return;
             var full = refreshed.Data;
             _cachedModeCountsVisible = false;

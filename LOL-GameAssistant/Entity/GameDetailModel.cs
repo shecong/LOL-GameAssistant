@@ -35,7 +35,7 @@
             public bool causedEarlySurrender { get; set; }
             public int champLevel { get; set; }
             public int combatPlayerScore { get; set; }
-            public int damageDealtToObjectives { get; set; }
+            public int? damageDealtToObjectives { get; set; }
             public int damageDealtToTurrets { get; set; }
             public int damageSelfMitigated { get; set; }
             public int? deaths { get; set; }
@@ -48,8 +48,11 @@
             public bool firstTowerAssist { get; set; }
             public bool firstTowerKill { get; set; }
             public bool gameEndedInEarlySurrender { get; set; }
+            public bool? isAfk { get; set; }
+            public bool? leaver { get; set; }
+            public bool? gameEndedInRemake { get; set; }
             public bool gameEndedInSurrender { get; set; }
-            public int goldEarned { get; set; }
+            public int? goldEarned { get; set; }
             public int goldSpent { get; set; }
             public int inhibitorKills { get; set; }
             public int item0 { get; set; }
@@ -122,17 +125,19 @@
             public int playerSubteamId { get; set; }
             public int quadraKills { get; set; }
             public int sightWardsBoughtInGame { get; set; }
-            public int subteamPlacement { get; set; }
+            public int? subteamPlacement { get; set; }
+            public int? placement { get; set; }
             public bool teamEarlySurrendered { get; set; }
             public int timeCCingOthers { get; set; }
             public int totalDamageDealt { get; set; }
             public int? totalDamageDealtToChampions { get; set; }
-            public int totalDamageTaken { get; set; }
-            public int totalHeal { get; set; }
+            public int? totalDamageTaken { get; set; }
+            public int? totalHeal { get; set; }
             public int? totalMinionsKilled { get; set; }
             public int totalPlayerScore { get; set; }
             public int totalScoreRank { get; set; }
-            public int totalTimeCrowdControlDealt { get; set; }
+            public int? totalTimeCrowdControlDealt { get; set; }
+            public int? totalTimeCCDealt { get; set; }
             public int totalUnitsHealed { get; set; }
             public int tripleKills { get; set; }
             public int trueDamageDealt { get; set; }
@@ -168,6 +173,10 @@
         /// <summary>LCU 对局详情中的单名参赛者及其统计。</summary>
         public class ParticipantsItem
         {
+            public string? teamPosition { get; set; }
+            public string? individualPosition { get; set; }
+            public string? lane { get; set; }
+            public string? role { get; set; }
             public int championId { get; set; }
             public string highestAchievedSeasonTier { get; set; } = "";
             public int participantId { get; set; }
@@ -210,6 +219,8 @@
         public class GameInfo
         {
             public string endOfGameResult { get; set; } = "";
+            public bool? isRemake { get; set; }
+            public bool? gameEndedInRemake { get; set; }
             public long gameCreation { get; set; }
             public string gameCreationDate { get; set; } = "";
             public int gameDuration { get; set; }

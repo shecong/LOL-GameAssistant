@@ -213,12 +213,32 @@ namespace LOL_GameAssistant.BaseViewForm
         public async Task SendGameKdaManuallyAsync(int? playerSlot = null)
         {
             if (IsDisposed || Program.GameMain.gameFlowPhase != GameFlowPhase.InProgress) return;
-            var phase = Program.GameMain.PhaseToken;
-            if (_kda.Sending)
+            long revision = Program.GameMain.GameFlowRevision;
+            if (_kda.Sending || _manualKdaRevision == revision)
             {
                 Program.GameMain.infoMsg.AddMsg("对局 KDA 正在发送，请稍后再试。");
                 return;
             }
+            _manualKdaRevision = revision;
+            try
+            {
+                NotifyRosterActivity();
+                ShowPendingRoster();
+                await SendManualKdaCoreAsync(playerSlot);
+            }
+            finally
+            {
+                if (_manualKdaRevision == revision)
+                {
+                    _manualKdaRevision = null;
+                    NotifyRosterActivity();
+                }
+            }
+        }
+
+        private async Task SendManualKdaCoreAsync(int? playerSlot)
+        {
+            var phase = Program.GameMain.PhaseToken;
             if (_gameAssessmentRoster.Count == 0)
             {
                 await AddView();

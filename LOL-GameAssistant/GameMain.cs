@@ -29,7 +29,7 @@ namespace LOL_GameAssistant
         private BattleQueryForm? _battleQueryForm;
 
         public BattleQueryForm battleQueryForm => _battleQueryForm is { IsDisposed: false }
-            ? _battleQueryForm : _battleQueryForm = new BattleQueryForm();
+            ? _battleQueryForm : _battleQueryForm = CreateBattleQueryPage();
 
         public readonly CoachForm coachForm = new CoachForm();
         private readonly SettingsCoordinator _settingsChanges = new();
@@ -80,7 +80,8 @@ namespace LOL_GameAssistant
         /// </summary>
         public GameFlowPhase gameFlowPhase => _lifecycle.Phase;
         internal CancellationToken PhaseToken => _lifecycle.Token;
-        internal string RuntimeSummary => $"{PerformanceManager.Mode(gameFlowPhase, IsLiveGamePageVisible)} · 阶段版本 {GameFlowRevision} · {_work.Summary}";
+        internal bool HighPerformanceEnabled { get; private set; }
+        internal string RuntimeSummary => $"{(HighPerformanceEnabled ? "高性能" : "节能")} · {PerformanceManager.Mode(gameFlowPhase, IsLiveGamePageVisible)} · 阶段版本 {GameFlowRevision} · {_work.Summary}";
 
         /// <summary>
         /// 当前是否停留在“对局”标签页。
@@ -95,7 +96,8 @@ namespace LOL_GameAssistant
         private readonly Infrastructure.Lounge.LoungeClient _lounge;
         private readonly Infrastructure.Companion.CompanionClient _companion;
         private CompanionForm? _companionForm;
-        private bool _loungeOpened;
+        private LoungeForm? _loungeView;
+        private int _loungeCaptionPending;
         private readonly System.Windows.Forms.Timer _loungeOnlineTimer = new() { Interval = 10000 };
         private readonly SkinToolsForm _skinTools;
 
@@ -293,7 +295,7 @@ namespace LOL_GameAssistant
             tabs1.Pages.Add(_skinTab);
             ConfigureDownloadCenter();
             _loungeTab = new AntdUI.TabPage { Text = "lol休息室", Name = "tabPageLounge", Dock = DockStyle.Fill };
-            _loungeOnlineTimer.Tick += async (_, _) => await RefreshLoungeOnlineCountAsync();
+            _loungeOnlineTimer.Tick += async (_, _) => await _lounge.RefreshOnlineMembersAsync();
             tabs1.Controls.Add(_loungeTab);
             tabs1.Pages.Add(_loungeTab);
             tabs1.Pages.Add(tabPage4);
@@ -338,19 +340,44 @@ namespace LOL_GameAssistant
         public void ApplyWindowSettings(AssistantSettings config)
         {
             SettingsChange changes = _settingsChanges.Observe(config);
+            bool performanceChanged = changes.HasFlag(SettingsChange.Performance);
+            if (performanceChanged)
+            {
+                HighPerformanceEnabled = config.HighPerformanceEnabled;
+                AppCompositionRoot.ConfigurePerformanceCaches(HighPerformanceEnabled);
+                _skinTools.ConfigurePosterPrefetch(HighPerformanceEnabled);
+                _battleQueryForm?.NotifyPerformanceChanged(HighPerformanceEnabled);
+                foreach (var host in _releasablePages) host.SetIdleRelease(!HighPerformanceEnabled);
+                if (_startupCompleted)
+                {
+                    UpdatePageActivity();
+                    ScheduleResourceMaintenance();
+                }
+            }
             if (changes.HasFlag(SettingsChange.Input))
             {
                 ApplyJungleRouteSetting(config.EnemyJungleRouteEnabled);
                 _windowHoldController.Apply(config);
                 ConfigureQuickShoutHotkeys(config);
             }
-            if (changes.HasFlag(SettingsChange.Overlays)) _overlays.Apply(gameFlowPhase, config);
+            if (performanceChanged || changes.HasFlag(SettingsChange.Overlays)) _overlays.Apply(gameFlowPhase, config);
             if (changes.HasFlag(SettingsChange.Refresh))
                 liveGameForm.ConfigureAutoRefresh(config.AutoRefresh, config.AutoRefreshIntervalSeconds);
-            if (changes.HasFlag(SettingsChange.Announcements) && _startupCompleted)
-            { liveGameForm.RefreshKdaAnnouncements(); liveGameForm.NotifyRosterActivity(); }
+            if (_startupCompleted && changes.HasFlag(SettingsChange.Rating))
+            {
+                liveGameForm.RefreshPerformanceRatings();
+                _overlays.RefreshPerformanceRatings();
+                foreach (var detail in System.Windows.Forms.Application.OpenForms.OfType<MatchDetailForm>().ToArray())
+                    if (!detail.IsDisposed) detail.RefreshPerformanceRating();
+                RefreshHistoryRatings(this);
+            }
+            if (_startupCompleted && (performanceChanged || changes.HasFlag(SettingsChange.Announcements)))
+            {
+                if (changes.HasFlag(SettingsChange.Announcements)) liveGameForm.RefreshKdaAnnouncements();
+                RefreshRosterDemand();
+            }
             if (changes.HasFlag(SettingsChange.Recommendations)) ApplyRecommendationSettings(config);
-            if (changes.HasFlag(SettingsChange.Builds)) coachForm.RefreshOpggAvailability();
+            if (performanceChanged || changes.HasFlag(SettingsChange.Builds)) coachForm.RefreshOpggAvailability();
             if (!changes.HasFlag(SettingsChange.Appearance)) return;
             Wallpaper.Apply(config);
             UiTheme.SetMode(config.ThemeMode);
@@ -359,6 +386,16 @@ namespace LOL_GameAssistant
             foreach (AboutForm about in tab4_grid1.Controls.OfType<DeferredPageHost>()
                 .SelectMany(host => host.Controls.OfType<AboutForm>())) about.ApplyLanguage();
             ApplyTheme();
+        }
+
+        private static void RefreshHistoryRatings(Control parent)
+        {
+            foreach (Control child in parent.Controls)
+            {
+                if (child.IsDisposed) continue;
+                if (child is RecordForm card) card.RefreshPerformanceRating();
+                else if (child.HasChildren) RefreshHistoryRatings(child);
+            }
         }
 
         /// <summary>响应主题变化，更新当前界面的颜色和绘制配置。</summary>
@@ -445,14 +482,14 @@ namespace LOL_GameAssistant
         }
 
         /// <summary>启动主界面并初始化客户端连接、托盘和后台跟踪。</summary>
-        public void GameMain_Load(object sender, EventArgs e)
+        public void GameMain_Load(object? sender, EventArgs e)
         {
             if (UiDesignMode.IsActive(this)) return;
             using var startup = new StartupDiagnostics("主窗口 Load");
             // 托盘与窗口事件先挂好：它们不依赖 LCU/网络，
             // 若放在 await 之后，客户端探测卡住时这段时间窗口既没有托盘图标也没有关闭拦截。
             InitializeTray();
-            VisibleChanged += (_, _) => { UpdateTrayVisibility(); UpdateLoungeMessageActivity(); liveGameForm.NotifyRosterActivity(); };
+            VisibleChanged += (_, _) => { UpdateTrayVisibility(); UpdatePageActivity(); liveGameForm.NotifyRosterActivity(); };
             FormClosing += GameMain_FormClosing;
             Resize += GameMain_Resize;
             Deactivate += (_, _) => liveGameForm.NotifyRosterActivity();
@@ -554,7 +591,7 @@ namespace LOL_GameAssistant
         /// </summary>
         private void Tabs1_SelectedIndexChanged(object? sender, EventArgs e)
         {
-            UpdateLoungeMessageActivity();
+            UpdatePageActivity();
             liveGameForm.NotifyRosterActivity();
             // 记录切换耗时（覆盖 AntdUI 异步 ShowPage 的重新停靠与布局），用于判断切页成本。
             long switchStarted = Environment.TickCount64;
@@ -592,33 +629,47 @@ namespace LOL_GameAssistant
             }
         }
 
-        private void UpdateLoungeMessageActivity()
+        private void UpdatePageActivity()
         {
-            bool selected = tabs1.SelectedIndex >= 0 && tabs1.SelectedIndex < tabs1.Pages.Count &&
-                tabs1.Pages[tabs1.SelectedIndex] == _loungeTab;
-            bool active = !IsDisposed && Visible && WindowState != FormWindowState.Minimized;
-            _loungeOpened |= selected;
-            bool pause = gameFlowPhase == GameFlowPhase.InProgress && (!active || !selected);
-            if (!IsDisposed && pause && _loungeOnlineTimer.Enabled) _loungeOnlineTimer.Stop();
-            if (!IsDisposed && !pause && _loungeOpened && !_loungeOnlineTimer.Enabled)
-            {
-                // 首次打开后保持计时，在线人数只更新徽标。
-                _loungeOnlineTimer.Start();
-                _ = RefreshLoungeOnlineCountAsync();
-            }
-            _lounge.SetMessagesActive(active && selected);
+            if (IsDisposed || Disposing) return;
+            // AntdUI 切页时可能只移动控件，不触发 VisibleChanged。
+            _skinTools.NotifyPosterActivity();
+            coachForm.CancelUnneededBuildPrefetch();
+            home.NotifyPageActivity(tabs1.SelectedIndex == 0 && Visible &&
+                WindowState != FormWindowState.Minimized, HighPerformanceEnabled);
+            UpdateLoungeMessageActivity();
         }
 
-        private async Task RefreshLoungeOnlineCountAsync()
+        private void UpdateLoungeMessageActivity()
         {
+            if (IsDisposed || Disposing) return;
+            bool selected = tabs1.SelectedIndex >= 0 && tabs1.SelectedIndex < tabs1.Pages.Count &&
+                tabs1.Pages[tabs1.SelectedIndex] == _loungeTab;
+            bool viewing = selected && Visible && WindowState != FormWindowState.Minimized;
+            bool subscribe = HighPerformanceEnabled || viewing;
+
+            // 身份心跳与播报由客户端独立维持。后台接收消息时保留未读，页面仍按需创建。
+            if (!viewing) _lounge.SetReading(false);
+            _lounge.SetMessagesActive(subscribe);
+            _loungeView?.SetPageActive(viewing);
+            if (_loungeOnlineTimer.Enabled == subscribe) return;
+            // 首次订阅的回包已包含在线成员，定时器只做后续校准。
+            _loungeOnlineTimer.Enabled = subscribe;
             UpdateLoungeTabCaption();
-            await _lounge.RefreshOnlineMembersAsync();
-            UpdateLoungeTabCaption();
+        }
+
+        private void LoungeChanged()
+        {
+            // 同步当天消息会批量触发变更，只向 UI 队列投递一次徽标更新。
+            if (!_lounge.MessagesActive || IsDisposed || !IsHandleCreated ||
+                Interlocked.Exchange(ref _loungeCaptionPending, 1) != 0) return;
+            if (!RunOnUiThread(UpdateLoungeTabCaption)) UpdateLoungeTabCaption();
         }
 
         private void UpdateLoungeTabCaption()
         {
-            if (IsDisposed) return;
+            Interlocked.Exchange(ref _loungeCaptionPending, 0);
+            if (IsDisposed || Disposing) return;
             int? count = _lounge.OnlineMemberCount;
             // 人数使用页签旁的绿色徽标，避免加长标题或改变整条导航的布局。
             _loungeTab.Badge = _loungeOnlineTimer.Enabled ? count?.ToString() ?? "…" : null;
@@ -626,7 +677,8 @@ namespace LOL_GameAssistant
             _loungeTab.AccessibleDescription = _loungeOnlineTimer.Enabled
                 ? count.HasValue ? $"休息室当前在线 {count} 人" : "休息室连接中"
                 : "休息室";
-            string unread = _lounge.UnreadCount > 0 ? $" · 未读 {_lounge.UnreadCount}" : "";
+            int unreadCount = _lounge.UnreadCount;
+            string unread = unreadCount > 0 ? $" · 未读 {unreadCount}" : "";
             string caption = "lol休息室" + unread;
             if (_loungeTab.Text != caption) _loungeTab.Text = caption;
         }
@@ -644,7 +696,6 @@ namespace LOL_GameAssistant
             _roster.InvalidateSession();
             _live.LiveClientGameStateService.Invalidate();
             liveGameForm.NotifyRosterActivity();
-            if (_loungeOpened) UpdateLoungeMessageActivity();
             _shell.SkinIntentAutoApply.SetPhase(gameFlowPhase);
             ScheduleMaintenance();
             bool draft = gameFlowPhase == GameFlowPhase.ChampSelect;
@@ -678,17 +729,20 @@ namespace LOL_GameAssistant
             liveGameForm.Dock = DockStyle.Fill;
             tab1_grid1.Controls.Add(liveGameForm);
             // 首次显示占位内容后再创建复杂编辑器，避免首次启动争抢 UI 线程。
-            tabPage3.Controls.Add(new DeferredPageHost(() => battleQueryForm));
+            tabPage3.Controls.Add(ReleasablePage(() => battleQueryForm, ReleaseBattleQueryPage));
             //加载智能建议
             _coachTab.Controls.Clear();
             coachForm.Dock = DockStyle.Fill;
             _coachTab.Controls.Add(coachForm);
             //关于
-            _loungeTab.Controls.Add(new DeferredPageHost(() => new LoungeForm(_lounge)));
-            _lounge.Changed += () => RunOnUiThread(() =>
+            _loungeTab.Controls.Add(ReleasablePage(() => _loungeView = new LoungeForm(_lounge), page =>
             {
-                UpdateLoungeTabCaption();
-            });
+                if (page is not LoungeForm { CanReleaseWhenIdle: true }) return false;
+                _loungeView = null;
+                return true;
+            }));
+            _lounge.Changed += LoungeChanged;
+            Deactivate += (_, _) => _lounge.SetReading(false);
             _lounge.Notification += (title, text) => RunOnUiThread(() =>
             {
                 if (IsDisposed) return;
@@ -699,13 +753,18 @@ namespace LOL_GameAssistant
                 _ = Task.Delay(6000).ContinueWith(_ => RunOnUiThread(UpdateTrayVisibility));
             });
             _lounge.Start();
+            UpdatePageActivity();
             _companion.Start();
-            tab4_grid1.Controls.Add(new DeferredPageHost(() => new AboutForm()));
+            tab4_grid1.Controls.Add(ReleasablePage(() => new AboutForm(), page => page is AboutForm { CanReleaseWhenIdle: true }));
             //加载设置
             tabPage5.Controls.Add(new DeferredPageHost(() => settingForm));
             //加载日志窗口
             tab5_grid1.Controls.Clear();
-            tab5_grid1.Controls.Add(new LogToolsForm(infoMsg, () => diagnosticsForm));
+            tab5_grid1.Controls.Add(new LogToolsForm(infoMsg, ReleasablePage(() => diagnosticsForm, _ =>
+            {
+                _diagnosticsForm = null;
+                return true;
+            })));
         }
 
         /// <summary>
@@ -936,7 +995,7 @@ namespace LOL_GameAssistant
             if (_rosterWindowState != WindowState)
             {
                 _rosterWindowState = WindowState;
-                UpdateLoungeMessageActivity();
+                UpdatePageActivity();
                 liveGameForm.NotifyRosterActivity();
             }
             // 从托盘恢复时会先改 WindowState 再 Show()，这一瞬间不能把窗口又藏回去

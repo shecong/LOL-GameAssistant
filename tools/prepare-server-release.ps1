@@ -7,7 +7,7 @@ param(
     [switch]$SkipInstaller
 )
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'UpdatePublishing.ps1')
+. (Join-Path $PSScriptRoot 'publishing/UpdatePublishing.ps1')
 $serverOutput = Export-UpdateServerLayout @PSBoundParameters
 Write-Host "服务器成品目录：$serverOutput"
 Write-Host '复用已有 ZIP 和安装 EXE，未重新构建或压缩。将此目录内的 v版本 目录复制到服务器网站根目录，最后覆盖根目录 update.json。'

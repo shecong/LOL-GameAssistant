@@ -6,7 +6,7 @@ namespace LOL_GameAssistant.Infrastructure.ApplicationInfo;
 
 internal static class AppUninstall
 {
-    private const string RegistryPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{79768BC4-A36C-443F-A52A-10513520C82B}_is1";
+    internal const string RegistryPath = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{79768BC4-A36C-443F-A52A-10513520C82B}_is1";
 
     internal static string? Find(string installDirectory)
     {

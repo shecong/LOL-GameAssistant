@@ -1,8 +1,8 @@
 # 在 Visual Studio 中构建换肤核心
 
-打开仓库根目录 `LOL-GameAssistant.slnx`，展开“换肤核心”分组：
+打开仓库根目录的 `LOL-GameAssistant.slnx`，展开“换肤核心”分组。
 
-主程序使用 .NET 11，整个解决方案在 VS 内构建需要 VS 2026 / MSBuild 18 及 .NET 11 SDK。仅构建三个原生 Makefile 工程也可使用安装了 C++ 工具的 VS 2022；它不能代替主程序的 .NET 11 工具链。本次在本机 VS 2022 Build Tools 下验证了三个原生工程的独立生成，以及 `dotnet build LOL-GameAssistant.slnx --no-restore` 的默认 Any CPU 构建。
+主程序使用 .NET 11，整个解决方案在 VS 内构建需要 VS 2026 / MSBuild 18 及 .NET 11 SDK。仅构建三个原生 Makefile 工程也可使用安装了 C++ 工具的 VS 2022。命令行默认 Any CPU 构建使用 `dotnet build LOL-GameAssistant.slnx`。
 
 - `LeagueSkinCore.Classic`：经典模式的主机与 DLL。
 - `LeagueSkinCore.Hybrid`：混合模式的主机、DLL 与测试客户端。

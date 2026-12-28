@@ -12,6 +12,9 @@ internal interface IAugmentScannerWarmup
     void WarmUp();
 }
 
+/// <summary>面板显示简短的故障阶段和处理方式，原始异常留给本机诊断。</summary>
+internal sealed class AugmentScanException(string message, Exception inner) : Exception(message, inner);
+
 /// <summary>强化扫描识别出的标识、状态说明和原始识别文本。</summary>
 public sealed record AugmentScanResult(IReadOnlyList<int> AugmentIds, string Message, string? RecognizedText = null)
 {

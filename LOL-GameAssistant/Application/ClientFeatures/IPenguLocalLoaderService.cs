@@ -5,7 +5,12 @@ public sealed record PreparedPenguLoader(string Version, string CorePath, string
     public string? ReleaseTag { get; init; }
 }
 
-public sealed record PenguGiteeRelease(string Tag, string DownloadUrl, string ReleasePageUrl, string ArchiveSha256);
+public sealed record PenguGiteeRelease(string Tag, string DownloadUrl, string ReleasePageUrl, string ArchiveSha256)
+{
+    public string? PluginVersion { get; init; }
+    public string? PluginDownloadUrl { get; init; }
+    public string? PluginArchiveSha256 { get; init; }
+}
 
 public interface IPenguLocalLoaderService
 {

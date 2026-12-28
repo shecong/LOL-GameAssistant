@@ -2,9 +2,9 @@
 
 双击安装 EXE，在向导开始时选择简体中文或 English。版权页随安装语言切换。默认目录为 `C:\Program Files\sc助手`，可在目录页修改。首次安装时，创建桌面快捷方式和安装完成后启动默认勾选，可手动取消。开始菜单和 Windows 卸载入口由安装程序创建。
 
-安装包支持 Windows x64 和 x86。它会检测对应架构的 .NET 11 Desktop Runtime。缺少时，从微软下载并校验运行时安装器。游戏外换肤的大型资源在程序内下载或导入。
+安装包文件名为 `sc助手-x86-安装版.exe` 和 `sc助手-x64-安装版.exe`。它会检测对应架构的 .NET 11 Desktop Runtime。缺少时，从微软下载并校验运行时安装器。游戏外换肤的大型资源在程序内下载或导入。
 
-重新运行安装包可覆盖安装到原目录。应用内更新沿用便携版的服务器和 GitHub 下载源，按程序架构下载 ZIP 并更新当前安装目录。设置和已下载资源由程序保存在原有位置。卸载会移除安装程序记录的文件和快捷方式，保留用户数据及系统运行时。
+重新运行安装包可覆盖安装到原目录。应用内更新共用服务器和 GitHub 下载源。通过服务器下载时，检测到当前目录的安装登记和兼容的 .NET 桌面运行时后，助手优先使用同架构的安装版更新包。无法确认时使用自包含包。安装程序自带 OCR 模型，日常更新复用校验通过的本地模型。设置和已下载资源由程序保存在原有位置。卸载会移除安装程序记录的文件和快捷方式，保留用户数据及系统运行时。
 
 ## 重新构建
 
@@ -22,28 +22,13 @@ pwsh -File tools/build-installer.ps1 -Runtime win-x86
 
 ## GitHub 与服务器目录
 
-`publish-update.bat all -Mode Build` 会生成 x64 和 x86 的更新 ZIP、安装 EXE 和校验文件。版本目录根部保留现有 GitHub 附件格式，同时自动增加 `server` 文件夹。它复用同一份成品，不会再次压缩 ZIP 或编译安装 EXE。
+双击 `publish-update.bat` 后按回车即可构建 x86 和 x64 的四个成品。选择 2 只生成 x86，选择 3 只生成 x64，选择 4 只生成两个架构的服务器目录。
 
-已有成品也可以单独整理，无需重新发布：
+| 目录 | 发布内容 |
+| --- | --- |
+| `用户下载` | `sc助手-x86-安装版.exe`、`sc助手-x86-便携版.zip`、`sc助手-x64-安装版.exe`、`sc助手-x64-便携版.zip` |
+| `服务器更新` | 兼容旧客户端的分架构清单、完整包、程序更新包、OCR 分包、安装 EXE 和校验文件，以及根索引 |
 
-```powershell
-pwsh -File tools/prepare-server-release.ps1 -AssetDirectory E:\release-assets\26.1109.2
-```
+IIS 先上传两个架构的版本目录，最后覆盖根目录 `update.json`。GitHub Release 只上传 `用户下载` 中的四个文件。旧客户端应选「服务器下载」完成首次升级，新版支持直接从 GitHub 四包发行中下载完整便携包并校验。原安装目录和卸载登记保留，安装器 AppId 和 `sc助手.exe` 入口不变。
 
-导出前会验证更新清单、ZIP 大小与 SHA-256、安装包 SHA-256。目录如下，每个架构下均包含对应 ZIP、安装 EXE、安装包 SHA-256 和完整更新清单：
-
-```text
-26.1109.2/                         # GitHub 附件仍在版本目录根部
-  LOL-GameAssistant-win-*.zip
-  update-win-*.json
-  sc-assistant-setup-26.1109.2-win-*.exe
-  sc-assistant-setup-26.1109.2-win-*.exe.sha256
-  server/                         # 此目录的内容对应服务器网站根目录
-    update.json                   # 根更新索引
-    v26.1109.2/
-      win-x64/update.json
-      win-x86/update.json
-      ...                         # 各架构的 ZIP、EXE、SHA-256
-```
-
-将 `server` 内的版本文件夹直接复制到服务器网站根目录，最后覆盖根目录的 `update.json`。现有其他版本和独立换肤资源目录无需移动或删除。默认要求 x64 和 x86 的安装包齐全。只需整理更新 ZIP 时可加 `-SkipInstaller`。
+版本号、发布顺序、旧版更新与历史平铺成品的整理方式见[自动更新发布](../build/UPDATE-PUBLISHING.md)。

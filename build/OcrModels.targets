@@ -1,0 +1,65 @@
+<Project>
+  <!-- 模型包只在构建时使用。对比工具还会直接调用 NuGet 提供的模型。 -->
+  <PropertyGroup>
+    <_OcrExcludedAssets Condition="'$(OcrIncludeBenchmarkModels)' != 'true'">all</_OcrExcludedAssets>
+    <_OcrFolder>Resources\OCR\$(SimdPaddleOcrModelsVersion)</_OcrFolder>
+    <_OcrTargetsFile>$(MSBuildThisFileFullPath)</_OcrTargetsFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Sdcb.SimdPaddleOCR.Models.ChineseV6Small" Version="$(SimdPaddleOcrModelsVersion)"
+                      GeneratePathProperty="true" PrivateAssets="all" ExcludeAssets="$(_OcrExcludedAssets)" />
+    <PackageReference Include="Sdcb.SimdPaddleOCR.Models.TextLineOrientation" Version="$(SimdPaddleOcrModelsVersion)"
+                      GeneratePathProperty="true" PrivateAssets="all" ExcludeAssets="$(_OcrExcludedAssets)" />
+    <AssemblyMetadata Include="OcrModelsVersion" Value="$(SimdPaddleOcrModelsVersion)" />
+    <_OcrModel Include="det.onnx;rec.onnx;dict.txt;cls.onnx" />
+  </ItemGroup>
+
+  <UsingTask TaskName="ExtractOcrModelResources" TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <ModelAssembly ParameterType="System.String" Required="true" />
+      <OrientationAssembly ParameterType="System.String" Required="true" />
+      <Destination ParameterType="System.String" Required="true" />
+      <Names ParameterType="System.String[]" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Reflection" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        Directory.CreateDirectory(Destination);
+        var model = Assembly.Load(File.ReadAllBytes(ModelAssembly));
+        var orientation = Assembly.Load(File.ReadAllBytes(OrientationAssembly));
+        foreach (var name in Names)
+        {
+            var assembly = name == "cls.onnx" ? orientation : model;
+            var resource = assembly.GetName().Name + "." + name;
+            using (var source = assembly.GetManifestResourceStream(resource))
+            {
+                if (source == null || source.Length == 0)
+                    throw new InvalidDataException("Missing OCR model resource: " + resource);
+                using (var output = File.Create(Path.Combine(Destination, name)))
+                    source.CopyTo(output);
+            }
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <PropertyGroup>
+    <_OcrSmall>$(PkgSdcb_SimdPaddleOCR_Models_ChineseV6Small)\lib\netstandard2.0\Sdcb.SimdPaddleOCR.Models.ChineseV6Small.dll</_OcrSmall>
+    <_OcrOrientation>$(PkgSdcb_SimdPaddleOCR_Models_TextLineOrientation)\lib\netstandard2.0\Sdcb.SimdPaddleOCR.Models.TextLineOrientation.dll</_OcrOrientation>
+  </PropertyGroup>
+  <Target Name="ExtractOcrModels" Inputs="$(_OcrSmall);$(_OcrOrientation);$(_OcrTargetsFile)"
+          Outputs="@(_OcrModel->'$(IntermediateOutputPath)$(_OcrFolder)\%(Identity)')">
+    <ExtractOcrModelResources ModelAssembly="$(_OcrSmall)" OrientationAssembly="$(_OcrOrientation)"
+                              Destination="$(IntermediateOutputPath)$(_OcrFolder)" Names="@(_OcrModel)" />
+  </Target>
+  <Target Name="IncludeOcrModels" BeforeTargets="AssignTargetPaths" DependsOnTargets="ExtractOcrModels"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <ItemGroup>
+      <Content Include="@(_OcrModel->'$(IntermediateOutputPath)$(_OcrFolder)\%(Identity)')"
+               Link="$(_OcrFolder)\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
+               CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    </ItemGroup>
+  </Target>
+</Project>

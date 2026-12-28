@@ -41,7 +41,7 @@ public static class ChampSelectKdaAnnouncementBuilder
             return $"{prefix}：战绩暂未获取";
 
         bool hasKda = assessment.SampleSize > 0;
-        string label = hasKda ? assessment.HasEnoughSample
+        string label = assessment.IsReferenceOnly ? "仅供参考" : hasKda ? assessment.HasEnoughSample
             ? RecentPerformanceLabelFormatter.GetText(assessment) : $"数据不足({assessment.SampleSize}场)" : "无KDA样本";
         string winRate = assessment.HasWinRate
             ? assessment.WinRate.ToString("F0", CultureInfo.InvariantCulture) + "%" : "--";

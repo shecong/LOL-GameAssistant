@@ -8,6 +8,8 @@ namespace LOL_GameAssistant.Infrastructure.GameData;
 /// <summary>版本隔离的本地只读数据缓存；合并重复请求，失败不落盘。</summary>
 internal sealed class LocalDataCache<T> : ILocalCacheStore where T : class
 {
+    internal const int DefaultMaxEntries = 512;
+
     /// <summary>缓存数据及其保存时间，供有效期检查使用。</summary>
     private sealed record Entry(DateTimeOffset SavedAt, T Value);
     private readonly string _directory;
@@ -15,6 +17,8 @@ internal sealed class LocalDataCache<T> : ILocalCacheStore where T : class
     private readonly Func<T, bool> _valid;
     private readonly TimeProvider _clock;
     private readonly ConcurrentDictionary<string, Entry> _memory = new();
+    private readonly LruKeyOrder? _accessOrder;
+    private int _maxEntries = DefaultMaxEntries;
     private readonly ConcurrentDictionary<(int Generation, string Key, string? Context), Lazy<Task<T?>>> _pending = new();
     private readonly object _sync = new();
     private readonly object _diskSync = new();
@@ -34,13 +38,26 @@ internal sealed class LocalDataCache<T> : ILocalCacheStore where T : class
         "LOL-GameAssistant", "cache", "v1");
 
     /// <summary>初始化 LocalDataCache 的实例状态，并保存传入的依赖或数据。</summary>
-    public LocalDataCache(string directory, TimeSpan ttl, Func<T, bool> valid, TimeProvider? clock = null)
+    public LocalDataCache(string directory, TimeSpan ttl, Func<T, bool> valid, TimeProvider? clock = null,
+        bool useLru = false)
     {
         _directory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
         _ttl = ttl;
         _valid = valid;
         _clock = clock ?? TimeProvider.System;
+        if (useLru) _accessOrder = new();
         LocalCacheRegistry.Register(this);
+    }
+
+    internal void SetMemoryLimit(int maxEntries)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxEntries);
+        lock (_sync)
+        {
+            if (_maxEntries == maxEntries) return;
+            _maxEntries = maxEntries;
+            TrimMemory(maxEntries);
+        }
     }
 
     /// <summary>优先返回有效内存缓存；合并同键加载请求，调用方取消只结束自己的等待。</summary>
@@ -51,7 +68,7 @@ internal sealed class LocalDataCache<T> : ILocalCacheStore where T : class
         Lazy<Task<T?>> pending;
         lock (_sync)
         {
-            if (_memory.TryGetValue(key, out var entry) && Fresh(entry)) return Task.FromResult<T?>(entry.Value);
+            if (TryGetFresh(key, out var entry)) return Task.FromResult<T?>(entry.Value);
             int generation = _generation;
             pending = _pending.GetOrAdd((generation, key, requestContext), _ =>
                 new Lazy<Task<T?>>(() => ReadOrLoadAsync(key, load, generation, pendingContext: requestContext)));
@@ -99,8 +116,7 @@ internal sealed class LocalDataCache<T> : ILocalCacheStore where T : class
         Lazy<Task<(T? Value, bool Cached, DateTimeOffset? AcquiredAt)>> pending;
         lock (_sync)
         {
-            if (freshness is { } maxAge && _memory.TryGetValue(key, out var entry) &&
-                Fresh(entry) && _clock.GetUtcNow() - entry.SavedAt < maxAge)
+            if (freshness is { } maxAge && TryGetFresh(key, out var entry, maxAge))
                 return Task.FromResult<(T?, bool, DateTimeOffset?)>((entry.Value, true, entry.SavedAt));
 
             int generation = _generation;
@@ -119,6 +135,14 @@ internal sealed class LocalDataCache<T> : ILocalCacheStore where T : class
             pending = _latest.GetOrAdd(identity, candidate);
         }
         return pending.Value.WaitAsync(token);
+    }
+
+    private bool TryGetFresh(string key, out Entry entry, TimeSpan? maxAge = null)
+    {
+        if (!_memory.TryGetValue(key, out entry!) || !Fresh(entry) ||
+            (maxAge is { } age && _clock.GetUtcNow() - entry.SavedAt >= age)) return false;
+        _accessOrder?.Touch(key);
+        return true;
     }
 
     /// <summary>检查缓存时间和数据有效性，排除过期或时间异常的条目。</summary>
@@ -147,7 +171,7 @@ internal sealed class LocalDataCache<T> : ILocalCacheStore where T : class
             if (networkFirst)
             {
                 lock (_sync)
-                    if (_memory.TryGetValue(key, out var memory) && Fresh(memory)) fallback = memory.Value;
+                    if (TryGetFresh(key, out var memory)) fallback = memory.Value;
             }
             try
             {
@@ -206,7 +230,8 @@ internal sealed class LocalDataCache<T> : ILocalCacheStore where T : class
                             if (CanRemember())
                             {
                                 File.Move(temporary, file, overwrite: true);
-                                Remember(key, saved);
+                                // 写盘完成不代表又访问了图标，也不应把已淘汰的图标重新放回内存。
+                                if (_accessOrder == null) Remember(key, saved);
                             }
                         }
                 }
@@ -247,6 +272,7 @@ internal sealed class LocalDataCache<T> : ILocalCacheStore where T : class
             {
                 _generation++;
                 _memory.Clear();
+                _accessOrder?.Clear();
                 _pending.Clear();
                 _latest.Clear();
                 _orders.Clear();
@@ -288,11 +314,20 @@ internal sealed class LocalDataCache<T> : ILocalCacheStore where T : class
         });
     }
 
-    /// <summary>记录内存缓存条目，达到容量时淘汰最旧条目。</summary>
+    /// <summary>图标按最近使用顺序淘汰，其他缓存仍按保存时间淘汰。</summary>
+    private void TrimMemory(int limit)
+    {
+        for (int excess = _memory.Count - limit; excess > 0; excess--)
+        {
+            string oldest = _accessOrder?.RemoveOldest() ?? _memory.MinBy(item => item.Value.SavedAt).Key;
+            _memory.TryRemove(oldest, out _);
+        }
+    }
+
     private void Remember(string key, Entry entry)
     {
-        if (_memory.Count >= 512 && !_memory.ContainsKey(key))
-            _memory.TryRemove(_memory.MinBy(item => item.Value.SavedAt).Key, out _);
+        if (!_memory.ContainsKey(key)) TrimMemory(_maxEntries - 1);
         _memory[key] = entry;
+        _accessOrder?.Touch(key);
     }
 }

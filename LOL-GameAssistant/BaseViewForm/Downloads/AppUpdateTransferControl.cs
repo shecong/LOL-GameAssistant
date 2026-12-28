@@ -153,26 +153,35 @@ internal sealed class AppUpdateTransferControl : UserControl
             sourceRow.Controls.Add(source);
             content.Controls.Add(sourceRow, 0, 3);
             actions.Controls.AddRange([autoUpdate, download, group]);
-            var address = new DownloadLocationControl("AppUpdateDownloadLocation", "更新包下载地址");
+            var address = new DownloadLocationControl("AppUpdateDownloadLocation", UiLanguage.IsEnglish ? "Full portable ZIP" : "便携完整包地址");
             content.RowStyles.Add(new RowStyle(SizeType.Absolute, address.Height));
             content.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             content.Controls.Add(address, 0, 4);
             content.Controls.Add(actions, 0, 5);
-            source.SelectedIndexChanged += (_, _) => RefreshAddress();
-            RefreshAddress();
-            void RefreshAddress()
+            source.SelectedIndexChanged += (_, _) => _ = RefreshAddressAsync();
+            _ = RefreshAddressAsync();
+            async Task RefreshAddressAsync()
             {
                 try
                 {
                     bool server = release.ServerManifestUrl != null && source.SelectedIndex == 0;
-                    string package = UpdatePlatform.Package(UpdatePlatform.Current);
+                    string package = server ? UpdatePlatform.Package(UpdatePlatform.Current) : UpdatePlatform.PublicPortable;
                     address.SetLocation(UpdatePackageService.AssetUrl(release, package, server).AbsoluteUri);
-                    var version = new Version(release.Version.Major, release.Version.Minor, Math.Max(release.Version.Build, 0));
-                    string installer = $"sc-assistant-setup-{version}-{UpdatePlatform.Current}.exe";
+                    string installer = server ? UpdatePlatform.LegacyInstaller(release.Version) : UpdatePlatform.PublicInstaller;
                     installerAddressChanged?.Invoke(UpdatePackageService.AssetUrl(release, installer, server).AbsoluteUri);
+                    if (server) return;
+                    var links = await packageService.GithubDownloadLinksAsync(release, _downloadLifetime.Token);
+                    if (IsDisposed || Disposing || (release.ServerManifestUrl != null && source.SelectedIndex == 0)) return;
+                    address.SetLocation(links.Portable.AbsoluteUri);
+                    installerAddressChanged?.Invoke(links.Installer.AbsoluteUri);
+                }
+                catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException or System.Text.Json.JsonException)
+                {
+                    // 直链预览失败时仍可使用原始文件名，自动更新另行校验。
                 }
                 catch (Exception ex) when (ex is InvalidDataException or ArgumentException or PlatformNotSupportedException)
                 {
+                    if (IsDisposed || Disposing || (release.ServerManifestUrl != null && source.SelectedIndex == 0)) return;
                     address.SetLocation(release.ReleaseUrl);
                     installerAddressChanged?.Invoke(release.ReleaseUrl);
                 }
