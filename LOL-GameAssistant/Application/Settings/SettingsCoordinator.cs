@@ -40,7 +40,9 @@ internal sealed class SettingsCoordinator
     private static object Appearance(AssistantSettings s) =>
         (s.LanguageMode, s.ThemeMode, s.WallpaperEnabled, s.WallpaperStrength, s.WallpaperId);
     private static object Overlays(AssistantSettings s) =>
-        (s.BattleOverlayEnabled, s.ChampSelectCompanionEnabled, s.MayhemOverlayEnabled, s.MayhemAutoScanEnabled);
+        (s.BattleOverlayEnabled, s.ChampSelectCompanionEnabled, s.MayhemOverlayEnabled, s.MayhemAutoScanEnabled,
+            s.ChampSelectRuneButtonEnabled, s.ChampSelectTeamHoverEnabled, s.ChampSelectBenchEnhanced,
+            s.ChampSelectBenchPriorityHighlight, s.ChampSelectCompanionFallbackEnabled);
     private static object Announcements(AssistantSettings s) =>
         (s.ChampSelectKdaAnnouncementEnabled, s.GameKdaAnnouncementEnabled, s.GameKdaPremadeAnnouncementEnabled,
             s.ChampSelectKdaAnnouncementTemplate, s.GameKdaOnePlayerPerLine);
@@ -57,7 +59,8 @@ internal sealed class SettingsCoordinator
         var changes = SettingsChange.None;
         if (!Appearance(old).Equals(Appearance(next))) changes |= SettingsChange.Appearance;
         if (!Input(old).Equals(Input(next))) changes |= SettingsChange.Input;
-        if (!Overlays(old).Equals(Overlays(next))) changes |= SettingsChange.Overlays;
+        if (!Overlays(old).Equals(Overlays(next)) || !old.AramBenchPriorityChampions.SequenceEqual(next.AramBenchPriorityChampions))
+            changes |= SettingsChange.Overlays;
         if (old.AutoRefresh != next.AutoRefresh || old.AutoRefreshIntervalSeconds != next.AutoRefreshIntervalSeconds)
             changes |= SettingsChange.Refresh;
         if (!Announcements(old).Equals(Announcements(next))) changes |= SettingsChange.Announcements;

@@ -51,6 +51,11 @@ public static class AssistantDefaultSettings
         AutoApplyRuneBuild = false,
         MayhemOverlayEnabled = true,
         ChampSelectCompanionEnabled = true,
+        ChampSelectRuneButtonEnabled = true,
+        ChampSelectTeamHoverEnabled = true,
+        ChampSelectBenchEnhanced = true,
+        ChampSelectBenchPriorityHighlight = true,
+        ChampSelectCompanionFallbackEnabled = true,
         EnemyJungleRouteEnabled = true,
         LaunchOnStartup = false
     };

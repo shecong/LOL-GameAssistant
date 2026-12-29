@@ -2,7 +2,6 @@
 using LOL_GameAssistant.Application.Matches;
 using LOL_GameAssistant.Domain.Matches;
 using LOL_GameAssistant.Helper;
-using SplitContainer = AntdUI.Splitter;
 
 namespace LOL_GameAssistant.BaseViewForm;
 

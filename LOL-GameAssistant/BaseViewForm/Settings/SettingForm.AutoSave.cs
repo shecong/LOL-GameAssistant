@@ -57,6 +57,11 @@ public partial class SettingForm
         Check(_mayhemAutoScan, (s, v) => s.MayhemAutoScanEnabled = v);
         Check(_mayhemOverlayEnabled, (s, v) => s.MayhemOverlayEnabled = v);
         Check(_champSelectCompanionEnabled, (s, v) => s.ChampSelectCompanionEnabled = v);
+        Check(_champSelectRuneButtonEnabled, (s, v) => s.ChampSelectRuneButtonEnabled = v);
+        Check(_champSelectTeamHoverEnabled, (s, v) => s.ChampSelectTeamHoverEnabled = v);
+        Check(_champSelectBenchEnhanced, (s, v) => s.ChampSelectBenchEnhanced = v);
+        Check(_champSelectBenchPriorityHighlight, (s, v) => s.ChampSelectBenchPriorityHighlight = v);
+        Check(_champSelectCompanionFallbackEnabled, (s, v) => s.ChampSelectCompanionFallbackEnabled = v);
         Check(_enemyJungleRouteEnabled, (s, v) => s.EnemyJungleRouteEnabled = v);
         Check(_champSelectKdaAnnouncementEnabled, (s, v) => s.ChampSelectKdaAnnouncementEnabled = v);
         Check(_gameKdaAnnouncementEnabled, (s, v) => s.GameKdaAnnouncementEnabled = v);

@@ -259,10 +259,33 @@ internal sealed partial class CompanionRelay(BindingStore store, CompanionOption
         TextOk(s.Mode, 48) && TextOk(s.Champion, 48) &&
         NonNegative(s.GameSeconds) && NonNegative(s.AllyKills) && NonNegative(s.EnemyKills) &&
         NonNegative(s.Kills) && NonNegative(s.Deaths) && NonNegative(s.Assists) && NonNegative(s.Cs) &&
-        NonNegative(s.Level) && NonNegative(s.Gold) &&
+        NonNegative(s.Level) && NonNegative(s.Gold) && ValidMayhem(s.Mayhem, s.Phase) &&
         (s.Players == null || (s.Players.Length <= 16 && s.Players.All(p => p != null && TextOk(p.Champion, 48) &&
             TextOk(p.Position, 16) && NonNegative(p.Level) && NonNegative(p.Kills) &&
-            NonNegative(p.Deaths) && NonNegative(p.Assists) && NonNegative(p.Cs))));
+            NonNegative(p.Deaths) && NonNegative(p.Assists) && NonNegative(p.Cs) &&
+            (p.ItemIds == null || (s.Mayhem != null && s.Phase == "playing" && ValidIds(p.ItemIds, 8))))));
+
+    private static bool ValidIds(int[]? ids, int limit, int min = 1) =>
+        ids != null && ids.Length <= limit && ids.All(id => id >= min && id <= 10_000_000);
+
+    private static bool ValidItem(CompanionItem? item) => item != null &&
+        item.Id is > 0 and <= 10_000_000 && item.Count is > 0 and <= 999 && TextOk(item.Name, 48);
+
+    private static bool ValidMayhem(CompanionMayhem? data, string phase)
+    {
+        if (data == null) return true;
+        if (phase is not ("draft" or "playing") || data.MatchKey is not { Length: 32 } ||
+            !data.MatchKey.All(char.IsAsciiHexDigitLower) || !NonNegative(data.ChampionId) ||
+            !NonNegative(data.RespawnSeconds)) return false;
+        if (data.Offer is { } offer &&
+            (phase != "playing" || offer.RemainingSeconds is < 1 or > 15 ||
+             !CompanionOffer.ValidCards(offer.Cards))) return false;
+        return (data.Items == null || (data.Items.Length <= 8 && data.Items.All(ValidItem))) &&
+            data.Shop is { Length: <= 36 } && data.Shop.All(ValidItem) &&
+            ValidIds(data.AugmentIds, 64, 1000) &&
+            data.Routes is { Length: <= 6 } && data.Routes.All(route => route != null &&
+                ValidIds(route.Starter, 5) && ValidIds(route.Core, 3) && ValidIds(route.Optional, 6));
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {

@@ -1,6 +1,8 @@
 <Project>
   <PropertyGroup>
     <SimdPaddleOcrVersion>3.0.0</SimdPaddleOcrVersion>
-    <SimdPaddleOcrModelsVersion>1.0.0</SimdPaddleOcrModelsVersion>
+    <SimdPaddleOcrModelPackageVersion>1.0.0</SimdPaddleOcrModelPackageVersion>
+    <!-- 助手模型包版本用于安装目录和更新清单。模型组合变化时独立升级，避免复用旧版 Small 检测器。 -->
+    <SimdPaddleOcrModelsVersion>1.1.0</SimdPaddleOcrModelsVersion>
   </PropertyGroup>
 </Project>

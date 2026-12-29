@@ -16,6 +16,10 @@
         <button class="primary" @tap="showDemo">进入演示<ScIcon name="arrow" :size="18" color="#14392f" /></button>
       </view>
     </view>
+    <button v-else-if="mayhem && !details" class="panel between connected-banner" @tap="details = true">
+      <view class="row indicator grow"><view class="dot mint" /><text class="truncate">{{ title }} · 在线</text></view>
+      <text class="small muted">{{ permissionLabel }} · 展开</text>
+    </button>
     <view v-else class="panel banner" :class="{ compact: relay.bound }">
       <view class="row indicator"><view class="dot" :class="{ mint: connected }" />{{ connectionText }}</view>
       <view class="row device">
@@ -32,6 +36,7 @@
           {{ permissionLabel }}
         </text>
       </view>
+      <button v-if="mayhem" class="link" @tap="details = false">收起设备详情</button>
     </view>
 
     <view v-if="relay.notice || relay.storageWarning || pageHint" class="message">
@@ -41,8 +46,9 @@
     </view>
 
     <template v-if="relay.bound">
+      <MayhemBoard v-if="mayhem" :key="mayhem.matchKey + '-' + mayhem.championId" />
       <ControlPanel />
-      <LiveBoard v-if="snapshot" />
+      <LiveBoard v-if="snapshot" :roster-only="!!mayhem" />
       <view v-else class="panel section empty">
         <ScIcon :name="relay.stale ? 'clock' : 'battle'" :size="32" />
         <view class="section-title">{{ waiting }}</view>
@@ -127,6 +133,8 @@ import { computed, ref } from 'vue'
 import ScIcon from '@/components/ScIcon.vue'
 import LiveBoard from './LiveBoard.vue'
 import ControlPanel from './ControlPanel.vue'
+import MayhemBoard from '@/features/mayhem/MayhemBoard.vue'
+import { hasMayhem } from '@/features/mayhem/session.js'
 import { controlState, currentCommand } from '@/stores/controls.js'
 import {
   demoMode, relay, snapshot, busyPairing, requestPair, cancelPair, pauseRelay, pageHint, allowPairing,
@@ -134,6 +142,8 @@ import {
 } from '@/stores/relay.js'
 
 const address = ref(relay.server)
+const details = ref(false)
+const mayhem = computed(() => hasMayhem(snapshot.value) ? snapshot.value.mayhem : null)
 const code = ref('')
 const phoneName = ref('手机 App')
 // #ifdef H5
@@ -221,6 +231,8 @@ function confirmForget() {
 .subtitle { margin-top:4px; color:#c8d9e6; word-break:break-all; }
 .host { gap:12px; margin-top:16px; padding-top:12px; border-top:1px solid var(--line); color:#c8d9e6; }
 .compact { padding:13px 16px; }
+.connected-banner { gap:10px; min-height:42px; padding:8px 14px; width:100%; }
+.connected-banner .small { flex:none; }
 .compact .device { margin-top:9px; gap:11px; }
 .compact .computer { width:46px; height:46px; border-radius:14px; }
 .compact .title { font-size:18px; }

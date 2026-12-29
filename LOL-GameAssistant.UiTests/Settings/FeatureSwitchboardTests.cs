@@ -13,6 +13,26 @@ namespace LOL_GameAssistant.UiTests;
 [Collection("Window theme")]
 public sealed class FeatureSwitchboardTests
 {
+    // 独立列出应展示的开关，避免数量相同但有选项漏掉或被替换时仍通过。
+    private static readonly string[] ExpectedSwitchIds =
+    [
+        "AutoMatch", "AutoAccept", "AutoBan", "AutoPick", "AutoPickPreselectOnly", "SkipAutoPickOnFill",
+        "AutoSwapAramBench", "AutoRefresh", "NotifyOnGameEnd", "AutoHonor", "AutoReturnToLobby",
+        "AutoReturnStartMatchmaking", "AutoLaunchGameClient", "TclsAutoLoginEnabled", "LaunchOnStartup",
+        "RuntimeDiagnosticsEnabled", "TrafficMonitoringEnabled", "HighPerformanceEnabled", "AntdUiAnimationsEnabled",
+        "MinimizeToTray", "HoldToTopOnlyWhenLeagueFocused", "BattleOverlayEnabled", "WallpaperEnabled",
+        "ChampSelectKdaAnnouncementEnabled", "GameKdaAnnouncementEnabled", "QuickShoutHotkeysEnabled",
+        "GameKdaHotkeyEnabled", "GameKdaPlayerHotkeysEnabled", "GameKdaPremadeAnnouncementEnabled",
+        "QuickShoutPerCharacter", "QuickShoutSendToAll", "QuickShoutUseClipboard", "CompositeRatingEnabled",
+        "RecommendationEnabled", "DynamicRefreshEnabled", "ShowRecommendationPopup", "RecommendationOverlayEnabled",
+        "OpggBuildAssistantEnabled", "AutoApplyRuneBuild", "MayhemOverlayEnabled", "MayhemAutoScanEnabled",
+        "EnemyJungleRouteEnabled", "ChampSelectCompanionEnabled", "ChampSelectRuneButtonEnabled",
+        "ChampSelectTeamHoverEnabled", "ChampSelectBenchEnhanced", "ChampSelectBenchPriorityHighlight",
+        "ChampSelectCompanionFallbackEnabled", "DoNotDisturb", "QuietInGame", "AnnouncePentakills",
+        "AnnounceLegendary", "AnnouncePromotions", "PenguVisualsEnabled", "SkinEnabled", "UnlimitedZoomEnabled",
+        "UnlimitedZoomCodeFallbackEnabled", "TowerRangeEnabled", "HeroAttackRangeEnabled"
+    ];
+
     [Fact]
     public void GeneralModesStayInSyncBeforeAndAfterOpeningTheirPages() => MatchListScrollingTests.OnUiThread(() =>
     {
@@ -189,6 +209,21 @@ public sealed class FeatureSwitchboardTests
         Toggle("ChampSelectKdaAnnouncementEnabled").Checked = false;
         Assert.False(premade.Enabled || premade.Checked);
         Assert.True(store.Load().GameKdaPremadeAnnouncementEnabled);
+
+        var draft = Toggle("ChampSelectCompanionEnabled");
+        var bench = Toggle("ChampSelectBenchEnhanced");
+        var highlight = Toggle("ChampSelectBenchPriorityHighlight");
+        var draftOptions = new[] { Toggle("ChampSelectRuneButtonEnabled"), Toggle("ChampSelectTeamHoverEnabled"),
+            bench, highlight, Toggle("ChampSelectCompanionFallbackEnabled") };
+        draft.Checked = false;
+        Assert.All(draftOptions, child => Assert.False(child.Enabled || child.Checked));
+        draft.Checked = true;
+        Assert.All(draftOptions, child => Assert.True(child.Enabled && child.Checked));
+        bench.Checked = false;
+        Assert.False(highlight.Enabled || highlight.Checked);
+        Assert.True(store.Load().ChampSelectBenchPriorityHighlight);
+        bench.Checked = true;
+        Assert.True(highlight.Enabled && highlight.Checked);
     });
 
     [Fact]
@@ -236,7 +271,9 @@ public sealed class FeatureSwitchboardTests
                 var page = Find<FeatureSwitchboard>(settings, "generalSettingsDashboard");
                 UiTheme.Apply(settings);
                 var switches = Children(page).OfType<AntdUI.Switch>().ToArray();
-                Assert.Equal(54 + NetworkTrafficService.Modules.Count, switches.Length);
+                var expected = ExpectedSwitchIds.Select(id => "feature_" + id)
+                    .Concat(NetworkTrafficService.Modules.Select(module => $"feature_Network_{module.Module}"));
+                Assert.Equal(expected.Order(StringComparer.Ordinal), switches.Select(toggle => toggle.Name).Order(StringComparer.Ordinal));
                 Assert.Equal(switches.Length, switches.Select(toggle => toggle.Name).Distinct().Count());
                 Assert.False(Find<AntdUI.Switch>(page, "feature_MayhemAutoScanEnabled").Checked);
                 Assert.All(switches, toggle => Assert.False(string.IsNullOrWhiteSpace(toggle.AccessibleDescription)));

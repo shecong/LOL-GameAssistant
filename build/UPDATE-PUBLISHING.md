@@ -72,13 +72,13 @@ GitHub 的 `update-win-架构.json` 仅指向完整 ZIP。IIS 的 `server/v版�
 | `LOL-GameAssistant-win-x64.zip` | 顶层 `package` | 完整自包含便携包，含 OCR，供手动解压和原有自动更新使用 |
 | `LOL-GameAssistant-win-x64-portable.zip` | `portableUpdate` | 自包含程序更新，省略 OCR |
 | `LOL-GameAssistant-win-x64-fdd.zip` | `frameworkDependent` | 复用安装器的程序文件，省略运行时和 OCR，最低运行时版本来自 `installer/runtime-x64.json` |
-| `LOL-GameAssistant-win-x64-ocr-1.0.0.zip` | `ocr` | 独立模型包，文件名中的版本来自 `build/OcrDependencies.props` |
+| `LOL-GameAssistant-win-x64-ocr-1.1.0.zip` | `ocr` | 独立模型包，文件名中的版本来自 `build/OcrDependencies.props` |
 
 手动安装请选择安装 EXE 或第一行的完整 ZIP。其余三个分包由新版客户端组合使用。安装版通过 Inno 卸载登记、安装路径和运行时识别。旧客户端首次升级仍用完整包，之后可重新识别原安装目录。无法确认运行时或本次未提供安装版分包时，改用自包含程序。没有扩展节点的旧清单仍按原协议下载。分包返回 404 时回退到完整 ZIP，校验失败时停止安装。
 
 两个程序更新包都保留完整的 `update-files.txt`。客户端按目标清单逐一校验并复用 `Resources/OCR/<版本>/` 下的 `det.onnx`、`rec.onnx`、`cls.onnx` 和 `dict.txt`，版本变化、缺失或损坏时另取模型包。只有完整目录通过校验后才交给原生更新器。切勿直接把程序分包覆盖到安装目录。
 
-构建从 NuGet 模型包提取原始文件，无需手工下载模型。更换模型版本时使用干净的发布目录。首装 EXE 和完整 ZIP 始终带模型。请保留已发布版本的完整清单和 OCR 附件，以便用户修复对应版本。复用旧内嵌模型的发布目录时只生成旧协议的完整更新 ZIP。
+构建时从 NuGet 提取模型。资源包 `1.1.0` 使用 PP-OCRv6 Tiny 的检测器、Small 的识别器和配套字典，以及 TextLineOrientation 的方向模型。三个 NuGet 模型包的版本由 `SimdPaddleOcrModelPackageVersion` 指定。改变模型组合时单独提升 `SimdPaddleOcrModelsVersion`，使用干净的发布目录。首装 EXE 和完整 ZIP 始终带模型。请保留已发布版本的完整清单和 OCR 附件，以便用户修复对应版本。复用旧内嵌模型的发布目录时只生成旧协议的完整更新 ZIP。
 
 ## 上线和兼容
 

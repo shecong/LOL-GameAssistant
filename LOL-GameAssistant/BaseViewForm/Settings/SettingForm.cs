@@ -88,7 +88,12 @@ namespace LOL_GameAssistant.BaseViewForm
         private readonly AntdUI.Checkbox _autoApplyRuneBuild = new() { Text = "预选或选择英雄时自动替换符文和装备", AutoSize = true };
         private readonly AntdUI.Checkbox _mayhemAutoScan = new() { Text = "展开时自动识别增幅", AutoSize = true };
         private readonly AntdUI.Checkbox _mayhemOverlayEnabled = new() { Text = "海克斯大乱斗显示局内增幅侧边栏", AutoSize = true };
-        private readonly AntdUI.Checkbox _champSelectCompanionEnabled = new() { Text = "选人时在客户端侧边显示队友伴随窗", AutoSize = true };
+        private readonly AntdUI.Checkbox _champSelectCompanionEnabled = new() { Text = "启用选人助手", AutoSize = true };
+        private readonly AntdUI.Checkbox _champSelectRuneButtonEnabled = new() { Text = "在原生符文旁显示推荐符文", AutoSize = true };
+        private readonly AntdUI.Checkbox _champSelectTeamHoverEnabled = new() { Text = "悬停我方头像 1 秒显示战绩", AutoSize = true };
+        private readonly AntdUI.Checkbox _champSelectBenchEnhanced = new() { Text = "增强原生备战席", AutoSize = true };
+        private readonly AntdUI.Checkbox _champSelectBenchPriorityHighlight = new() { Text = "高亮优先英雄", AutoSize = true };
+        private readonly AntdUI.Checkbox _champSelectCompanionFallbackEnabled = new() { Text = "Pengu 不可用时显示原伴随窗", AutoSize = true };
         private readonly AntdUI.Checkbox _enemyJungleRouteEnabled = new() { Name = "enemyJungleRouteEnabled", Text = "启用敌方打野路线快捷键分析", AutoSize = true };
         private readonly AntdUI.Input _enemyJungleRouteHotkey = new() { Name = "enemyJungleRouteHotkey", ReadOnly = true, Width = 200, Text = "F10", TabStop = true };
         private readonly AntdUI.Checkbox _autoSwapAramBench = new() { Text = "按优先级自动交换备战席英雄", AutoSize = true };
@@ -294,6 +299,11 @@ namespace LOL_GameAssistant.BaseViewForm
             _mayhemOverlayEnabled.Checked = _config.MayhemOverlayEnabled;
             _mayhemAutoScan.Checked = _config.MayhemAutoScanEnabled;
             _champSelectCompanionEnabled.Checked = _config.ChampSelectCompanionEnabled;
+            _champSelectRuneButtonEnabled.Checked = _config.ChampSelectRuneButtonEnabled;
+            _champSelectTeamHoverEnabled.Checked = _config.ChampSelectTeamHoverEnabled;
+            _champSelectBenchEnhanced.Checked = _config.ChampSelectBenchEnhanced;
+            _champSelectBenchPriorityHighlight.Checked = _config.ChampSelectBenchPriorityHighlight;
+            _champSelectCompanionFallbackEnabled.Checked = _config.ChampSelectCompanionFallbackEnabled;
             _enemyJungleRouteEnabled.Checked = _config.EnemyJungleRouteEnabled;
             _enemyJungleRouteHotkey.Text = _config.EnemyJungleRouteHotkey;
             _champSelectKdaAnnouncementEnabled.Checked = _config.ChampSelectKdaAnnouncementEnabled;

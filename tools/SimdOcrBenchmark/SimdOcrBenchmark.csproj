@@ -12,7 +12,6 @@
   <Import Project="../../build/OcrModels.targets" />
   <ItemGroup>
     <PackageReference Include="Sdcb.SimdPaddleOCR" Version="$(SimdPaddleOcrVersion)" />
-    <PackageReference Include="Sdcb.SimdPaddleOCR.Models.ChineseV6Tiny" Version="$(SimdPaddleOcrModelsVersion)" />
     <Compile Include="../../LOL-GameAssistant/Domain/GameData/AugmentNameMatcher.cs" Link="AugmentNameMatcher.cs" />
     <Compile Include="../../LOL-GameAssistant/Infrastructure/GameData/AugmentImageRecognizer.cs" Link="AugmentImageRecognizer.cs" />
     <Compile Include="../../LOL-GameAssistant/Infrastructure/GameData/AugmentOcrEngine.cs" Link="AugmentOcrEngine.cs" />

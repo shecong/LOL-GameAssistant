@@ -1361,7 +1361,7 @@
   },
   "1004": {
     "name": "回归基本功",
-    "englishName": "Back to Basics",
+    "englishName": "Back To Basics",
     "rarity": 2
   },
   "1005": {
@@ -1461,7 +1461,7 @@
   },
   "1038": {
     "name": "有始有终",
-    "englishName": "From Beginning to End",
+    "englishName": "From Beginning To End",
     "rarity": 1
   },
   "1041": {
@@ -1496,7 +1496,7 @@
   },
   "1051": {
     "name": "点亮他们！",
-    "englishName": "Light 'em Up!",
+    "englishName": "Light 'Em Up!",
     "rarity": 0
   },
   "1053": {
@@ -1531,7 +1531,7 @@
   },
   "1061": {
     "name": "回力OK镖",
-    "englishName": "OK Boomerang",
+    "englishName": "Ok Boomerang",
     "rarity": 1
   },
   "1062": {
@@ -1726,19 +1726,22 @@
   },
   "1151": {
     "name": "面包和奶酪",
-    "englishName": "Bread And Cheese",
+    "englishName": "Bread and Cheese",
     "rarity": 1
   },
   "1152": {
     "name": "钢化你心",
+    "englishName": "Steel Your Heart",
     "rarity": 1
   },
   "1154": {
     "name": "海牛阿福的勇士",
+    "englishName": "Urf's Champion",
     "rarity": 2
   },
   "1156": {
     "name": "沃格勒特的巫师帽",
+    "englishName": "Wooglet's Witchcap",
     "rarity": 2
   },
   "1170": {
@@ -1783,7 +1786,7 @@
   },
   "1206": {
     "name": "魔法转物理",
-    "englishName": "EscAPADe",
+    "englishName": "escAPADe",
     "rarity": 0
   },
   "1211": {
@@ -1833,7 +1836,7 @@
   },
   "1308": {
     "name": "火狐",
-    "englishName": "Firefox",
+    "englishName": "FireFox",
     "rarity": 0
   },
   "1310": {
@@ -1873,7 +1876,7 @@
   },
   "1322": {
     "name": "罪恶快感",
-    "englishName": "Get Excited",
+    "englishName": "Get Excited!",
     "rarity": 1
   },
   "1323": {
@@ -1948,15 +1951,17 @@
   },
   "1339": {
     "name": "激光治疗",
+    "englishName": "Laser Heal",
     "rarity": 2
   },
   "1342": {
     "name": "雪球扭蛋机",
+    "englishName": "Snowball Roulette",
     "rarity": 1
   },
   "1343": {
     "name": "王中王，靴中靴",
-    "englishName": "Quest: Sneakerhead",
+    "englishName": "Sneakerhead",
     "rarity": 2
   },
   "1344": {
@@ -2006,11 +2011,12 @@
   },
   "1361": {
     "name": "艾卡西亚的陷落",
-    "englishName": "Quest: Icathia's Fall",
+    "englishName": "Icathia's Fall",
     "rarity": 2
   },
   "1372": {
     "name": "小猫咪找妈妈",
+    "englishName": "I'm a Baby Kitty Where is Mama",
     "rarity": 2
   },
   "1373": {
@@ -2085,15 +2091,17 @@
   },
   "1406": {
     "name": "祖母的辣椒油",
+    "englishName": "Grandma's Chili Oil",
     "rarity": 1
   },
   "1409": {
     "name": "魄罗爆破手",
+    "englishName": "Poro Blaster",
     "rarity": 1
   },
   "1413": {
     "name": "和我一起困在这里",
-    "englishName": "Stuck in Here With Me",
+    "englishName": "Stuck In Here With Me",
     "rarity": 2
   },
   "1414": {
@@ -2123,6 +2131,7 @@
   },
   "1424": {
     "name": "？？？",
+    "englishName": "???",
     "rarity": 2
   },
   "1996": {
@@ -2132,6 +2141,7 @@
   },
   "2003": {
     "name": "魄罗之王的弹跳",
+    "englishName": "Bounce of the Poro King",
     "rarity": 2
   },
   "2004": {
@@ -2356,6 +2366,7 @@
   },
   "2108": {
     "name": "主玩辅助",
+    "englishName": "Support Main",
     "rarity": 0
   },
   "2109": {
@@ -2400,6 +2411,7 @@
   },
   "2126": {
     "name": "装填",
+    "englishName": "Reload",
     "rarity": 1
   },
   "2127": {
@@ -2464,14 +2476,17 @@
   },
   "2140": {
     "name": "升级：贪欲九头蛇",
+    "englishName": "Upgrade Ravenous Hydra",
     "rarity": 1
   },
   "2141": {
     "name": "终极九头蛇",
+    "englishName": "Ultra Hydra",
     "rarity": 2
   },
   "2143": {
     "name": "升级：焚天",
+    "englishName": "Upgrade Sundered Sky",
     "rarity": 1
   },
   "2144": {
@@ -2486,206 +2501,307 @@
   },
   "2157": {
     "name": "升级：死亡之舞",
+    "englishName": "Upgrade Death's Dance",
     "rarity": 0
   },
   "3004": {
     "name": "罪恶快感！",
+    "englishName": "Get Jinxed",
     "rarity": 1
   },
   "3016": {
     "name": "伤不过三",
+    "englishName": "Third Times the Harm",
     "rarity": 2
   },
   "3018": {
     "name": "大腕",
+    "englishName": "Big Shot",
     "rarity": 2
   },
   "3025": {
     "name": "音之屏障",
+    "englishName": "Sound Barrier",
     "rarity": 0
   },
   "3036": {
     "name": "翻倍时间",
+    "englishName": "Double Time",
     "rarity": 1
   },
   "3039": {
     "name": "拯救",
+    "englishName": "Salvation",
     "rarity": 1
   },
   "3048": {
     "name": "弹跳蜜蜂",
+    "englishName": "Bouncing Bees",
     "rarity": 2
   },
   "3049": {
     "name": "装甲冲击",
+    "englishName": "Armored Impact",
     "rarity": 1
   },
   "3051": {
     "name": "蓝色屏障",
+    "englishName": "Blue Barrier",
     "rarity": 0
   },
   "3052": {
     "name": "远射天资",
+    "englishName": "Hands off the Talent",
     "rarity": 0
   },
   "3053": {
     "name": "热舞怪兽",
+    "englishName": "Mosh Monster",
     "rarity": 2
   },
   "3055": {
     "name": "终极循环往复",
+    "englishName": "Ultimate Recursion",
     "rarity": 0
   },
   "3058": {
     "name": "嗡嗡怪兽",
+    "englishName": "Tickle Monster",
     "rarity": 1
   },
   "3059": {
     "name": "没法力，没问题",
+    "englishName": "No Mana, No Problem",
     "rarity": 0
+  },
+  "3060": {
+    "name": "单曲红人",
+    "englishName": "One Hit Wonder",
+    "rarity": 1
   },
   "3063": {
     "name": "溺水之赠礼",
+    "englishName": "Gift of the Drowned",
     "rarity": 0
   },
   "3071": {
     "name": "黄铜爆音",
+    "englishName": "Brass Blast",
     "rarity": 1
   },
   "3075": {
     "name": "反冲",
+    "englishName": "Recoil",
     "rarity": 1
   },
   "3078": {
     "name": "鼓声暴起 低音轰鸣",
+    "englishName": "The Boom and the Bass",
     "rarity": 1
   },
   "3079": {
     "name": "死之舞",
+    "englishName": "Totentanz",
     "rarity": 2
   },
   "3081": {
     "name": "命运之武器",
+    "englishName": "Weapon of Destiny",
     "rarity": 1
   },
   "3085": {
     "name": "灵魂乐流",
+    "englishName": "Flow of Spirit",
     "rarity": 0
   },
   "3086": {
     "name": "小蜜蜂！！！",
+    "englishName": "BEES!!!",
     "rarity": 1
   },
   "3088": {
     "name": "深红钴蓝闪光",
+    "englishName": "CRIMSON COBALT",
     "rarity": 1
   },
   "3094": {
     "name": "巫妖大脑",
+    "englishName": "Lich Brain",
     "rarity": 0
   },
   "3116": {
     "name": "将他们放倒倒倒",
+    "englishName": "Take'em Down Down Down",
     "rarity": 1
   },
   "3118": {
     "name": "奥术公理",
+    "englishName": "Arcane Axiom",
     "rarity": 1
   },
   "3121": {
     "name": "水果化",
+    "englishName": "Fruitify",
     "rarity": 0
   },
   "3123": {
     "name": "珠光手镯",
+    "englishName": "Jeweled Bracelet",
     "rarity": 1
   },
   "3129": {
     "name": "吸元秘术",
+    "englishName": "Sap Magic",
     "rarity": 1
   },
   "3131": {
     "name": "屹立不倒",
+    "englishName": "Still Here",
     "rarity": 1
   },
   "3132": {
     "name": "王冠之重",
+    "englishName": "Heavy Is The Crown",
     "rarity": 1
   },
   "3134": {
     "name": "孤勇者",
+    "englishName": "Lonely Warrior",
     "rarity": 0
   },
   "3149": {
     "name": "一起抱抱",
+    "englishName": "Group Hug",
     "rarity": 2
   },
   "3150": {
     "name": "升级：风暴狂涌",
+    "englishName": "Upgrade Stormsurge",
     "rarity": 1
+  },
+  "3159": {
+    "name": "登峰造极境",
+    "englishName": "RISE",
+    "rarity": 2
   },
   "3163": {
     "name": "迷人蝴蝶",
+    "englishName": "Enchanting Butterflies",
     "rarity": 1
+  },
+  "3170": {
+    "name": "重型",
+    "englishName": "HEAVY",
+    "rarity": 1
+  },
+  "3171": {
+    "name": "力量",
+    "englishName": "POWER",
+    "rarity": 1
+  },
+  "3172": {
+    "name": "鞭挞",
+    "englishName": "THRASH",
+    "rarity": 1
+  },
+  "3173": {
+    "name": "厄运",
+    "englishName": "DOOM",
+    "rarity": 1
+  },
+  "3262": {
+    "name": "史莱姆时间",
+    "englishName": "Slime Time",
+    "rarity": 0
+  },
+  "3263": {
+    "name": "超坚定风采",
+    "englishName": "Steadfaster Presence",
+    "rarity": 1
+  },
+  "3264": {
+    "name": "秘术卫士",
+    "englishName": "Mystic Guard",
+    "rarity": 0
+  },
+  "3265": {
+    "name": "坚不可破",
+    "englishName": "Fortified",
+    "rarity": 0
   },
   "7001": {
     "name": "升级：兹若特传送门",
+    "englishName": "Upgrade: Zz'Rot Portal",
     "rarity": 0
   },
   "7002": {
     "name": "黑切联盟",
+    "englishName": "Don't Stop Cleavin'",
     "rarity": 1
   },
   "7003": {
     "name": "或杀或死",
+    "englishName": "Do or Die",
     "rarity": 2
   },
   "7004": {
     "name": "一饮而尽",
+    "englishName": "Drink Up",
     "rarity": 0
   },
   "7005": {
     "name": "欲速则不达",
+    "englishName": "Haste Makes Waste",
     "rarity": 2
   },
   "7006": {
     "name": "又快又狠",
+    "englishName": "Stabby Stabby",
     "rarity": 0
   },
   "7007": {
     "name": "升级：冥火之拥",
+    "englishName": "Upgrade: Deathfire Grasp",
     "rarity": 1
   },
   "7008": {
     "name": "多兰的最铁粉丝",
+    "englishName": "Doran's Biggest Fan",
     "rarity": 2
   },
   "7009": {
     "name": "升级：激发之匣",
+    "englishName": "Upgrade: Innervating Locket",
     "rarity": 1
   },
   "7010": {
     "name": "时光发条：心之钢",
+    "englishName": "Time Warp: Heartsteel",
     "rarity": 1
   },
   "7011": {
     "name": "真正的永恒",
+    "englishName": "True Eternity",
     "rarity": 2
   },
   "7012": {
     "name": "海克斯核心",
+    "englishName": "The Hex Core",
     "rarity": 2
   },
   "7013": {
     "name": "主玩打野之精魄",
+    "englishName": "Spirit of the Jungle Main",
     "rarity": 1
   },
   "7014": {
     "name": "拱火诱饵",
+    "englishName": "Ragebait",
     "rarity": 0
   },
   "7015": {
     "name": "召唤师的游猎",
+    "englishName": "Summoner's Safari",
     "rarity": 0
   },
   "12317": {

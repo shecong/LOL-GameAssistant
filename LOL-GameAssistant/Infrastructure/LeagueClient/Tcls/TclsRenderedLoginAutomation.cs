@@ -140,11 +140,14 @@ internal sealed class TclsRenderedLoginAutomation : IDisposable
 
     internal bool AccountMatches(Bitmap field, string username)
     {
-        using var enlarged = new Bitmap(field.Width * 2, field.Height * 2, PixelFormat.Format24bppRgb);
+        // 窄编辑框直接放大后，检测框可能只覆盖末尾几位。保留背景边距再核对整行。
+        const int padding = 16;
+        using var enlarged = new Bitmap(field.Width * 2 + padding * 2, field.Height * 2 + padding * 2, PixelFormat.Format24bppRgb);
         using (var graphics = Graphics.FromImage(enlarged))
         {
+            graphics.Clear(field.GetPixel(0, 0));
             graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            graphics.DrawImage(field, new Rectangle(Point.Empty, enlarged.Size));
+            graphics.DrawImage(field, new Rectangle(padding, padding, field.Width * 2, field.Height * 2));
         }
         var lines = ReadLabels(enlarged);
         return lines.Length == 1 && lines[0].Confidence >= .85f &&

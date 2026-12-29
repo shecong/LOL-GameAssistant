@@ -8,6 +8,7 @@ namespace LOL_GameAssistant.BaseViewForm;
 
 internal sealed class AppDownloadsControl : UserControl
 {
+    private const string ReleasesUrl = "https://github.com/shecong/LOL-GameAssistant/releases/latest";
     private readonly IUpdateReleaseService _updates;
     private readonly UiRequestScope _lifetime = new();
     private readonly AntdUI.Label _status = new() { Name = "AppDownloadVersion", Dock = DockStyle.Top, Height = 48, TextMultiLine = true };
@@ -42,7 +43,7 @@ internal sealed class AppDownloadsControl : UserControl
         maintenance.Dock = DockStyle.Bottom;
         DownloadCenterForm.FitDownloadViewport(this, () => _transfer is null ? 0 :
             WindowLayout.LogicalWidth(this) < 640 ? 410 : 360);
-        _releaseLocation.SetLocation("https://github.com/shecong/LOL-GameAssistant/releases/latest");
+        _releaseLocation.SetLocation(ReleasesUrl);
         _installLocation.SetLocation(AppContext.BaseDirectory);
         uninstall.Click += (_, _) => Uninstall();
         _status.Text = $"当前版本 {AppVersion.Current.ToString(3)}";
@@ -66,9 +67,19 @@ internal sealed class AppDownloadsControl : UserControl
         var status = OcrModelFiles.GetStatus();
         string size = $"{status.TotalBytes / 1048576d:F1} MiB";
         bool en = UiLanguage.IsEnglish;
-        _repair.Text = en ? "Verify and repair" : "校验并修复";
+        _repair.Text = status switch
+        {
+            { IsAvailable: true } => en ? "Verify and repair" : "校验并修复",
+            { HasManifest: true } => en ? "Download OCR models" : "下载 OCR 模型",
+            _ => en ? "Get full package" : "下载完整包"
+        };
         string state = status.IsAvailable ? (en ? "Installed" : "本机已安装") : (en ? "Unavailable" : "文件缺失或不可用");
-        string hint = result ?? (en ? "Downloads only if files are missing or damaged." : "仅在模型缺失或损坏时下载。");
+        string hint = result ?? (status switch
+        {
+            { IsAvailable: true } => en ? "Downloads only if files are missing or damaged." : "仅在模型缺失或损坏时下载。",
+            { HasManifest: true } => en ? "Download the models, then scan again in game." : "下载模型后，回到游戏再次点击「识别」。",
+            _ => en ? "Missing file manifest. Download and extract the full ZIP." : "缺少安装清单，请下载对应架构的完整便携包并完整解压。"
+        });
         _models.Text = $"{(en ? "OCR model" : "OCR 模型")} v{OcrModelFiles.Version} · {size} · {state}\n{hint}";
     }
 
@@ -82,6 +93,12 @@ internal sealed class AppDownloadsControl : UserControl
             return;
         }
 
+        if (OcrModelFiles.GetStatus() is { IsAvailable: false, HasManifest: false })
+        {
+            ShowModels();
+            DownloadLocationControl.Open(this, ReleasesUrl);
+            return;
+        }
         using var request = _lifetime.Begin();
         _check.Enabled = _transferHost.Enabled = maintenance.Enabled = false;
         _repair.Loading = true;
@@ -95,7 +112,7 @@ internal sealed class AppDownloadsControl : UserControl
             });
             bool repaired = await new UpdatePackageService().RepairOcrModelsAsync(progress, request.Token);
             if (request.IsCurrent) ShowModels(repaired
-                ? (en ? "Repaired. Restart to reload any open models." : "已修复。已加载的模型将在重启助手后更新。")
+                ? (en ? "Models ready. Scan again in game. Restart to reload previously opened models." : "模型已就绪，请回到游戏再次点击「识别」。已加载的旧模型重启助手后更新。")
                 : (en ? "Verified. No download needed." : "校验通过，无需下载。"));
         }
         catch (OperationCanceledException) when (request.Token.IsCancellationRequested) { }
@@ -174,7 +191,7 @@ internal sealed class AppDownloadsControl : UserControl
             : $"当前版本 {AppVersion.Current.ToString(3)} · 可更新至 {release.TagName}";
         if (_shown == release) return;
         _shown = release;
-        _releaseLocation.SetLocation(release?.ReleaseUrl ?? "https://github.com/shecong/LOL-GameAssistant/releases/latest");
+        _releaseLocation.SetLocation(release?.ReleaseUrl ?? ReleasesUrl);
         _transfer?.Dispose();
         _transfer = null;
         if (release == null) { PerformLayout(); return; }

@@ -13,8 +13,18 @@ internal static class GameOcrClient
 {
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private static readonly Lock Lifecycle = new();
-    private static readonly TimeSpan IdleLimit = TimeSpan.FromMinutes(2);
-    private static readonly System.Threading.Timer IdleTimer = new(_ => ReleaseIdle());
+    // 略长于自动扫描连续未命中后的 60 秒间隔，避免每轮都重新加载模型。
+    private static readonly TimeSpan IdleLimit = TimeSpan.FromSeconds(Environment.Is64BitProcess ? 120 : 75);
+    private static readonly System.Threading.Timer IdleTimer = new(_ =>
+    {
+        // 线程池回调抛出的异常不会进入 WinForms 的异常处理。
+        try { ReleaseIdle(); }
+        catch (Exception error)
+        {
+            try { RuntimeDiagnostics.Report("增幅 OCR", "释放空闲进程失败", error.Message); }
+            catch { /* 日志不可用时也要保留主进程。 */ }
+        }
+    });
     private static Session? _session;
     private static bool _stopped;
     private static long _lastUse;
@@ -36,22 +46,35 @@ internal static class GameOcrClient
         finally { Volatile.Write(ref _warming, 0); }
     }
 
-    internal static async Task<AugmentScanResult> ScanAsync(Bitmap image, Size game, GameOcrWorker.Label[] names, CancellationToken token)
+    internal static Task<AugmentScanResult> ScanAsync(GameOverlayPixels frame, GameOcrWorker.Label[] names, CancellationToken token) =>
+        ScanAsync(frame.Size, frame.GameSize, names, PrepareOverlayWriter(frame), token);
+
+    internal static Task<AugmentScanResult> ScanAsync(Bitmap image, Size game, GameOcrWorker.Label[] names, CancellationToken token) =>
+        ScanAsync(image.Size, game, names, pipe => TransferBitmap(pipe, image, sending: true), token);
+
+    private static async Task<AugmentScanResult> ScanAsync(Size image, Size game, GameOcrWorker.Label[] names,
+        Action<Stream> writeImage, CancellationToken token)
     {
         var request = new Request(Operation.Augments, image.Width, image.Height, game.Width, game.Height, names);
-        var reply = await SendAsync(request, image, token).ConfigureAwait(false);
+        var reply = await SendAsync(request, writeImage, token).ConfigureAwait(false);
         return reply.Scan!;
     }
 
     internal static async Task<GameChatLineWidths?> MeasureAsync(Bitmap image, string probe)
     {
         var request = new Request(Operation.ChatWidth, image.Width, image.Height, Probe: probe);
-        var reply = await SendAsync(request, image, default).ConfigureAwait(false);
+        var reply = await SendAsync(request, pipe => TransferBitmap(pipe, image, sending: true), default).ConfigureAwait(false);
         return reply.Widths is { IsValid: true } widths ? widths : null;
     }
 
-    private static async Task<Response> SendAsync(Request request, Bitmap? image, CancellationToken token)
+    private static async Task<Response> SendAsync(Request request, Action<Stream>? writeImage, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
+        try { Validate(request); }
+        catch (InvalidDataException ex)
+        {
+            throw new AugmentScanException("[OCR-02] 识别输入无效，请检查游戏画面后重试。", ex);
+        }
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
         try
@@ -60,7 +83,7 @@ internal static class GameOcrClient
             await Gate.WaitAsync(timeout.Token).ConfigureAwait(false);
             try
             {
-                return await Task.Run(() => Exchange(request, image, timeout.Token), timeout.Token).ConfigureAwait(false);
+                return await Task.Run(() => Exchange(request, writeImage, timeout.Token), timeout.Token).ConfigureAwait(false);
             }
             finally { Gate.Release(); }
         }
@@ -70,25 +93,34 @@ internal static class GameOcrClient
         }
     }
 
-    private static Response Exchange(Request request, Bitmap? image, CancellationToken token)
+    private static Response Exchange(Request request, Action<Stream>? writeImage, CancellationToken token)
     {
         Session? session = null;
+        string stage = "启动进程";
         try
         {
-            Validate(request);
             lock (Lifecycle)
             {
                 if (_stopped) throw new OperationCanceledException("助手正在退出。");
                 if (_session is { Exited: true }) DiscardLocked();
                 session = _session ??= new Session();
             }
+            try
+            {
+                RuntimeDiagnostics.Report("增幅 OCR 引擎", "已连接",
+                    $"助手 PID {Environment.ProcessId} · OCR PID {session.Id} · {request.Action} · {request.Width}×{request.Height}");
+            }
+            catch { /* 诊断订阅不能中断进程通信。 */ }
             // Closing the other end of the pipes interrupts a blocked read/write even if inference hangs.
             using (token.Register(static value => ((Session)value!).Interrupt(), session))
             {
                 token.ThrowIfCancellationRequested();
+                stage = "发送请求";
                 Write(session.Input, request);
-                if (image != null) TransferBitmap(session.Input, image, sending: true);
+                stage = "传输画面";
+                writeImage?.Invoke(session.Input);
                 session.Input.Flush();
+                stage = "读取识别结果";
                 Response response = Read<Response>(session.Output);
                 token.ThrowIfCancellationRequested();
                 if (response.Error != null)
@@ -101,17 +133,19 @@ internal static class GameOcrClient
         }
         catch (Exception ex)
         {
-            string? exitCode = session?.ExitCode;
+            string? exitCode = session?.ReadExitCode(waitForExit: ex is IOException && !token.IsCancellationRequested);
             lock (Lifecycle)
                 if (session != null && ReferenceEquals(_session, session)) DiscardLocked();
             token.ThrowIfCancellationRequested();
             string message = ex is AugmentScanException ? ex.Message
                 : session == null ? "[OCR-06] 无法启动本机识别进程，请检查程序目录和运行权限。"
+                : exitCode != null ? $"[OCR-06] 识别进程已退出（{exitCode}），请重新点击识别。"
                 : "[OCR-06] 识别进程已中断，请重新点击识别。";
             try
             {
                 RuntimeDiagnostics.Report("增幅 OCR 引擎", message,
-                    $"{request.Action} · {RuntimeInformation.ProcessArchitecture} · {AugmentOcrEngine.Backend} · 模型 {OcrModelFiles.Version}" +
+                    $"{request.Action} · {stage} · 助手 PID {Environment.ProcessId} · OCR PID {session?.Id} · " +
+                    $"{RuntimeInformation.ProcessArchitecture} · {AugmentOcrEngine.Backend} · 模型 {OcrModelFiles.Version}" +
                     $" · 退出码 {exitCode ?? "无"} · {ex.GetBaseException().Message}");
             }
             catch { /* A failed diagnostic cannot prevent session recovery. */ }
@@ -168,10 +202,27 @@ internal static class GameOcrClient
         private readonly Process _process;
         internal BufferedStream Input { get; }
         internal BufferedStream Output { get; }
-        internal bool Exited => _process.HasExited;
-        internal string? ExitCode
+        internal bool Exited
         {
-            get { try { return Exited ? $"0x{_process.ExitCode:X8}" : null; } catch { return null; } }
+            get
+            {
+                try { return _process.HasExited; }
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+                {
+                    return true; // 进程状态已不可读，不复用失效管道。
+                }
+            }
+        }
+        internal int Id { get; }
+        internal string? ReadExitCode(bool waitForExit)
+        {
+            try
+            {
+                // 断管可能先于系统发布退出码。只在通信异常时短暂等待，取消请求无需等待。
+                if (waitForExit && !Exited) _process.WaitForExit(150);
+                return Exited ? $"0x{_process.ExitCode:X8}" : null;
+            }
+            catch { return null; }
         }
 
         internal Session()
@@ -192,9 +243,11 @@ internal static class GameOcrClient
             if (Path.GetFileNameWithoutExtension(executable).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
                 start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, typeof(GameOcrClient).Assembly.GetName().Name + ".dll"));
             start.ArgumentList.Add(GameOcrWorker.Switch);
+            start.Environment[GameOcrWorker.WorkerEnvironment] = "1";
             _process = Process.Start(start) ?? throw new InvalidOperationException("无法启动 OCR 进程。");
             try
             {
+                Id = _process.Id;
                 Input = new BufferedStream(_process.StandardInput.BaseStream, 65536);
                 Output = new BufferedStream(_process.StandardOutput.BaseStream, 65536);
             }

@@ -9,6 +9,8 @@ using System.Text;
 
 namespace LOL_GameAssistant.Infrastructure.GameData;
 
+internal sealed record GameOverlayPixels(byte[] Bgrx, Size Size, Size GameSize);
+
 /// <summary>只向英雄联盟 DX11 覆盖层发送展示数据；加载被拒绝后不重试或绕过保护。</summary>
 public sealed class NativeGameOverlayBridge : IGameOverlayBridge
 {
@@ -506,6 +508,14 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
 
     public async Task<GameOverlayCapture?> CaptureAsync(CancellationToken cancellationToken = default)
     {
+        var frame = await CapturePixelsAsync(cancellationToken).ConfigureAwait(false);
+        return frame == null ? null : new GameOverlayCapture(
+            CreateCaptureBitmap(frame.Bgrx, frame.Size.Width, frame.Size.Height), frame.GameSize);
+    }
+
+    // OCR 直接使用托管像素，避免在助手内创建整帧 GDI+ 位图及跨格式锁定的临时副本。
+    internal async Task<GameOverlayPixels?> CapturePixelsAsync(CancellationToken cancellationToken)
+    {
         await _captureGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -534,15 +544,18 @@ public sealed class NativeGameOverlayBridge : IGameOverlayBridge
                         if (error < 0) throw new InvalidOperationException($"游戏帧取图失败：0x{error:x8}");
                         width = session.View.ReadInt32(56); height = session.View.ReadInt32(60);
                         gameSize = new Size(session.View.ReadInt32(64), session.View.ReadInt32(68));
-                        if (width <= 0 || height <= 0 || width > 8192 || height > 8192 || (long)width * height * 4 > PixelCapacity)
+                        if (gameSize.Width is < 1 or > 16384 || gameSize.Height is < 1 or > 16384 ||
+                            width is < 1 or > 8192 || height is < 1 or > 8192 ||
+                            width > gameSize.Width || height > gameSize.Height || (long)width * height * 4 > PixelCapacity)
                             throw new InvalidOperationException("游戏帧尺寸无效");
                         pixels = new byte[width * height * 4];
-                        session.View.ReadArray(PixelOffset, pixels, 0, pixels.Length);
+                        if (session.View.ReadArray(PixelOffset, pixels, 0, pixels.Length) != pixels.Length)
+                            throw new InvalidOperationException("游戏帧数据不完整");
                     }
                 }
                 if (pixels != null)
                 {
-                    return new GameOverlayCapture(CreateCaptureBitmap(pixels, width, height), gameSize);
+                    return new GameOverlayPixels(pixels, new Size(width, height), gameSize);
                 }
                 await Task.Delay(25, cancellationToken).ConfigureAwait(false);
             }

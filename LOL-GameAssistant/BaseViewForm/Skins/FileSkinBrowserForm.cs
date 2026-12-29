@@ -43,12 +43,17 @@ public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
     private readonly AntdUI.Label _modeLabel = new() { Name = "FileSkinModeLabel", Dock = DockStyle.Top, Height = 24, Text = "环境检测中…", TextMultiLine = false, AutoEllipsis = true };
     private readonly Panel _loadPanel = new() { Name = "FileSkinLoadPanel", Dock = DockStyle.Top, Height = 96, Visible = false, Padding = new Padding(12, 0, 12, 4) };
     private readonly Panel _loadTop = new() { Dock = DockStyle.Top, Height = 25 };
-    private readonly Label _loadSummary = new() { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Text = "尚未加载皮肤" };
-    private readonly Label _loadPage = new() { Dock = DockStyle.Right, Width = 54, TextAlign = ContentAlignment.MiddleCenter, Text = "0 / 0" };
+    private readonly AntdUI.Label _loadSummary = new() { Dock = DockStyle.Fill, TextMultiLine = false, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Text = "尚未加载皮肤" };
+    private readonly AntdUI.Label _loadPage = new() { Dock = DockStyle.Right, Width = 54, TextAlign = ContentAlignment.MiddleCenter, Text = "0 / 0" };
     private readonly AntdUI.Button _loadNext = new() { Dock = DockStyle.Right, Width = 32, Height = 24, Text = "›" };
     private readonly AntdUI.Button _loadPrev = new() { Dock = DockStyle.Right, Width = 32, Height = 24, Text = "‹" };
     private readonly FlowLayoutPanel _loadFlow = new() { Name = "FileSkinLoadFlow", Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, AutoScroll = true, Padding = new Padding(0, 2, 0, 2) };
-    private readonly Label _loadDebug = new() { Name = "FileSkinLoadDebug", Dock = DockStyle.Bottom, Height = 58, Visible = false, Font = new Font(UiMetrics.FontFamily, 8), AutoEllipsis = true };
+    private readonly AntdUI.Input _loadDebug = new()
+    {
+        Name = "FileSkinLoadDebug", AccessibleName = UiLanguage.IsEnglish ? "Skin load log" : "皮肤加载日志",
+        Dock = DockStyle.Bottom, Height = 58,
+        Visible = false, Font = new Font(UiMetrics.FontFamily, 8), Multiline = true, ReadOnly = true, AutoScroll = true
+    };
     private string _loadSnapshot = "";
     private readonly AntdUI.Label _count = new() { Name = "FileSkinCount", Dock = DockStyle.Top, Height = 30 };
     private readonly FlowLayoutPanel _heroes = new() { Name = "FileSkinHeroes", Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(6) };

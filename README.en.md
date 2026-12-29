@@ -46,7 +46,7 @@ Choose one file from [GitHub Releases](https://github.com/shecong/LOL-GameAssist
 | --- | --- |
 | [Queue, picks, and bans](docs/玩家使用指南.md#automation) | Set the ready-check delay and champion priorities in **Match Automation**. Choose hover-only mode to lock in manually. Check the post-game options before queueing again. |
 | [Runes and items](docs/玩家使用指南.md#builds) | Compare builds or save one in **Recommendations → My Rune Presets**. Automatic setup is off by default. The ranked and ARAM presets enable it along with auto-accept. Check your active rune page before applying a build. |
-| [ARAM bench and augments](docs/玩家使用指南.md#aram) | Swap bench champions in the companion window or set a priority list. In ARAM Mayhem, expand the sidebar and scan all three cards. Check the detected names and choose an augment in game. |
+| [Champion select and ARAM](docs/玩家使用指南.md#aram) | With Pengu, open builds beside the rune controls, hover an allied portrait for one second to see the whole team's stats, and spot your priorities on the ARAM bench. The companion window returns if Pengu is unavailable. In ARAM Mayhem, use the sidebar to scan all three cards. |
 
 ## During a game
 

@@ -1,6 +1,7 @@
 using LOL_GameAssistant.BaseViewForm;
 using LOL_GameAssistant.Domain.ApplicationInfo;
 using LOL_GameAssistant.Infrastructure.ApplicationInfo;
+using LOL_GameAssistant.Infrastructure.GameData;
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Net;
@@ -438,7 +439,7 @@ public sealed class UpdatePackageServiceTests
     {
         public string Root { get; } = Path.Combine(Path.GetTempPath(), "LOL Update 下载测试 " + Guid.NewGuid().ToString("N"));
         public string Install => Path.Combine(Root, "install");
-        public const string Detector = "Resources/OCR/1.0.0/det.onnx";
+        public static readonly string Detector = $"Resources/OCR/{OcrModelFiles.Version}/det.onnx";
         public Dictionary<string, byte[]> Packages { get; } = [];
         public byte[] Package => Packages[Config.Package];
         public UpdateManifest Config { get; set; }
@@ -499,7 +500,7 @@ public sealed class UpdatePackageServiceTests
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(Install, Detector))!);
                 foreach (string name in new[] { "det.onnx", "cls.onnx", "rec.onnx", "dict.txt" })
                 {
-                    string relative = "Resources/OCR/1.0.0/" + name;
+                    string relative = $"Resources/OCR/{OcrModelFiles.Version}/{name}";
                     models[relative] = Encoding.UTF8.GetBytes(name);
                     File.WriteAllBytes(Path.Combine(Install, relative), models[relative]);
                 }
@@ -512,11 +513,11 @@ public sealed class UpdatePackageServiceTests
             Config = new(1, version.ToString(), UpdatePlatform.Current, full.Package, full.Size, full.Sha256, "sc助手.exe");
             if (split)
             {
-                var ocr = Pack(prefix + "-ocr-1.0.0.zip", models);
+                var ocr = Pack(prefix + $"-ocr-{OcrModelFiles.Version}.zip", models);
                 Config = Config with
                 {
                     PortableUpdate = Pack(prefix + "-portable.zip", files),
-                    Ocr = new(ocr.Package, ocr.Size, ocr.Sha256, "1.0.0")
+                    Ocr = new(ocr.Package, ocr.Size, ocr.Sha256, OcrModelFiles.Version)
                 };
             }
             var json = new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };

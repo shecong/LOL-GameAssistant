@@ -1,5 +1,6 @@
 import { computed, readonly, ref, reactive, shallowRef } from 'vue'
 import { openCompanionSocket, serverBase } from '@/services/companionSocket.js'
+import { clearRound } from '@/features/mayhem/session.js'
 import {
   clearControls, invalidateControls, receiveControls, receiveResult, updateControls, sendControl,
   currentCommand, dismissReceipt, phaseActions, controlState, controlBlocked
@@ -64,6 +65,11 @@ let failures = 0
 let expiresAt = 0
 let lastFrame = 0
 
+// 返回前台时定时器可能尚未追上墙钟。记录本轮候选前再次核对快照时间。
+export function snapshotAge() {
+  return lastFrame ? Math.max(0, Math.floor((Date.now() - lastFrame) / 1000)) : Infinity
+}
+
 function clearLive() {
   clearControls()
   frame.value = null
@@ -89,6 +95,7 @@ function stop(stage, notice = '') {
 
 function clearBinding(message) {
   stop('idle', message)
+  clearRound()
   dismissReceipt()
   state.storageWarning = ''
   try {
@@ -161,6 +168,7 @@ function receive(event, value) {
       break
     case 'Paired':
       if (binding || !['pending', 'cancelling'].includes(state.stage) || !validToken(value)) return
+      clearRound()
       binding = { server: state.server, token: value, name: '' }
       state.bound = true
       state.stage = 'linked'
@@ -189,6 +197,7 @@ function receive(event, value) {
     case 'Snapshot':
       if (!binding || !state.online || state.stage !== 'linked' || typeof value?.clientOnline !== 'boolean') return
       if (frame.value?.phase !== value.phase) invalidateControls('等待电脑同步当前阶段的操作…')
+      if (value.phase === 'results' && frame.value?.phase !== 'results') clearRound()
       frame.value = value
       state.age = 0
       state.stale = false

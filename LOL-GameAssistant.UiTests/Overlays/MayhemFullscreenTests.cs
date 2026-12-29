@@ -93,6 +93,55 @@ public sealed class MayhemFullscreenTests
     });
 
     [Fact]
+    public void MissingModelsGiveDownloadInstructionsAndAllowManualRetry() => MatchListScrollingTests.OnUiThread(() =>
+    {
+        using var bridge = new RecordingBridge { Command = 1 };
+        int calls = 0;
+        var scanner = SecondPhaseRegressionTests.Service<IAugmentScanner>((_, _) =>
+            Task.FromResult(++calls == 1
+                ? new AugmentScanResult([], "[OCR-01] det.onnx") { ModelRecovery = OcrModelRecovery.DownloadModels }
+                : new AugmentScanResult([], "扫描完成") { Cards = [new(0, null, "", [])] }));
+        using var window = new MayhemOverlayController(scanner, bridge) { GameBounds = () => new Rectangle(0, 0, 1280, 720) };
+        SetField(window, "_tracking", true);
+        SetField(window, "_mayhemActive", true);
+        window.MaintainOverlayVisibility();
+        RunAutomaticScan(window);
+        window.MaintainOverlayVisibility();
+        Assert.Equal(1, calls);
+        Assert.Contains("请先下载 OCR 模型", bridge.Frames[^1].Offered);
+        Assert.Contains("下载中心 → 助手更新", bridge.Frames[^1].Offered);
+        Assert.DoesNotContain("det.onnx", bridge.Frames[^1].Offered);
+        Assert.False(bridge.Frames[^1].Scanning);
+        bridge.Command = 1;
+        window.MaintainOverlayVisibility();
+        window.MaintainOverlayVisibility();
+        Assert.Contains("扫描完成", bridge.Frames[^1].Offered);
+        RunAutomaticScan(window);
+        Assert.Equal(3, calls);
+    });
+
+    [Fact]
+    public void OverlayNotReadyShowsTheFailureAndAllowsAutomaticRetry() => MatchListScrollingTests.OnUiThread(() =>
+    {
+        using var bridge = new RecordingBridge();
+        int calls = 0;
+        var scanner = SecondPhaseRegressionTests.Service<IAugmentScanner>((_, _) =>
+        {
+            calls++;
+            return Task.FromException<AugmentScanResult>(new AugmentScanException("[OCR-02] 未就绪", pauseAutomatic: false));
+        });
+        using var window = new MayhemOverlayController(scanner, bridge) { GameBounds = () => new Rectangle(0, 0, 1280, 720) };
+        SetField(window, "_tracking", true);
+        SetField(window, "_mayhemActive", true);
+        RunAutomaticScan(window);
+        RunAutomaticScan(window);
+        window.MaintainOverlayVisibility();
+        Assert.Equal(2, calls);
+        Assert.Contains("[OCR-02]", bridge.Frames[^1].Offered);
+        Assert.False(bridge.Frames[^1].Scanning);
+    });
+
+    [Fact]
     public void FailedWorkerPausesAutomaticRequestsUntilAManualScanSucceeds() => MatchListScrollingTests.OnUiThread(() =>
     {
         using var bridge = new RecordingBridge();

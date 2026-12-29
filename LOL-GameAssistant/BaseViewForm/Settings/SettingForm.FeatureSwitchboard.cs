@@ -19,6 +19,9 @@ public partial class SettingForm
         _dynamicRefresh.Enabled = _showPopup.Enabled = _overlayEnabled.Enabled = _config.Ai.RecommendationEnabled;
         _gameKdaPremadeAnnouncementEnabled.Enabled = CanAnnounceKda;
         _gameKdaOnePlayerPerLine.Enabled = _config.GameKdaAnnouncementEnabled || _config.GameKdaHotkeyEnabled;
+        _champSelectRuneButtonEnabled.Enabled = _champSelectTeamHoverEnabled.Enabled =
+            _champSelectBenchEnhanced.Enabled = _champSelectCompanionFallbackEnabled.Enabled = _config.ChampSelectCompanionEnabled;
+        _champSelectBenchPriorityHighlight.Enabled = _config.ChampSelectCompanionEnabled && _config.ChampSelectBenchEnhanced;
         if (_activeSettingsSegment == GeneralSettingsIndex &&
             _settingsSegments[GeneralSettingsIndex] is FeatureSwitchboard { IsApplyingAll: false } dashboard)
             dashboard.RefreshState();
@@ -65,6 +68,8 @@ public partial class SettingForm
         }
         void OpenPengu() => OpenSegment(PenguSettingsIndex);
         bool AiEnabled() => _config.Ai.RecommendationEnabled;
+        bool DraftEnabled() => _config.ChampSelectCompanionEnabled;
+        const string draftHint = "需开启选人助手。";
 
         var plugin = _penguPlugin;
         var penguVisuals = new PenguVisualSettingsService(() => plugin.PluginsDirectory);
@@ -162,7 +167,6 @@ public partial class SettingForm
                 Check("AutoApplyRuneBuild", "自动替换符文和装备", "预选或选定英雄后自动应用方案，可独立于 OP.GG 手动推荐开启。", _autoApplyRuneBuild),
                 Check("MayhemOverlayEnabled", "海克斯大乱斗增幅侧边栏", "在海克斯大乱斗中显示局内增幅信息。", _mayhemOverlayEnabled),
                 Check("MayhemAutoScanEnabled", "自动识别增幅", "仅在游戏前台且海克斯侧边栏展开时扫描。", _mayhemAutoScan),
-                Check("ChampSelectCompanionEnabled", "选人队友伴随窗", "选人时在客户端旁边显示队友信息。", _champSelectCompanionEnabled),
                 Check("EnemyJungleRouteEnabled", "敌方打野路线分析", "启用已设快捷键，按需分析敌方打野路线。", _enemyJungleRouteEnabled),
                 Link("RunePresetAutoApply", "符文方案自动使用", "此开关按个人符文方案保存，请先选择要自动使用的方案。", () =>
                 {
@@ -170,6 +174,16 @@ public partial class SettingForm
                         AppCompositionRoot.AiCoachingService);
                     manager.ShowDialog(FindForm());
                 })
+            ]),
+            new("选人助手",
+            [
+                Check("ChampSelectCompanionEnabled", "启用选人助手", DraftAssistantTip, _champSelectCompanionEnabled),
+                Check("ChampSelectRuneButtonEnabled", "推荐符文按钮", DraftRunesTip, _champSelectRuneButtonEnabled, DraftEnabled, draftHint),
+                Check("ChampSelectTeamHoverEnabled", "悬停我方头像 1 秒显示战绩", DraftTeamTip, _champSelectTeamHoverEnabled, DraftEnabled, draftHint),
+                Check("ChampSelectBenchEnhanced", "大乱斗备战席增强", DraftBenchTip, _champSelectBenchEnhanced, DraftEnabled, draftHint),
+                Check("ChampSelectBenchPriorityHighlight", "高亮优先英雄", DraftPriorityTip, _champSelectBenchPriorityHighlight,
+                    () => DraftEnabled() && _config.ChampSelectBenchEnhanced, "需开启选人助手和大乱斗备战席增强。"),
+                Check("ChampSelectCompanionFallbackEnabled", "兼容伴随窗", DraftFallbackTip, _champSelectCompanionFallbackEnabled, DraftEnabled, draftHint)
             ]),
             new("lol休息室",
             [

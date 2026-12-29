@@ -7,6 +7,7 @@ using LOL_GameAssistant.Infrastructure.Settings;
 namespace LOL_GameAssistant.Infrastructure.Pengu;
 
 internal sealed record SkinOwnershipHint(int ChampionId, long Until, string[] Marks);
+internal sealed record PenguDraftConfiguration(string Session, long Until, bool RuneButton, bool TeamHover, bool Bench, int[] Priority);
 
 public sealed record PenguVisualSettings
 {
@@ -25,6 +26,8 @@ public sealed record PenguVisualSettings
     public PenguPlayerStatistics? PlayerStatistics { get; init; }
     [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     internal SkinOwnershipHint? SkinOwnership { get; init; }
+    [JsonInclude, JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal PenguDraftConfiguration? Draft { get; init; }
 }
 
 /// <summary>Settings live beside the plugin, so the client keeps them when the assistant exits.</summary>
@@ -71,7 +74,8 @@ public sealed class PenguVisualSettingsService(Func<string> pluginsDirectory)
                 Revision = Guid.NewGuid().ToString("N"),
                 WallpaperUrl = url,
                 PlayerStatistics = current.PlayerStatistics,
-                SkinOwnership = current.SkinOwnership
+                SkinOwnership = current.SkinOwnership,
+                Draft = current.Draft
             };
             string target = Target();
             Directory.CreateDirectory(target);
@@ -80,34 +84,58 @@ public sealed class PenguVisualSettingsService(Func<string> pluginsDirectory)
         }
     }
 
-    // 与统计数据、用户设置共用写锁。只给已安装且开启的插件传递当前英雄的短期标识。
-    internal bool PublishSkinOwnership(SkinOwnershipHint? hint, long? expectedUntil = null)
+    // 用同一把锁合并选人状态、角标、战绩和用户配置。续期不改变用户设置 revision。
+    private bool UpdateRuntimeSettings(Func<JsonObject, bool> update, bool initializeDraft = false)
     {
         lock (WriteGate)
         {
             string target = Target();
             string file = Path.Combine(target, "settings.json");
-            if (!File.Exists(file) || new FileInfo(file).Length > 65536 ||
-                File.GetAttributes(file).HasFlag(FileAttributes.ReparsePoint)) return false;
-            if (JsonNode.Parse(File.ReadAllText(file)) is not JsonObject current) return false;
-            if (hint == null)
+            JsonObject current;
+            if (File.Exists(file))
             {
-                // 迟到的清理不能删除另一次启动已经发布的新标识。
-                if (current["skinOwnership"]?["until"]?.GetValue<long>() != expectedUntil) return false;
-                if (!current.Remove("skinOwnership")) return false;
+                if (new FileInfo(file).Length > 65536 || File.GetAttributes(file).HasFlag(FileAttributes.ReparsePoint) ||
+                    JsonNode.Parse(File.ReadAllText(file)) is not JsonObject existing) return false;
+                current = existing;
             }
             else
             {
-                if (current["enabled"]?.GetValue<bool>() == false ||
-                    current["unlockLockedSkins"]?.GetValue<bool>() == false) return false;
-                current["skinOwnership"] = JsonSerializer.SerializeToNode(hint, Json);
+                // 新安装的区域插件可能还没有保存过设置。确认是助手插件后只写本局字段。
+                if (!initializeDraft || !File.Exists(Path.Combine(target, "index.js"))) return false;
+                PenguPluginService.ValidateSource(target);
+                current = new JsonObject();
             }
+            if (!update(current)) return false;
             string json = current.ToJsonString(Json);
             if (System.Text.Encoding.UTF8.GetByteCount(json) > 65536) return false;
             AtomicWrite(file, json);
             return true;
         }
     }
+
+    internal bool PublishSkinOwnership(SkinOwnershipHint? hint, long? expectedUntil = null) =>
+        UpdateRuntimeSettings(current =>
+        {
+            if (hint == null)
+                return current["skinOwnership"]?["until"]?.GetValue<long>() == expectedUntil && current.Remove("skinOwnership");
+            if (current["enabled"]?.GetValue<bool>() == false || current["unlockLockedSkins"]?.GetValue<bool>() == false)
+                return false;
+            current["skinOwnership"] = JsonSerializer.SerializeToNode(hint, Json);
+            return true;
+        });
+
+    internal bool PublishDraft(PenguDraftConfiguration draft, CancellationToken token) =>
+        UpdateRuntimeSettings(current =>
+        {
+            if (token.IsCancellationRequested || current["enabled"]?.GetValue<bool>() == false ||
+                !File.Exists(Path.Combine(Target(), "index.js"))) return false;
+            current["draft"] = JsonSerializer.SerializeToNode(draft, Json);
+            return true;
+        }, initializeDraft: true);
+
+    // 退出选人/切换区域时，迟到的清理不能删除下一局已经发布的入口。
+    internal void ClearDraft(string session) =>
+        UpdateRuntimeSettings(current => current["draft"]?["session"]?.GetValue<string>() == session && current.Remove("draft"));
 
     public void PublishStatistics(PenguPlayerStatistics? statistics)
     {

@@ -48,9 +48,9 @@
 | 想做什么 | 操作方法 | 界面截图 |
 | --- | --- | --- |
 | [自动接受、选禁和赛后操作](docs/玩家使用指南.md#automation) | 在「设置 → 对局自动化」先选预设，再排英雄优先级。想自己锁定时，勾选「仅预选，不锁定」。 | [预设与选禁](docs/screenshots/automation.png) |
-| [手动配符文和装备](docs/玩家使用指南.md#builds) | 预选英雄后，在选人伴随窗点「一键选择符文装备」。确认模式和分路，比较路线后应用，进游戏后在商店的自定义物品集中查看出装。 | [方案选择](docs/screenshots/picker.png) · [比较依据](docs/screenshots/compare.png) |
+| [手动配符文和装备](docs/玩家使用指南.md#builds) | 预选英雄后，点客户端原生符文控件旁的「推荐符文」。Pengu 不可用时，点兼容伴随窗里的「符文装备」。确认模式和分路，比较路线后应用。 | [方案选择](docs/screenshots/picker.png) · [比较依据](docs/screenshots/compare.png) |
 | [保存自己的方案](docs/玩家使用指南.md#presets) | 在「智能建议 → 我的符文方案」点「从当前选人捕获」，填写名称和优先级后保存。需要自动应用时，同时开启符文装备自动配置。 | [个人方案](docs/screenshots/rune-presets.png) |
-| [大乱斗换英雄](docs/玩家使用指南.md#aram) | 在伴随窗点击备战席英雄申请交换。也可以在「对局自动化」设置备战席优先级并开启自动交换。 | [选人伴随窗](docs/screenshots/companion.png) |
+| [选人战绩与大乱斗备战席](docs/玩家使用指南.md#aram) | 悬停我方英雄头像 1 秒查看全队战绩，包括自己。在「对局自动化」设置备战席优先级，按原生头像上的标记换英雄，也可开启自动交换。 | [兼容伴随窗](docs/screenshots/companion.png) |
 
 ## 局内看双方近况
 

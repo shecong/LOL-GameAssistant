@@ -20,6 +20,8 @@ internal sealed class CompanionForm : BorderlessAntdWindow, IThemeAware
     private readonly AntdUI.Label _detail = Caption("");
     private readonly AntdUI.Switch _allowMatch = new() { Dock = DockStyle.Fill, Name = "allowMobileMatch" };
     private readonly AntdUI.Switch _allowSkin = new() { Dock = DockStyle.Fill, Name = "allowMobileSkin" };
+    private readonly AntdUI.Switch _scan = new() { Dock = DockStyle.Fill, Name = "mobileMayhemScan" };
+    private readonly AntdUI.Label _scanHint = Caption("");
     private readonly AntdUI.Label _operation = Caption("");
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 400 };
     private CompanionStatus? _shown;
@@ -34,13 +36,14 @@ internal sealed class CompanionForm : BorderlessAntdWindow, IThemeAware
         Text = "手机伴侣";
         ClientSize = new Size(630, 652);
         MinimumSize = Size;
+        if (Screen.FromPoint(Cursor.Position).WorkingArea.Height >= 760) Height += 56;
         Font = new Font(UiMetrics.FontFamily, 10F);
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = MinimizeBox = MaximizeBox = false;
         var viewport = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
         var layout = new TableLayoutPanel
         {
-            Dock = DockStyle.Top, Height = 594, Padding = new Padding(22, 12, 22, 8), ColumnCount = 2, RowCount = 12
+            Dock = DockStyle.Top, Height = 650, Padding = new Padding(22, 12, 22, 8), ColumnCount = 2, RowCount = 13
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 136));
@@ -76,6 +79,14 @@ internal sealed class CompanionForm : BorderlessAntdWindow, IThemeAware
         Row(9, 52, _operation);
         Row(10, 54, actions);
         Row(11, 72, Caption("仅授权自己的手机。已授权操作将直接执行，重连和重启后仍有效。换肤授权涵盖游戏内、游戏外和外服，可能修改游戏文件、重启客户端，并有账号处罚风险。"));
+        var scanRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1 };
+        scanRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 132));
+        scanRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 64));
+        scanRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        scanRow.Controls.Add(Caption("手机独立识别", 11), 0, 0);
+        scanRow.Controls.Add(_scan, 1, 0);
+        scanRow.Controls.Add(_scanHint, 2, 0);
+        Row(12, 56, scanRow);
         viewport.Controls.Add(layout);
         Controls.Add(viewport);
         AntdWindowChrome.AddHeader(this);
@@ -83,6 +94,12 @@ internal sealed class CompanionForm : BorderlessAntdWindow, IThemeAware
         _switch.Click += (_, _) => ChangeConnection();
         _allowMatch.CheckedChanged += (_, _) => ChangePermissions();
         _allowSkin.CheckedChanged += (_, _) => ChangePermissions();
+        _scan.CheckedChanged += (_, _) =>
+        {
+            if (_updating || _shown?.Peer == null) return;
+            _client.SetIndependentScan(_shown.Peer, _scan.Checked);
+            UpdateView(true);
+        };
         _copy.Click += (_, _) =>
         {
             try
@@ -199,10 +216,14 @@ internal sealed class CompanionForm : BorderlessAntdWindow, IThemeAware
         }
         bool bound = state.Peer is { Bound: true } peerState && CompanionSettings.ValidBinding(peerState.BindingId);
         _allowMatch.Enabled = _allowSkin.Enabled = !_busy && (waiting || bound);
+        _scan.Enabled = !_busy && bound && state.Peer?.Online == true;
+        _scan.Checked = state.IndependentScan;
+        _scanHint.Text = state.ScanNotice.Length > 0 ? state.ScanNotice :
+            "手机在线时可开启。仅游戏前台定期截取海克斯卡片区，本机识别，断开即关闭。";
         _updating = false;
         _operation.Text = waiting ? (_allowMatch.Checked || _allowSkin.Checked
                 ? "绑定后授予上方选中的权限。手机操作无需再次在电脑确认。"
-                : "请选择这台手机的权限。不开启控制时仅允许查看客户端和匿名记分板。") :
+                : "未开启控制时只可查看状态、匿名记分板和海克斯装备与候选。") :
             state.ControlsUnavailable ? "控制信息暂时不可用，正在重试。请检查中转服务版本和客户端状态。" :
             state.Operation.Length > 0 ? state.Operation :
             !bound ? "收到手机绑定申请后，可分别授权对局和换肤控制。" :

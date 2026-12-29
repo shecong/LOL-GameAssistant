@@ -11,6 +11,17 @@ namespace LOL_GameAssistant.Infrastructure.GameData;
 internal static class GameOcrWorker
 {
     internal const string Switch = "--game-ocr-worker";
+    internal const string WorkerEnvironment = "SC_ASSISTANT_GAME_OCR_WORKER";
+
+    // 子进程参数异常时只能退出。绝不能进入主窗口启动流程并通知现有助手退出。
+    internal static bool TryRunWorker(string[] args, out int exitCode)
+    {
+        exitCode = 2;
+        if (Environment.GetEnvironmentVariable(WorkerEnvironment) != "1" &&
+            !args.Contains(Switch, StringComparer.OrdinalIgnoreCase)) return false;
+        if (args is [Switch]) exitCode = Run();
+        return true;
+    }
     internal enum Operation { Warmup, Augments, ChatWidth }
     internal sealed record Label(int Id, string Name);
     internal sealed record Request(Operation Action, int Width = 0, int Height = 0, int GameWidth = 0,
@@ -51,6 +62,31 @@ internal static class GameOcrWorker
             request.GameHeight is >= 1 and <= 16384 && request.Labels is { Length: > 0 and <= 16384 }) return;
         if (request.Action == Operation.ChatWidth && request.Probe is { Length: > 0 and <= 512 }) return;
         throw new InvalidDataException("OCR 请求无效。");
+    }
+
+    // DX11 帧的最后一字节可能是 0。直接丢弃该字节，按原有 BGR24 管道协议逐行传输。
+    internal static Action<Stream> PrepareOverlayWriter(GameOverlayPixels frame)
+    {
+        int width = frame.Size.Width, height = frame.Size.Height;
+        if (width is < 1 or > 8192 || height is < 1 or > 8192 ||
+            (long)width * height * 4 != frame.Bgrx.Length || frame.Bgrx.Length > NativeGameOverlayBridge.PixelCapacity)
+            throw new AugmentScanException("[OCR-02] 游戏帧字节长度与尺寸不匹配，请重试。");
+        // 在启动进程和发送请求头之前完成检查，防止子进程一直等待不完整的画面。
+        return pipe =>
+        {
+            byte[] row = new byte[width * 3];
+            int offset = 0;
+            for (int y = 0; y < height; y++)
+            {
+                for (int x = 0; x < row.Length; x += 3, offset += 4)
+                {
+                    row[x] = frame.Bgrx[offset];
+                    row[x + 1] = frame.Bgrx[offset + 1];
+                    row[x + 2] = frame.Bgrx[offset + 2];
+                }
+                pipe.Write(row);
+            }
+        };
     }
 
     internal static void TransferBitmap(Stream pipe, Bitmap image, bool sending)

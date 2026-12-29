@@ -17,9 +17,21 @@ Loader 和插件分别比较版本。助手优先选择最新正式版的独立�
 
 sc助手也提供本地内核的五个原生选项：客户端优化、低配模式、静默模式、Riot Client API、不安全模式。勾选自动保存到本地 `bin/config`，完整重启 LOL 客户端后生效；它们独立于“启用视觉功能”总开关。保留原有插件目录及其他内核配置，不需要运行 Pengu 管理前端。不安全模式关闭网页安全限制；兼容本地内核历史配置键 `isecure_mode` 与管理界面键 `insecure_mode`。
 
+## 选人辅助
+
+在 sc助手的「设置 → AI 与推荐 → 选人辅助与符文」中开启选人助手，并保持 Pengu 视觉功能启用。插件和桌面助手需要同时运行。
+
+- **推荐符文** 位于客户端原有符文控件旁。预选或选定英雄后点击按钮，打开助手的符文装备方案窗，确认方案后才会应用。
+- **全队战绩** 在鼠标停留于我方任意英雄头像 1 秒后显示，包含自己。移到其他己方头像可切换高亮。客户端未公开身份时保留匿名显示。此功能独立于行内 KDA 和胜率开关，英雄选择网格仍可查看克制信息。
+- **大乱斗备战席** 在原生英雄头像上标记优先英雄和顺序。识别到原生冷却结束时短暂亮起边框。交换仍由用户点击客户端原有头像，保留原生禁用和冷却状态。
+
+插件未加载、失联或无法识别已启用的选人入口时，助手默认恢复原来的选人伴随窗。空备战席不影响其余入口。
+
 ## 设置与状态通道
 
 sc助手原子写入 `bin/plugins/lol-game-assistant-visuals/settings.json`（遵循本地 `[app] plugins_dir` 配置）。客户端 preload 仅向此插件注入 `visualControl`，通过固定路径、限长的 native 方法读取设置，每秒检查一次。应用后及每 10 秒写入 `runtime.json`，含配置 revision、加载状态、模式、头像/角标数量和壁纸/配置错误。助手只接受 35 秒内的活动状态；心跳不代表所有客户端页面均兼容。
+
+选人辅助使用当局有效的短期 `draft` 配置。插件即时回传入口可用性、悬停席位和打开方案请求，在选人期间每 2 秒刷新一次。席位为 `-1` 表示确认我方但无法确定具体玩家，`null` 表示未悬停。配置过期后自动撤销按钮、悬停监听与备战席标记。
 
 桥接不提供任意文件路径读写。心跳不包含账号令牌、聊天或玩家身份。关闭 sc助手后，文件配置仍保留并由客户端继续使用。未迁移的旧内核仍保留旧面板兼容入口，更新内核后进入直接控制模式。
 
@@ -39,7 +51,7 @@ sc助手原子写入 `bin/plugins/lol-game-assistant-visuals/settings.json`（�
 
 1. 同步更新 `pengu.yml` 的 `version` 和 `index.js` 的 `VERSION`，使用三段数字版本号。保留插件 ID `lol-game-assistant-visuals`。
 2. 在仓库根目录使用 PowerShell 7 运行 `pwsh -NoProfile -File ./PenguPlugin/build-release.ps1`。脚本仅在本地打包，同版本目录已存在时会停止，避免覆盖已有产物。
-3. 以 `0.6.39` 为例，产物位于 `.artifacts/pengu-release/visuals-v0.6.39/`。压缩包 `lol-game-assistant-visuals-v0.6.39.zip` 内的 `lol-game-assistant-visuals/` 目录只含 `index.js`、`pengu.yml`、`README.md` 和 `LICENSE`。同级的 `SHA256SUMS.txt` 记录整个 ZIP 的 SHA-256。
+3. 以 `0.6.40` 为例，产物位于 `.artifacts/pengu-release/visuals-v0.6.40/`。压缩包 `lol-game-assistant-visuals-v0.6.40.zip` 内的 `lol-game-assistant-visuals/` 目录只含 `index.js`、`pengu.yml`、`README.md` 和 `LICENSE`。同级的 `SHA256SUMS.txt` 记录整个 ZIP 的 SHA-256。
 4. 在 [sc_c/PenguLoader](https://gitee.com/sc_c/PenguLoader/releases) 发布标签为 `visuals-vX.Y.Z` 的正式版，将 ZIP 和 `SHA256SUMS.txt` 作为发行附件上传，保留文件名。若与 Loader 共用标签，先将插件校验行合并到该标签的原清单中，保留 Loader 和其他附件的校验行。最终仅上传一份清单，每个文件名只对应一行校验值。
 
 ## 验证

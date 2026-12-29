@@ -52,6 +52,7 @@ public sealed class TclsRenderedLoginTests
         using var font = new Font("Microsoft YaHei UI", 14, GraphicsUnit.Pixel);
         graphics.DrawString("123456789", font, Brushes.White, 6, 1);
         Assert.True(reader.AccountMatches(field, "123456789"));
+        Assert.False(reader.AccountMatches(field, "789"));
         Assert.False(reader.AccountMatches(field, "12345678"));
     }
 

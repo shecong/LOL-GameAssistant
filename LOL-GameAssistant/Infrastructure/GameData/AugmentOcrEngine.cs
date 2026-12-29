@@ -42,7 +42,9 @@ internal sealed class AugmentOcrEngine : IDisposable
     {
         UseDirectionClassification = false, // Game titles are upright.
         LineWorkerCount = 1,
-        DetIntraOpThreads = 2,
+        // 32 位进程限制单次并行工作区，减少网吧机器的内存峰值。
+        DetIntraOpThreads = Environment.Is64BitProcess ? 2 : 1,
+        PreprocessWorkerCount = Environment.Is64BitProcess ? 0 : 1,
         Detector = new PaddleOcrDetectorOptions { Backend = Backend, MaxPooledSessions = 1 },
         Classifier = new PaddleOcrClassifierOptions { Backend = Backend, MaxPooledSessions = 1 },
         Recognizer = new PaddleOcrRecognizerOptions { Backend = Backend, MaxPooledSessions = 1 }

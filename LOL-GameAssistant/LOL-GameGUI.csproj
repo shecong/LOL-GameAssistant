@@ -100,13 +100,10 @@
   <Target Name="RejectInPlacePublish" BeforeTargets="PrepareForPublish" Condition="'$(PublishDir)' != ''">
     <Error Condition="Exists('$(PublishDir)/.update') Or Exists('$(PublishDir)/update-files.txt') Or Exists('$(PublishDir)/unins000.dat')" Text="PublishDir points to a live or unpacked installation. Publish to a separate staging directory; update the installed copy with the complete package." />
   </Target>
-  <Target Name="RemoveLegacyPenguBuildFiles" AfterTargets="Build"
-          Condition="'$(DesignTimeBuild)' != 'true' And '$(TargetDir)' != '' And Exists('$(TargetDir)Tools/PenguPlugin')
-                     And !Exists('$(TargetDir).update') And !Exists('$(TargetDir)update-files.txt') And !Exists('$(TargetDir)unins000.dat')">
+  <Target Name="RemoveLegacyPenguBuildFiles" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true' And '$(TargetDir)' != '' And Exists('$(TargetDir)Tools/PenguPlugin')&#xD;&#xA;                     And !Exists('$(TargetDir).update') And !Exists('$(TargetDir)update-files.txt') And !Exists('$(TargetDir)unins000.dat')">
     <Delete Files="@(_LegacyPenguFile->'$(TargetDir)Tools/PenguPlugin/%(Identity)')" />
   </Target>
-  <Target Name="RemoveLegacyPenguPublishFiles" AfterTargets="Publish" DependsOnTargets="RejectInPlacePublish"
-          Condition="'$(PublishDir)' != '' And Exists('$(PublishDir)/Tools/PenguPlugin')">
+  <Target Name="RemoveLegacyPenguPublishFiles" AfterTargets="Publish" DependsOnTargets="RejectInPlacePublish" Condition="'$(PublishDir)' != '' And Exists('$(PublishDir)/Tools/PenguPlugin')">
     <Delete Files="@(_LegacyPenguFile->'$(PublishDir)/Tools/PenguPlugin/%(Identity)')" />
   </Target>
   <Target Name="ValidatePublishRuntime" BeforeTargets="PrepareForPublish">
@@ -119,7 +116,7 @@
     <Compile Include="../Shared/CompanionProtocol.cs" Link="Companion/CompanionProtocol.cs" />
     <PackageReference Include="FlaUI.UIA3" Version="5.0.0" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" Version="11.0.1" />
-    <PackageReference Include="AntdUI" Version="2.4.24" />
+    <PackageReference Include="AntdUI" Version="2.5.2" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
     <PackageReference Include="System.Management" Version="11.0.1" />
     <PackageReference Include="ZstdSharp.Port" Version="0.9.1" />

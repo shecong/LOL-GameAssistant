@@ -9,7 +9,6 @@ using LOL_GameAssistant.Application.Settings;
 using LOL_GameAssistant.Bootstrap;
 using LOL_GameAssistant.Domain.ChampionSelect;
 using LOL_GameAssistant.Domain.LeagueClient;
-using LOL_GameAssistant.Domain.MatchAnalysis;
 using LOL_GameAssistant.Domain.Matches;
 using LOL_GameAssistant.Domain.Ranked;
 using LOL_GameAssistant.Helper;
@@ -18,10 +17,11 @@ using System.Runtime.InteropServices;
 using Button = AntdUI.Button;
 using Label = AntdUI.Label;
 using Panel = AntdUI.Panel;
+using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
-/// <summary>选人阶段的伴随窗，跟随 LeagueClientUx 窗口移动、缩放和最小化。</summary>
+/// <summary>选人时按需展示我方战绩；Pengu 不可用时保留原来的选人伴随窗。</summary>
 internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAware
 {
     private readonly IChampionSelectService _selection;
@@ -32,59 +32,79 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
     private readonly IRankedStatsService _ranked;
     private readonly IMatchHistoryService _matches;
     private readonly IApplicationSettingsStore _settings;
+    private readonly IGameAssetService? _assets;
+    private MatchRowImages? _portraits;
     private readonly Func<Rectangle?> _clientBounds;
     private readonly Func<bool> _clientTopMost;
     private readonly Func<CancellationToken, Task<string>> _openBuildPicker;
     private Task? _buildEntryTask;
     private IntPtr _clientWindow;
+    private bool _clientWasForeground;
+    private bool _clientWasPinned;
+    private readonly AntdUI.PageHeader _windowHeader;
+    private readonly Panel _toolbar = new() { Dock = DockStyle.Top, Height = 38, Padding = new Padding(10, 0, 5, 0) };
+    private readonly TableLayoutPanel _automation = new()
+    {
+        Dock = DockStyle.Bottom, Height = 32, ColumnCount = 2, RowCount = 1,
+        Padding = new Padding(6, 0, 6, 0)
+    };
+    private bool _hoverOnly;
+    private bool _teamHoverEnabled = true;
+    private bool _companionDismissed;
+    private bool NeedsRoster => _hoverOnly ? _teamHoverEnabled : !_companionDismissed;
+    private int? _hoveredCell;
+    private Point _hoverOrigin;
+    private long _hideAfter;
+    private const int HoverGraceMs = 350;
     private bool _expandOverClient;
     private readonly Button _fold;
     private readonly Button _edgeTab = new()
     {
-        Text = "队友", Name = "companionEdgeTab", BackColor = Color.FromArgb(53, 66, 90),
-        ForeColor = Color.White, Visible = false
+        Name = "companionEdgeTab", Type = AntdUI.TTypeMini.Primary, Visible = false
     };
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 150 };
     private readonly CancellationTokenSource _lifetime = new();
 
-    private readonly ToolTip _ratingTip = new() { AutoPopDelay = 24000, InitialDelay = 350 };
+    private readonly ToolTip _ratingTip = new() { AutoPopDelay = 24000, InitialDelay = 350, ShowAlways = true };
+    private readonly Label _teamTitle = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft };
+    private bool _sizingCards;
     private readonly FlowLayoutPanel _cards = new()
     {
         Dock = DockStyle.Fill,
         FlowDirection = FlowDirection.TopDown,
         WrapContents = false,
         AutoScroll = true,
-        Padding = new Padding(9)
+        Padding = new Padding(8, 4, 8, 4)
     };
 
     private readonly Button _chooseBuild = new()
     {
         Dock = DockStyle.Right,
-        Width = 132,
-        Text = "一键选择符文装备",
-        BackColor = Color.FromArgb(53, 66, 90),
-        ForeColor = Color.White
+        Width = 104,
+        IconSvg = "ThunderboltOutlined",
+        Type = AntdUI.TTypeMini.Primary
     };
 
     private readonly Label _buildStatus = new()
     {
         Dock = DockStyle.Bottom,
-        Height = 36,
+        Height = 26,
         Visible = false,
         ForeColor = Color.LightGray,
         AutoEllipsis = true,
         Padding = new Padding(7, 3, 7, 0)
     };
 
-    private readonly AntdUI.Label _automation = new() { Dock = DockStyle.Bottom, Height = 44, TextMultiLine = true, ForeColor = Color.LightGray };
-    private readonly Panel _mayhemBench = new() { Dock = DockStyle.Bottom, Height = 150, Visible = false, Padding = new Padding(7, 4, 7, 4) };
-    private readonly Label _benchStatus = new() { Dock = DockStyle.Top, Height = 38, ForeColor = Color.White };
+    private readonly Label _autoBan = new() { Dock = DockStyle.Fill, AutoEllipsis = true };
+    private readonly Label _autoPick = new() { Dock = DockStyle.Fill, AutoEllipsis = true };
+    private readonly Panel _mayhemBench = new() { Dock = DockStyle.Bottom, Visible = false, Padding = new Padding(8, 2, 8, 4) };
+    private readonly Label _benchStatus = new() { Dock = DockStyle.Top, Height = 24, AutoEllipsis = true };
     private readonly FlowLayoutPanel _benchChoices = new() { Dock = DockStyle.Fill, AutoScroll = true, WrapContents = true };
     private string _lastBench = "<unloaded>";
     private string _benchMessage = "";
     private bool _swapping;
     private bool _tracking;
-    private bool _loading;
+    private CancellationTokenSource? _rosterRequest;
     private bool _selectionLoading;
     private bool _modeLoading;
     private bool? _isMayhem;
@@ -109,7 +129,8 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
         AppCompositionRoot.ChampionSelectService, AppCompositionRoot.LobbyService,
         AppCompositionRoot.ClientFeatureService, AppCompositionRoot.ChampionCatalog,
         AppCompositionRoot.PlayerProfileService, AppCompositionRoot.RankedStatsService,
-        AppCompositionRoot.MatchHistoryService, AppCompositionRoot.ApplicationSettingsStore)
+        AppCompositionRoot.MatchHistoryService, AppCompositionRoot.ApplicationSettingsStore,
+        assets: AppCompositionRoot.GameAssetService)
     { }
 
     /// <summary>初始化 ChampSelectCompanionForm 的实例状态，并保存传入的依赖或数据。</summary>
@@ -117,7 +138,7 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
         IClientFeatureService features, IChampionCatalog champions, IPlayerProfileService players,
         IRankedStatsService ranked, IMatchHistoryService matches, IApplicationSettingsStore settings,
         Func<Rectangle?>? clientBounds = null, Func<bool>? clientTopMost = null,
-        Func<CancellationToken, Task<string>>? openBuildPicker = null)
+        Func<CancellationToken, Task<string>>? openBuildPicker = null, IGameAssetService? assets = null)
     {
         _selection = selection;
         _lobby = lobby;
@@ -127,55 +148,68 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
         _ranked = ranked;
         _matches = matches;
         _settings = settings;
+        _assets = assets;
         _clientBounds = clientBounds ?? (() => TryGetClientBounds(out var bounds) ? bounds : null);
         _clientTopMost = clientTopMost ?? (() => IsClientWindowTopMost(_clientWindow));
         _openBuildPicker = openBuildPicker ?? (token => Program.GameMain.coachForm.OpenOpggBuildPickerAsync(token, owner: this));
-        Text = "LOL 选人伴随窗";
         AntdWindowChrome.Configure(this, fitWorkingArea: false);
         EnableHitTest = false;
         MinimizeBox = MaximizeBox = false;
         ShowInTaskbar = false;
         TopMost = false;
         StartPosition = FormStartPosition.Manual;
+        SuspendLayout();
+        AutoScaleDimensions = new SizeF(96, 96);
         AutoScaleMode = AutoScaleMode.Dpi;
-        BackColor = Color.FromArgb(22, 27, 39);
-        ForeColor = Color.White;
-        Font = new Font("Microsoft YaHei UI", 9);
+        Font = new Font(UiMetrics.FontFamily, 9);
         Size = new Size(280, 440);
-        _mayhemBench.BackColor = Color.FromArgb(31, 39, 56);
         _mayhemBench.Controls.Add(_benchChoices);
         _mayhemBench.Controls.Add(_benchStatus);
+        _mayhemBench.SizeChanged += (_, _) => FitBench();
+        _mayhemBench.VisibleChanged += (_, _) => FitBench();
+        _cards.ClientSizeChanged += (_, _) => FitCards();
+        _automation.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        _automation.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        _automation.Controls.Add(_autoBan, 0, 0);
+        _automation.Controls.Add(_autoPick, 1, 0);
         Controls.Add(_cards);
         Controls.Add(_mayhemBench);
         Controls.Add(_automation);
         Controls.Add(_buildStatus);
-        var header = new Panel { Dock = DockStyle.Top, Height = 34, BackColor = Color.FromArgb(31, 39, 56) };
-        header.Controls.Add(new AntdUI.Label
-        {
-            Text = "队友 · 近 20 场",
-            Dock = DockStyle.Fill,
-            ForeColor = Color.White,
-            TextAlign = ContentAlignment.MiddleCenter,
-            Font = new Font(Font, FontStyle.Bold)
-        });
-        header.Controls.Add(_chooseBuild);
-        var fold = new Button { Text = "‹", Width = 26, Dock = DockStyle.Left, Visible = false,
-            AccessibleName = "收起队友面板" };
+        _teamTitle.Font = new Font(Font, FontStyle.Bold);
+        _toolbar.Controls.Add(_teamTitle);
+        _toolbar.Controls.Add(_chooseBuild);
+        var fold = new Button { Text = "", Width = 26, Dock = DockStyle.Left, Visible = false, Ghost = true };
         fold.Click += (_, _) => { _expandOverClient = false; SyncClientVisibility(); };
         _edgeTab.Click += (_, _) => { _expandOverClient = true; SyncClientVisibility(); };
-        header.Controls.Add(fold);
+        _toolbar.Controls.Add(fold);
         _fold = fold;
-        Controls.Add(header);
-        var windowHeader = AntdWindowChrome.AddHeader(this, fitWorkingArea: false);
+        Controls.Add(_toolbar);
+        _windowHeader = AntdWindowChrome.AddHeader(this, fitWorkingArea: false);
         Controls.Add(_edgeTab);
         _edgeTab.BringToFront();
-        windowHeader.Name = "companionWindowHeader";
-        windowHeader.Height = 34;
-        windowHeader.Font = new Font("Microsoft YaHei UI", 9F);
+        _windowHeader.Name = "companionWindowHeader";
+        _windowHeader.Height = 34;
+        _windowHeader.ShowIcon = true;
+        _windowHeader.UseTitleFont = false;
+        _windowHeader.UseTextBold = true;
+        _windowHeader.DragMove = false;
+        UpdateCaptions();
+        FormClosing += (_, e) =>
+        {
+            if (e.CloseReason != CloseReason.UserClosing) return;
+            e.Cancel = true;
+            // 只关闭这局的常驻入口，之后 Pengu 恢复仍可查看战绩、打开符文方案。
+            if (!_hoverOnly) _companionDismissed = true;
+            HideCompanion();
+            if (!_hoverOnly) RefreshPanelMode();
+        };
+        _buildStatus.TextChanged += (_, _) => _ratingTip.SetToolTip(_buildStatus, _buildStatus.Text);
         _chooseBuild.Click += async (_, _) => await ChooseBuildAsync();
         _timer.Tick += async (_, _) => await RefreshAsync();
         UiLanguage.Changed += LanguageChanged;
         UiTheme.Apply(this);
+        ResumeLayout(true);
         Disposed += (_, _) =>
         {
             _lifetime.Cancel();
@@ -183,6 +217,7 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
             _trackingCancellation?.Dispose();
             UiLanguage.Changed -= LanguageChanged;
             _timer.Dispose();
+            _portraits?.Dispose();
             _ratingTip.Dispose();
             _lifetime.Dispose();
         };
@@ -203,25 +238,116 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
     }
 
     /// <summary>启动当前对象的持续跟踪流程。</summary>
-    public void StartTracking()
+    public void StartTracking() => StartTracking(hoverOnly: false);
+
+    internal void StartTracking(bool hoverOnly)
     {
         if (IsDisposed || _tracking) return;
         _trackingGeneration++;
         _trackingCancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _companionDismissed = false;
+        ConfigureMode(hoverOnly);
         _buildEntryTask = null;
         _chooseBuild.Enabled = true;
         _buildStatus.Visible = false;
-        _loading = _selectionLoading = _modeLoading = _swapping = false;
+        _selectionLoading = _modeLoading = _swapping = false;
         _isMayhem = null;
         _isAram = false;
+        _analysisQueueId = 0;
+        _analysisMode = "";
+        if (_assets != null) _portraits = new MatchRowImages(_assets, () => _cards.Invalidate(true));
+        ShowRosterStatus();
         _lastSelection = null;
         _lastRefresh = _lastAllyRefresh = _nextModeRefresh = DateTimeOffset.MinValue;
         _tracking = true;
         RuntimeDiagnostics.Report("选人伴随窗", "跟踪中", "开关已启用，正在定位客户端窗口");
         _timer.Start();
-        _ = RefreshSelectionAsync();
-        _ = ResolveBenchModeAsync();
+        if (NeedsRoster)
+        {
+            _ = RefreshSelectionAsync();
+            _ = ResolveBenchModeAsync();
+        }
         _ = RefreshAsync();
+    }
+
+    private void ConfigureMode(bool hoverOnly)
+    {
+        _hoverOnly = hoverOnly;
+        _windowHeader.ShowButton = !hoverOnly;
+        _toolbar.Visible = _automation.Visible = !hoverOnly;
+        _edgeTab.Visible = _fold.Visible = _mayhemBench.Visible = _buildStatus.Visible = false;
+        _lastBench = "<unloaded>";
+        if (hoverOnly) ControlLifetime.ClearAndDispose(_benchChoices);
+        UpdateCaptions();
+    }
+
+    /// <summary>仅启用客户端符文或备战席时，不在后台额外加载整队资料。</summary>
+    internal void SetTeamHoverEnabled(bool enabled)
+    {
+        if (IsDisposed || _teamHoverEnabled == enabled) return;
+        _teamHoverEnabled = enabled;
+        if (!_tracking || !_hoverOnly) return;
+        HideCompanion();
+        RefreshPanelMode();
+    }
+
+    /// <summary>同一局内切换 Pengu 和兼容入口，保留选人快照及已打开的方案窗。</summary>
+    internal void SetHoverMode(bool hoverOnly)
+    {
+        if (!_tracking || IsDisposed || _hoverOnly == hoverOnly) return;
+        HideCompanion();
+        ConfigureMode(hoverOnly);
+        RefreshPanelMode();
+    }
+
+    private void RefreshPanelMode()
+    {
+        if (!NeedsRoster)
+        {
+            _lastRoster = "";
+            _rosterRequest?.Cancel();
+            ControlLifetime.ClearAndDispose(_cards);
+            return;
+        }
+        UpdatePinStatus();
+        _lastAllyRefresh = DateTimeOffset.MinValue;
+        if (_lastSelection != null)
+        {
+            RenderMayhemBench(_lastSelection);
+            _ = RefreshAlliesAsync(_lastSelection);
+        }
+        else if (_cards.Controls.Count == 0) ShowRosterStatus();
+        SyncClientVisibility();
+    }
+
+    /// <summary>Pengu 已在头像上计时。-1 代表确认在我方区域但无法确定成员，null 代表移出。</summary>
+    internal void SetHoveredCell(int? cellId)
+    {
+        if (!_tracking || IsDisposed || !_hoverOnly || !_teamHoverEnabled || _buildEntryTask != null) return;
+        if (!cellId.HasValue)
+        {
+            if (_hoveredCell.HasValue && _hideAfter == 0)
+            {
+                _hideAfter = Environment.TickCount64 + HoverGraceMs;
+                _timer.Interval = 50;
+            }
+            return;
+        }
+        if (!_hoveredCell.HasValue) _hoverOrigin = Cursor.Position;
+        _hoveredCell = cellId;
+        _hideAfter = 0;
+        _timer.Interval = 150;
+        if (SyncClientVisibility()) HighlightHoveredMember();
+    }
+
+    private void HighlightHoveredMember()
+    {
+        foreach (var card in _cards.Controls.OfType<CompanionAllyCard>())
+        {
+            bool selected = _hoveredCell is >= 0 && card.CellId == _hoveredCell;
+            card.SetHighlighted(selected);
+            if (selected && Visible) _cards.ScrollControlIntoView(card);
+        }
     }
 
     /// <summary>停止持续跟踪并清理未完成的工作。</summary>
@@ -236,17 +362,23 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
         _trackingCancellation?.Cancel();
         _trackingCancellation?.Dispose();
         _trackingCancellation = null;
+        _rosterRequest = null;
         _lastSelection = null;
         _timer.Stop();
         _lastRoster = "";
         _lastBench = "<unloaded>";
         _benchMessage = "";
+        _autoBan.Text = _autoPick.Text = "";
+        _autoBan.Prefix = _autoPick.Prefix = "";
         _mayhemBench.Visible = false;
         ControlLifetime.ClearAndDispose(_benchChoices);
+        ControlLifetime.ClearAndDispose(_cards);
+        _portraits?.Dispose();
+        _portraits = null;
         _buildStatus.Visible = false;
         _lastRosterDataAt = DateTimeOffset.MinValue;
-        TopMost = false;
-        Hide();
+        HideCompanion();
+        _clientWindow = IntPtr.Zero;
     }
 
     /// <summary>语言变化后刷新依赖本地化文本的界面。</summary>
@@ -256,17 +388,90 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
         _lastRoster = "";
         _lastBench = "<unloaded>";
         _benchMessage = "";
-        _chooseBuild.Text = UiLanguage.IsEnglish ? "Runes & items" : "一键选择符文装备";
+        UpdateCaptions();
         _buildStatus.Visible = false;
-        _lastRefresh = DateTimeOffset.MinValue;
+        _lastAllyRefresh = _lastRefresh = DateTimeOffset.MinValue;
+        if (_tracking && _lastSelection == null) ShowRosterStatus();
         if (_lastSelection != null) RenderMayhemBench(_lastSelection);
         if (_tracking) _ = RefreshAsync();
+    }
+
+    private void UpdateCaptions()
+    {
+        bool en = UiLanguage.IsEnglish;
+        Text = _hoverOnly ? (en ? "Team stats" : UiLanguage.T("我方战绩"))
+            : (en ? "Draft" : UiLanguage.T("选人助手"));
+        UpdatePinStatus();
+        _teamTitle.Text = en ? "Team" : UiLanguage.T("队友近况");
+        _chooseBuild.Text = en ? "Builds" : UiLanguage.T("符文装备");
+        _chooseBuild.AccessibleName = en ? "Choose runes and items" : UiLanguage.T("一键选择符文装备");
+        _ratingTip.SetToolTip(_chooseBuild, _chooseBuild.AccessibleName);
+        _fold.AccessibleName = en ? "Collapse team panel" : UiLanguage.T("收起队友面板");
+        _edgeTab.Text = en ? "Team" : UiLanguage.T("队友");
+        _edgeTab.AccessibleName = en ? "Expand team panel" : UiLanguage.T("展开队友面板");
+    }
+
+    private void ShowRosterStatus(string? message = null)
+    {
+        ControlLifetime.ClearAndDispose(_cards);
+        _cards.Controls.Add(new Label
+        {
+            Text = message ?? (UiLanguage.IsEnglish ? "Waiting for teammates…" : UiLanguage.T("等待客户端提供队友信息…")),
+            TextAlign = ContentAlignment.MiddleCenter, ForeColor = UiTheme.Palette.TextSecondary,
+            AutoEllipsis = true
+        });
+        FitCards();
+    }
+
+    private void FitCards()
+    {
+        int count = _cards.Controls.Count;
+        if (_sizingCards || count == 0 || _cards.ClientSize.Width < LogicalToDeviceUnits(140)) return;
+        _sizingCards = true;
+        _cards.SuspendLayout();
+        try
+        {
+            int gap = LogicalToDeviceUnits(4);
+            int available = _cards.Height - _cards.Padding.Vertical - (count - 1) * gap;
+            int height = Math.Clamp(available / count, LogicalToDeviceUnits(62), LogicalToDeviceUnits(90));
+            // 滚动条显示时 ClientSize 会再次变化，按外宽一次算好可用区域。
+            int width = _cards.Width - _cards.Padding.Horizontal;
+            if (height * count > available) width -= SystemInformation.GetVerticalScrollBarWidthForDpi(DeviceDpi);
+            for (int i = 0; i < count; i++)
+            {
+                var card = _cards.Controls[i];
+                card.Margin = new Padding(0, 0, 0, i < count - 1 ? gap : 0);
+                card.Size = new Size(width, height);
+            }
+        }
+        finally { _cards.ResumeLayout(); _sizingCards = false; }
+    }
+
+    private void UpdateAutomation()
+    {
+        var config = _settings.Load();
+        bool en = UiLanguage.IsEnglish;
+        void ShowSetting(Label label, string title, bool enabled, List<string> champions)
+        {
+            string value = !enabled ? (en ? "Off" : UiLanguage.T("关闭"))
+                : champions.Count == 0 ? (en ? "Unset" : UiLanguage.T("未设置"))
+                : string.Join(en ? ", " : "、", champions);
+            label.Prefix = title + "  ";
+            label.Text = value;
+            label.Tag = enabled;
+            label.ForeColor = enabled ? UiTheme.Palette.Accent : UiTheme.Palette.TextSecondary;
+            _ratingTip.SetToolTip(label, label.Prefix + value);
+        }
+        ShowSetting(_autoBan, en ? "Auto ban" : UiLanguage.T("自动禁用"), config.AutoBan, config.BanChampions);
+        ShowSetting(_autoPick, en ? "Auto pick" : UiLanguage.T("自动选用"), config.AutoPick, config.PickChampions);
     }
 
     /// <summary>异步刷新当前服务或界面负责的数据。</summary>
     private async Task RefreshAsync()
     {
-        if (!SyncClientVisibility()) return;
+        // 悬浮模式不打开窗口也预取本局资料，头像悬停后即可显示。
+        if (!_tracking || IsDisposed || !NeedsRoster || _buildEntryTask != null) return;
+        if (!SyncClientVisibility() && !_hoverOnly) return;
         if (!_modeLoading && _isMayhem == null && DateTimeOffset.UtcNow >= _nextModeRefresh)
             _ = ResolveBenchModeAsync();
         if (_lastSelection != null) _ = RefreshAlliesAsync(_lastSelection);
@@ -310,8 +515,19 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
         _selectionRevision++;
         var previous = _lastSelection;
         _lastSelection = selection;
-        if (previous != null && !previous.MyTeam.Select(m => m.ChampionId).SequenceEqual(selection.MyTeam.Select(m => m.ChampionId)))
-            RefreshPerformanceRatings();
+        if (!NeedsRoster) return;
+        if (previous == null || previous.LocalPlayerCellId != selection.LocalPlayerCellId ||
+            !previous.MyTeam.Select(m => (m.CellId, m.Puuid)).SequenceEqual(selection.MyTeam.Select(m => (m.CellId, m.Puuid))))
+            _lastAllyRefresh = DateTimeOffset.MinValue;
+        if (_hoverOnly && previous?.MyTeam.Count != selection.MyTeam.Count) UpdatePinStatus();
+        foreach (var card in _cards.Controls.OfType<CompanionAllyCard>())
+        {
+            var member = selection.MyTeam.FirstOrDefault(m => m.CellId == card.CellId && m.Puuid == card.Puuid);
+            if (member == null) continue;
+            int champion = card.ChampionId;
+            card.UpdatePick(member, _champions);
+            if (card.ChampionId != champion && card.Tag is Action refresh) refresh();
+        }
         if (!HighPerformance) _lastRefresh = DateTimeOffset.UtcNow;
         if (previous == null || !previous.BenchChampionIds.SequenceEqual(selection.BenchChampionIds))
             RenderMayhemBench(selection);
@@ -321,63 +537,66 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
     /// <summary>读取队友信息并更新队友卡片。</summary>
     private async Task RefreshAlliesAsync(ChampionSelectionSnapshot selection)
     {
-        if (!_tracking || IsDisposed || _loading ||
+        if (!_tracking || IsDisposed || !NeedsRoster ||
             DateTimeOffset.UtcNow - _lastAllyRefresh < TimeSpan.FromSeconds(HighPerformance ? 1 : 4)) return;
         _lastAllyRefresh = DateTimeOffset.UtcNow;
-        _loading = true;
         int languageRevision = _languageRevision;
         int generation = _trackingGeneration;
+        CancellationTokenSource? request = null;
         try
         {
-            string roster = $"{_analysisQueueId}:{_analysisMode}:{selection.LocalPlayerCellId}:" +
+            string roster = $"{_hoverOnly}:{_analysisQueueId}:{_analysisMode}:{selection.LocalPlayerCellId}:" +
                 string.Join("|", selection.MyTeam.Select(member => $"{member.CellId}:{member.Puuid}"));
             if (roster == _lastRoster && _cards.Controls.Count > 0 &&
-                DateTimeOffset.UtcNow - _lastRosterDataAt < TimeSpan.FromSeconds(HighPerformance ? 30 : 60)) return;
+                (_rosterRequest != null || DateTimeOffset.UtcNow - _lastRosterDataAt < TimeSpan.FromSeconds(HighPerformance ? 30 : 60))) return;
+            // 切换模式时不能被上一批网络请求阻塞，也不能让上一批结果覆盖新的卡片。
             _lastRoster = roster;
-            var config = _settings.Load();
-            _automation.Text = UiLanguage.IsEnglish
-                ? $"Auto ban: {(config.AutoBan ? string.Join(", ", config.BanChampions.Take(2)) : "Off")}\n" +
-                  $"Auto pick: {(config.AutoPick ? string.Join(", ", config.PickChampions.Take(2)) : "Off")}"
-                : $"自动禁用：{(config.AutoBan ? string.Join("、", config.BanChampions.Take(2)) : "关闭")}\n" +
-                  $"自动选用：{(config.AutoPick ? string.Join("、", config.PickChampions.Take(2)) : "关闭")}";
-            var allies = selection.MyTeam
-                .Where(member => member.CellId != selection.LocalPlayerCellId)
-                .Take(4).ToArray();
+            _rosterRequest?.Cancel();
+            _rosterRequest = request = CancellationTokenSource.CreateLinkedTokenSource(_trackingCancellation!.Token);
+            var token = request.Token;
+            if (!_hoverOnly) UpdateAutomation();
+            var allies = _hoverOnly ? selection.MyTeam.ToArray() :
+                selection.MyTeam.Where(member => member.CellId != selection.LocalPlayerCellId).Take(4).ToArray();
+            if (allies.Length == 0)
+            {
+                ShowRosterStatus();
+                _lastRosterDataAt = DateTimeOffset.UtcNow;
+                return;
+            }
             _cards.SuspendLayout();
-            var cards = new List<AntdUI.Label>();
+            var cards = new List<CompanionAllyCard>();
             try
             {
-                _ratingTip.RemoveAll();
                 ControlLifetime.ClearAndDispose(_cards);
                 foreach (var ally in allies)
                 {
-                    var card = new AntdUI.Label
-                    {
-                        Text = UiLanguage.T("队友资料加载中…"),
-                        Width = Math.Max(200, _cards.ClientSize.Width - 20),
-                        Height = 106,
-                        Padding = new Padding(8),
-                        Margin = new Padding(0, 0, 0, 5),
-                        BackColor = UiTheme.Palette.SurfaceRaised,
-                        ForeColor = UiTheme.Palette.TextPrimary,
-                        TextMultiLine = true,
-                        TextAlign = ContentAlignment.TopLeft
-                    };
+                    var card = new CompanionAllyCard(ally, cards.Count + 1, _ratingTip, _portraits,
+                        isSelf: ally.CellId == selection.LocalPlayerCellId);
+                    card.UpdatePick(ally, _champions);
                     cards.Add(card);
                     _cards.Controls.Add(card);
                 }
+                FitCards();
             }
             finally { _cards.ResumeLayout(); }
-            await Task.WhenAll(allies.Select((ally, index) => LoadAllyAsync(ally, cards[index], text =>
-            {
-                if (IsCurrentTracking(generation) && roster == _lastRoster && languageRevision == _languageRevision && !cards[index].IsDisposed)
-                    cards[index].Text = text;
-            })));
-            if (IsCurrentTracking(generation) && roster == _lastRoster) _lastRosterDataAt = DateTimeOffset.UtcNow;
+            if (_hoverOnly) HighlightHoveredMember();
+            await Task.WhenAll(cards.Select(card => LoadAllyAsync(card, token,
+                () => !token.IsCancellationRequested && IsCurrentTracking(generation) &&
+                    roster == _lastRoster && languageRevision == _languageRevision && !card.IsDisposed)));
+            if (IsCurrentTracking(generation) && !token.IsCancellationRequested && roster == _lastRoster)
+                _lastRosterDataAt = DateTimeOffset.UtcNow;
         }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
-        catch (Exception ex) { if (IsCurrentTracking(generation)) _automation.Text = UiLanguage.T($"队友数据暂不可用：{ex.Message}"); }
-        finally { if (generation == _trackingGeneration) _loading = false; }
+        catch (Exception ex)
+        {
+            if (!IsCurrentTracking(generation) || request?.IsCancellationRequested == true) return;
+            RuntimeDiagnostics.WriteException(ex);
+            ShowRosterStatus(UiLanguage.IsEnglish ? "Team data unavailable" : UiLanguage.T("队友数据暂不可用"));
+        }
+        finally
+        {
+            if (ReferenceEquals(request, _rosterRequest)) _rosterRequest = null;
+            request?.Dispose();
+        }
     }
 
     /// <summary>确认当前队列是否支持大乱斗备选英雄功能。</summary>
@@ -403,7 +622,12 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
             _isMayhem = queueId is 2400 or 3270 || mode.StartsWith("KIWI", StringComparison.OrdinalIgnoreCase);
             _isAram = queueId == 450 || string.Equals(mode, "ARAM", StringComparison.OrdinalIgnoreCase);
             _lastBench = "<unloaded>";
-            if (_lastSelection != null) RenderMayhemBench(_lastSelection);
+            if (_lastSelection != null)
+            {
+                RenderMayhemBench(_lastSelection);
+                _lastAllyRefresh = DateTimeOffset.MinValue;
+                _ = RefreshAlliesAsync(_lastSelection);
+            }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
@@ -423,6 +647,7 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
     /// <summary>展示海克斯大乱斗备选英雄及交换状态。</summary>
     private void RenderMayhemBench(ChampionSelectionSnapshot selection)
     {
+        if (_hoverOnly) return;
         int[] ids = selection.BenchChampionIds.Where(id => id > 0).Distinct().ToArray();
         // 模式尚在读取时，只要客户端提供了备战英雄就先显示，避免额外的网络等待。
         bool showBench = _isMayhem == true || _isAram || (_isMayhem == null && ids.Length > 0);
@@ -436,23 +661,16 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
         string signature = string.Join(",", ids);
         if (signature == _lastBench) return;
         _lastBench = signature;
-        string title = UiLanguage.IsEnglish
-            ? $"{(_isMayhem == true ? "Hex Brawl" : _isAram ? "ARAM" : "Bench")} · available champions ({ids.Length})"
-            : $"{(_isMayhem == true ? "海克斯大乱斗" : _isAram ? "极地大乱斗" : "备战席")} · 可交换英雄（{ids.Length}）";
-        _benchStatus.Text = string.IsNullOrEmpty(_benchMessage) ? title : $"{title}\n{_benchMessage}";
+        bool en = UiLanguage.IsEnglish;
+        string title = ids.Length == 0
+            ? (en ? "Bench · No champions available" : UiLanguage.T("备战席 · 暂无可交换英雄"))
+            : (en ? $"Bench · {ids.Length} available" : UiLanguage.T($"备战席 · {ids.Length} 位可交换"));
+        _benchStatus.Text = string.IsNullOrEmpty(_benchMessage) ? title : _benchMessage;
+        _ratingTip.SetToolTip(_benchStatus, string.IsNullOrEmpty(_benchMessage) ? title : $"{title}\n{_benchMessage}");
         _benchChoices.SuspendLayout();
         try
         {
             ControlLifetime.ClearAndDispose(_benchChoices);
-            if (ids.Length == 0)
-            {
-                _benchChoices.Controls.Add(new Label
-                {
-                    AutoSize = true,
-                    ForeColor = UiTheme.Palette.TextSecondary,
-                    Text = UiLanguage.IsEnglish ? "No bench champions available" : "当前没有可交换的备战英雄"
-                });
-            }
             foreach (int id in ids)
             {
                 string name = _champions.GetDisplayName(id);
@@ -461,8 +679,11 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
                     AutoSize = true,
                     Text = string.IsNullOrWhiteSpace(name) ? id.ToString() : name,
                     Tag = id,
-                    Margin = new Padding(2),
+                    Margin = new Padding(LogicalToDeviceUnits(1)),
+                    Radius = 6,
                     BackColor = UiTheme.Palette.SurfaceMuted,
+                    DefaultBack = UiTheme.Palette.SurfaceMuted,
+                    DefaultBorderColor = UiTheme.Palette.Border,
                     ForeColor = UiTheme.Palette.TextPrimary
                 };
                 button.Click += async (_, _) => await SwapBenchChampionAsync(id);
@@ -470,6 +691,17 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
             }
         }
         finally { _benchChoices.ResumeLayout(); }
+        FitBench();
+    }
+
+    private void FitBench()
+    {
+        if (_lastBench == "<unloaded>") return;
+        int width = _mayhemBench.ClientSize.Width - _mayhemBench.Padding.Horizontal;
+        if (width <= 0) return;
+        int choicesHeight = _benchChoices.Controls.Count == 0 ? 0 :
+            Math.Min(_benchChoices.GetPreferredSize(new Size(width, 0)).Height, LogicalToDeviceUnits(72));
+        _mayhemBench.Height = _mayhemBench.Padding.Vertical + _benchStatus.Height + choicesHeight;
     }
 
     /// <summary>请求将指定备选英雄交换为当前英雄。</summary>
@@ -526,13 +758,16 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
         try
         {
             _chooseBuild.Enabled = false;
-            _buildStatus.Visible = true;
+            _buildStatus.Visible = !_hoverOnly;
             _buildStatus.Text = UiLanguage.IsEnglish ? "Loading current build options…" : "正在获取当前模式的符文装备方案…";
-            TopMost = false;
-            Hide();
+            HideCompanion();
             RuntimeDiagnostics.Report("选人配置入口", "已打开", $"选人周期 {generation}");
             string result = await _openBuildPicker(token);
-            if (IsCurrentTracking(generation) && !token.IsCancellationRequested) _buildStatus.Text = UiLanguage.T(result);
+            if (IsCurrentTracking(generation) && !token.IsCancellationRequested)
+            {
+                _buildStatus.Text = UiLanguage.T(result);
+                if (_hoverOnly) RuntimeDiagnostics.Report("选人配置入口", "方案结果", _buildStatus.Text);
+            }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
@@ -561,65 +796,78 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
     }
 
     /// <summary>加载单名队友的资料和近期表现信息。</summary>
-    private async Task<string> LoadAllyAsync(ChampionSelectionMember member, Label card, Action<string>? update = null)
+    private async Task LoadAllyAsync(CompanionAllyCard card, CancellationToken token, Func<bool> current)
     {
-        if (string.IsNullOrWhiteSpace(member.Puuid)) return UiLanguage.IsEnglish
-            ? "Anonymous ally\nWaiting for client data" : "未公开身份的队友\n等待客户端提供资料";
-        string name = UiLanguage.IsEnglish ? "Ally" : "队友";
-        string rank = UiLanguage.IsEnglish ? "Rank unavailable" : "段位未获取";
-        string recent = UiLanguage.IsEnglish ? "Recent matches unavailable" : "近期战绩未获取";
-        void Publish() => update?.Invoke($"{name}\n{rank}\n{recent}");
+        string puuid = card.Puuid;
+        if (!card.HasPuuid)
+        {
+            // 匿名队友只展示公开的选人信息；仅本人的空槽位可用登录账户补齐。
+            if (!card.IsSelf) return;
+            try
+            {
+                var self = await _players.GetCurrentAsync(token);
+                if (!current()) return;
+                puuid = self?.Puuid ?? "";
+                card.SetName(self?.RiotId);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+            catch (Exception) { puuid = ""; }
+            if (!current()) return;
+            if (string.IsNullOrWhiteSpace(puuid))
+            {
+                card.SetStatus(UiLanguage.IsEnglish ? "Your stats are unavailable" : UiLanguage.T("个人战绩暂不可用"));
+                return;
+            }
+        }
         async Task ProfileAsync()
         {
-            try { var profile = await _players.GetByPuuidAsync(member.Puuid); name = profile?.RiotId ?? name; }
-            catch { }
-            Publish();
+            if (!card.HasPuuid) return;
+            try
+            {
+                var profile = await _players.GetByPuuidAsync(puuid, token);
+                if (current()) card.SetName(profile?.RiotId);
+            }
+            catch (Exception) { /* 资料不可用时仍保留楼层、英雄和独立加载的战绩。 */ }
         }
         async Task RankAsync()
         {
-            try
-            {
-                RankedOverview? overview = await _ranked.GetAsync(member.Puuid);
-                rank = RankedDisplayFormatter.FormatSoloQueue(overview?.GetQueue(RankedQueues.Solo5x5), UiLanguage.IsEnglish);
-            }
-            catch { }
-            Publish();
+            RankedOverview? overview = null;
+            try { overview = await _ranked.GetAsync(puuid, isCurrentUser: card.IsSelf, cancellationToken: token); }
+            catch (Exception) { /* 无段位信息时使用占位文案。 */ }
+            if (current()) card.SetRank(overview?.GetQueue(RankedQueues.Solo5x5));
         }
         async Task HistoryAsync()
         {
-            if (_analysisQueueId == 0 && string.IsNullOrWhiteSpace(_analysisMode)) { recent = UiLanguage.T("等待模式信息"); Publish(); return; }
+            if (_analysisQueueId == 0 && string.IsNullOrWhiteSpace(_analysisMode))
+            {
+                if (current()) card.SetStatus(UiLanguage.IsEnglish ? "Waiting for game mode" : UiLanguage.T("等待模式信息"));
+                return;
+            }
             try
             {
                 var session = PlayerHistorySession.Key;
-                var snapshot = await PlayerHistoryRepository.For(_matches).GetBatchAsync(member.Puuid,
-                    _trackingCancellation?.Token ?? CancellationToken.None, limit: MatchDataPolicy.LiveSummaryLimit);
-                if (card.IsDisposed || !snapshot.Available || snapshot.Data is not { } history) return;
-                card.Tag = (Action)UpdateRating;
-                UpdateRating();
-                void UpdateRating()
+                var snapshot = await PlayerHistoryRepository.For(_matches).GetBatchAsync(puuid,
+                    token, limit: MatchDataPolicy.LiveSummaryLimit);
+                if (!current()) return;
+                if (snapshot.Available && snapshot.Data is { } history)
                 {
-                    if (card.IsDisposed || IsDisposed || !_tracking || session != PlayerHistorySession.Key) return;
-                    int champion = _lastSelection?.MyTeam.FirstOrDefault(m => m.Puuid == member.Puuid)?.ChampionId ?? member.ChampionId;
-                    var assessment = PlayerAnalysisCoordinator.Analyze(history, member.Puuid, _analysisQueueId, _analysisMode,
-                        LolGameModeNames.GetModeText(_analysisQueueId.ToString(), _analysisMode), champion).Assessment;
-                    bool en = UiLanguage.IsEnglish;
-                    string rate = assessment.HasWinRate ? $"{assessment.WinRate:0.#}%" : "—";
-                    string kda = assessment.SampleSize > 0 ? ChampSelectKdaAnnouncementBuilder.FormatKda(assessment.Kda) : "—";
-                    string grade = UiLanguage.T(RecentPerformanceLabelFormatter.GetText(assessment));
-                    if (assessment.HasEnoughSample) grade += $" {assessment.Score}";
-                    string scope = assessment.UsesAllModes ? (en ? "All modes" : "全模式参考") :
-                        (en ? $"{assessment.SampleSize} games" : $"同模式{assessment.SampleSize}场");
-                    string tag = assessment.Tags.Count > 0 ? " · " + UiLanguage.T(assessment.Tags[0]) : "";
-                    recent = $"KDA {kda} · {(en ? "WR" : "胜率")} {rate}\n{grade} · {scope}{tag}";
-                    _ratingTip.SetToolTip(card, en ? assessment.EnglishDetail : assessment.Detail);
-                    Publish();
+                    void UpdateRating()
+                    {
+                        if (!current() || session != PlayerHistorySession.Key) return;
+                        var assessment = PlayerAnalysisCoordinator.Analyze(history, puuid, _analysisQueueId, _analysisMode,
+                            LolGameModeNames.GetModeText(_analysisQueueId.ToString(), _analysisMode), card.ChampionId).Assessment;
+                        card.SetRating(assessment);
+                    }
+                    UpdateRating();
+                    card.Tag = (Action)UpdateRating;
+                    return;
                 }
             }
-            catch { }
-            Publish();
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+            catch (Exception) { /* 保留已加载的身份与段位。 */ }
+            if (current()) card.SetStatus(UiLanguage.IsEnglish ? "Recent matches unavailable" : UiLanguage.T("近期战绩未获取"));
         }
         await Task.WhenAll(ProfileAsync(), RankAsync(), HistoryAsync());
-        return $"{name}\n{rank}\n{recent}";
     }
 
     /// <summary>根据客户端窗口位置调整伴随窗的位置。</summary>
@@ -647,14 +895,56 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
             Math.Clamp(y, work.Top, work.Bottom - h), w, h);
     }
 
+    /// <summary>优先靠近我方头像一侧，横向没有空间时避开触发点，始终保留可读面板。</summary>
+    internal static Rectangle HoverBounds(Rectangle client, Rectangle work, int dpi, int members, Point origin)
+    {
+        int Px(int value) => (int)Math.Round(value * dpi / 96d);
+        int width = Math.Min(Px(300), work.Width);
+        int height = Math.Min(Px(38 + 84 * Math.Clamp(members, 1, 6)), work.Height);
+        int left = client.Left - work.Left, right = work.Right - client.Right;
+        int x, y = client.Top + (client.Height - height) / 2;
+        if (Math.Max(left, right) >= Px(224))
+        {
+            bool onLeft = left >= Px(224) && (right < Px(224) || origin.X <= client.Left + client.Width / 2);
+            width = Math.Min(width, onLeft ? left : right);
+            x = onLeft ? client.Left - width : client.Right;
+        }
+        else if (client.Top - work.Top >= height || work.Bottom - client.Bottom >= height)
+        {
+            x = client.Left;
+            y = client.Top - work.Top >= height ? client.Top - height : client.Bottom;
+        }
+        else
+        {
+            // 满屏时不折叠成按钮，也不跟随光标移动，便于从头像移入卡片查看详情。
+            int anchor = client.Contains(origin) ? origin.X : client.Left;
+            x = anchor < work.Left + work.Width / 2
+                ? Math.Max(client.Left + client.Width / 5, anchor + Px(48))
+                : Math.Min(client.Right - client.Width / 5, anchor - Px(48)) - width;
+        }
+        return new Rectangle(Math.Clamp(x, work.Left, work.Right - width),
+            Math.Clamp(y, work.Top, work.Bottom - height), width, height);
+    }
+
     private void FollowClient(Rectangle client)
     {
         Rectangle work = Screen.FromRectangle(client).WorkingArea;
+        if (_hoverOnly)
+        {
+            var panel = HoverBounds(client, work, DeviceDpi, _lastSelection?.MyTeam.Count ?? 1, _hoverOrigin);
+            if (Bounds != panel) Bounds = panel;
+            return;
+        }
         var target = CompanionBounds(client, work, DeviceDpi);
         // A maximised client leaves no docking space: keep an explicit edge entry instead
         // of covering the draft. Preserve the user's expansion until the end of the draft.
         bool overlap = target.IntersectsWith(client);
         _fold.Visible = overlap;
+        if (overlap)
+        {
+            string icon = target.Left == work.Left ? "LeftOutlined" : "RightOutlined";
+            if (_fold.IconSvg != icon) _fold.IconSvg = icon;
+        }
         bool folded = overlap && !_expandOverClient;
         if (folded)
         {
@@ -665,16 +955,7 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
         }
         _edgeTab.Visible = folded;
         if (Bounds != target) Bounds = target;
-        if (folded)
-        {
-            _edgeTab.Bounds = ClientRectangle;
-            _edgeTab.BringToFront();
-            return;
-        }
-        int width = target.Width;
-        float fontSize = Math.Clamp(width * 96f / DeviceDpi / 34f, 8f, 10f);
-        if (Math.Abs(Font.Size - fontSize) > 0.25f) Font = new Font("Microsoft YaHei UI", fontSize);
-        foreach (Control card in _cards.Controls) card.Width = Math.Max(200, _cards.ClientSize.Width - 20);
+        if (folded && _edgeTab.Bounds != ClientRectangle) _edgeTab.Bounds = ClientRectangle;
     }
 
     /// <summary>根据客户端是否可见决定伴随窗的显示状态。</summary>
@@ -683,21 +964,97 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
         if (!_tracking || IsDisposed) return false;
         // 方案窗独立接收输入；在入口请求结束前不跟随、显示或置顶伴随窗。
         if (_buildEntryTask != null) return false;
+        if (_hoverOnly)
+        {
+            if (_hoveredCell == null) return false;
+            if (_hideAfter != 0)
+            {
+                // 跨越客户端和桌面窗口时，浏览器提前发出移出事件。鼠标在卡片内时保留当前高亮。
+                long now = Environment.TickCount64;
+                if (Visible && Bounds.Contains(Cursor.Position)) _hideAfter = now + HoverGraceMs;
+                else if (now >= _hideAfter)
+                {
+                    HideCompanion();
+                    return false;
+                }
+            }
+        }
+        else if (_companionDismissed) return false;
         Rectangle? client = _clientBounds();
         if (client == null)
         {
             RuntimeDiagnostics.Report("选人伴随窗", "等待窗口", "客户端窗口未找到、已隐藏、最小化或不在当前桌面");
-            TopMost = false;
-            if (Visible) Hide();
+            HideCompanion();
+            return false;
+        }
+        var foreground = GetForegroundWindow();
+        bool active = _clientWindow != IntPtr.Zero &&
+            (foreground == _clientWindow || GetAncestor(foreground, 3 /* GA_ROOTOWNER */) == _clientWindow);
+        if (_hoverOnly && _clientWindow != IntPtr.Zero && !active)
+        {
+            HideCompanion();
             return false;
         }
         FollowClient(client.Value);
-        // 前台焦点与系统置顶是不同状态，只同步客户端实际的置顶标志。
-        bool topMost = _clientTopMost();
-        if (TopMost != topMost) TopMost = topMost;
-        if (!Visible) Show();
+        bool showing = !Visible;
+        if (showing) Show();
+        SyncClientZOrder(showing, active);
         RuntimeDiagnostics.Report("选人伴随窗", "已显示", "已定位客户端窗口并显示队友面板");
         return true;
+    }
+
+    private void HideCompanion()
+    {
+        _hoveredCell = null;
+        _hideAfter = 0;
+        _timer.Interval = 150;
+        _clientWasForeground = _clientWasPinned = false;
+        if (Visible) Hide();
+        if (TopMost)
+        {
+            TopMost = false;
+            UpdatePinStatus();
+        }
+    }
+
+    private void SyncClientZOrder(bool showing, bool active)
+    {
+        // 切回客户端通常只会激活它，并不会设置 WS_EX_TOPMOST。
+        bool pinned = _clientTopMost();
+        bool onTop = active || pinned;
+        bool changed = TopMost != onTop;
+        if (changed) TopMost = onTop;
+
+        // 同为置顶窗口时，客户端重新激活也可能遮住展开面板或边缘入口。
+        // 仅在层级变化时提升自己的窗口，保留客户端的键盘焦点。
+        const uint flags = 0x0001 | 0x0002 | 0x0010 | 0x0200; // NOSIZE | NOMOVE | NOACTIVATE | NOOWNERZORDER
+        const uint previous = 3; // GW_HWNDPREV
+        bool raised = (active && !_clientWasForeground) || (pinned && !_clientWasPinned);
+        if (onTop && (!IsClientWindowTopMost(Handle) || (raised && !changed) ||
+            (pinned && _clientWindow != IntPtr.Zero && GetWindow(Handle, previous) == _clientWindow)))
+        {
+            SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, flags);
+        }
+        else if (!onTop && (changed || showing) && _clientWindow != IntPtr.Zero)
+        {
+            // 取消置顶会把窗口放到普通窗口最前面。切出时将其还原到客户端上方，避免挡住新应用。
+            var aboveClient = GetWindow(_clientWindow, previous);
+            if (aboveClient != IntPtr.Zero && aboveClient != Handle && !IsClientWindowTopMost(aboveClient))
+                SetWindowPos(Handle, aboveClient, 0, 0, 0, 0, flags);
+        }
+        _clientWasForeground = active;
+        _clientWasPinned = pinned;
+        if (changed) UpdatePinStatus();
+    }
+
+    private void UpdatePinStatus()
+    {
+        if (_hoverOnly)
+        {
+            int count = _lastSelection?.MyTeam.Count ?? 0;
+            _windowHeader.SubText = count == 0 ? "" : UiLanguage.IsEnglish ? $"{count} players" : $"{count} 人";
+        }
+        else _windowHeader.SubText = TopMost ? (UiLanguage.IsEnglish ? "On top" : UiLanguage.T("已置顶")) : "";
     }
 
     /// <summary>尝试取得客户端窗口边界，未找到时返回失败。</summary>
@@ -780,14 +1137,30 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
     {
         void Apply(Control control)
         {
-            control.BackColor = control.Parent == _cards ? palette.SurfaceRaised
-                : control is AntdUI.Panel ? palette.SurfaceMuted : palette.Surface;
+            control.BackColor = control is AntdUI.PageHeader or TableLayoutPanel || control == _autoBan || control == _autoPick
+                ? palette.SurfaceRaised : palette.Surface;
             control.ForeColor = palette.TextPrimary;
             if (control is AntdUI.Button button)
-            { button.DefaultBack = palette.SurfaceMuted; button.DefaultBorderColor = palette.Border; }
+            {
+                if (button.Type == AntdUI.TTypeMini.Primary)
+                {
+                    button.BackColor = palette.IsDark ? Color.FromArgb(24, 103, 184) : palette.Accent;
+                    button.ForeColor = Color.White;
+                }
+                else
+                {
+                    button.DefaultBack = palette.SurfaceMuted;
+                    button.DefaultBorderColor = palette.Border;
+                }
+            }
             foreach (Control child in control.Controls) Apply(child);
         }
         Apply(this);
+        _autoBan.PrefixColor = _autoPick.PrefixColor = palette.TextSecondary;
+        _autoBan.ForeColor = _autoBan.Tag is true ? palette.Accent : palette.TextSecondary;
+        _autoPick.ForeColor = _autoPick.Tag is true ? palette.Accent : palette.TextSecondary;
+        _buildStatus.ForeColor = palette.Accent;
+        _benchStatus.ForeColor = palette.TextSecondary;
         AntdContentTheme.Apply(this, palette);
     }
 
@@ -817,6 +1190,16 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetAncestor(IntPtr window, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr window, uint command);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
 
     /// <summary>读取 DWM 管理的窗口属性。</summary>
     [DllImport("dwmapi.dll")]

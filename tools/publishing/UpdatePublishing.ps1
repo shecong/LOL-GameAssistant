@@ -27,6 +27,9 @@ function Get-UpdateOcrPaths {
         [switch]$AllowLegacy
     )
     $root = Join-Path $Directory 'Resources/OCR'
+    if (Test-Path -LiteralPath (Join-Path $Directory 'Sdcb.SimdPaddleOCR.Models.ChineseV6Tiny.dll')) {
+        throw "发布目录混入完整 Tiny 模型库，请重新发布到干净目录：$Directory"
+    }
     $legacyNames = @('Sdcb.SimdPaddleOCR.Models.ChineseV6Small.dll', 'Sdcb.SimdPaddleOCR.Models.TextLineOrientation.dll')
     $legacyFiles = @($legacyNames | Where-Object { Test-Path -LiteralPath (Join-Path $Directory $_) -PathType Leaf })
     # 旧 VS 发布目录的模型内嵌在程序中。发现外置目录后，禁止将缺失或混版的模型作为旧版发布。

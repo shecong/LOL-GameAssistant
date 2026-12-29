@@ -7,6 +7,13 @@ namespace LOL_GameAssistant.BaseViewForm
 {
     public partial class SettingForm
     {
+        private const string DraftAssistantTip = "Pengu 可用时，在选人界面提供符文、战绩和备战席功能。关闭总开关会保留下方偏好。";
+        private const string DraftRunesTip = "点击客户端中的“推荐符文”，打开当前英雄的符文装备方案。";
+        private const string DraftTeamTip = "在客户端旁显示我方全队近期战绩，包括自己。身份未公开的队友显示为匿名。";
+        private const string DraftBenchTip = "在普通和海克斯大乱斗的备战席上显示英雄标记，保留原有交换操作和冷却时间。";
+        private const string DraftPriorityTip = "按“对局自动化”中的大乱斗备战席优先级标记英雄，无需开启自动交换。";
+        private const string DraftFallbackTip = "Pengu 不可用时，保留原伴随窗的符文装备、队友战绩和备战席功能。上方的客户端选项只对 Pengu 生效。";
+
         /// <summary>创建 AI 服务、模型及推荐显示设置区域。</summary>
         private Control CreateAiSegment()
         {
@@ -93,8 +100,12 @@ namespace LOL_GameAssistant.BaseViewForm
                 "选人阶段检测到已选英雄后后台加载 OP.GG 推荐；点击“一键配置”查看方案，不自动弹窗。");
             AddSegmentRow(selection, 2, "符文装备自动配置：", _autoApplyRuneBuild,
                 "预选、选择或更换英雄时，按英雄、模式和分路自动应用个人方案或 OP.GG 推荐；个人方案未保存装备时补充推荐出装。同一英雄不重复写入，手动调整方案后保留选择。");
-            AddSegmentRow(selection, 3, "选人伴随窗：", _champSelectCompanionEnabled,
-                "选人时跟随客户端的位置、大小和最小化状态，仅展示可见队友的最近表现与自动选禁状态。");
+            AddSegmentRow(selection, 3, "客户端集成：", _champSelectCompanionEnabled, DraftAssistantTip);
+            AddSegmentRow(selection, 4, "符文按钮：", _champSelectRuneButtonEnabled, DraftRunesTip);
+            AddSegmentRow(selection, 5, "全队战绩：", _champSelectTeamHoverEnabled, DraftTeamTip);
+            AddSegmentRow(selection, 6, "大乱斗：", _champSelectBenchEnhanced, DraftBenchTip);
+            AddSegmentRow(selection, 7, "备战席标记：", _champSelectBenchPriorityHighlight, DraftPriorityTip);
+            AddSegmentRow(selection, 8, "兼容模式：", _champSelectCompanionFallbackEnabled, DraftFallbackTip);
             selection.ResumeLayout(false);
 
             var battle = CreateAiSettingsCard(content, "aiBattleCard", "局内对局信息面板");

@@ -1,16 +1,17 @@
 using LOL_GameAssistant.Domain.ApplicationInfo;
 using LOL_GameAssistant.Helper;
 using System.Text.RegularExpressions;
+using Label = AntdUI.Label;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
 /// <summary>选择历史版本只改变说明，下载目标始终是最新版本。</summary>
 internal sealed class UpdateHistoryView : TableLayoutPanel, IThemeAware
 {
-    private readonly ListBox _versions = new()
+    private readonly AntdUI.Menu _versions = new()
     {
-        Name = "UpdateHistoryVersions", Dock = DockStyle.Fill, BorderStyle = BorderStyle.None,
-        IntegralHeight = false, DrawMode = DrawMode.OwnerDrawFixed, Margin = new Padding(10, 0, 10, 10)
+        Name = "UpdateHistoryVersions", Dock = DockStyle.Fill, Mode = AntdUI.TMenuMode.Inline,
+        AutoCollapse = false, TabStop = true, Margin = new Padding(10, 0, 10, 10)
     };
     private readonly Label _caption = Heading();
     private readonly Label _title = Heading();
@@ -19,7 +20,7 @@ internal sealed class UpdateHistoryView : TableLayoutPanel, IThemeAware
     private static Label Heading() => new()
     {
         Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft,
-        Padding = new Padding(20, 0, 0, 0), Margin = Padding.Empty, UseMnemonic = false
+        Padding = new Padding(20, 0, 0, 0), Margin = Padding.Empty, TextMultiLine = false, AutoEllipsis = true
     };
 
     internal UpdateHistoryView(UpdateRelease release)
@@ -43,33 +44,26 @@ internal sealed class UpdateHistoryView : TableLayoutPanel, IThemeAware
         string latest = release.Version.ToString();
         if (history.Count == 0 || history[0].Version != latest)
             history.Insert(0, new(latest, history.Count == 0 ? release.ReleaseNotes : ""));
-        _versions.ItemHeight = 40;
-        _versions.DrawItem += (_, e) =>
+        void ShowVersion(UpdateHistoryEntry entry)
         {
-            if (e.Index < 0) return;
-            var colors = UiTheme.Palette;
-            bool selected = e.State.HasFlag(DrawItemState.Selected);
-            using var background = new SolidBrush(selected ? colors.BlueHeader : colors.Surface);
-            e.Graphics.FillRectangle(background, e.Bounds);
-            var rect = Rectangle.Inflate(e.Bounds, -LogicalToDeviceUnits(10), 0);
-            TextRenderer.DrawText(e.Graphics, _versions.Items[e.Index]?.ToString(), Font, rect,
-                selected ? Color.White : colors.TextSecondary, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-            e.DrawFocusRectangle();
-        };
-        foreach (var entry in history) _versions.Items.Add("v" + entry.Version);
-        _versions.SelectedIndexChanged += (_, _) =>
-        {
-            if (_versions.SelectedIndex < 0) return;
-            var entry = history[_versions.SelectedIndex];
             int count = _notes.ShowNotes(entry.Notes);
             _title.Text = $"v{entry.Version}     " + (en ? $"{count} changes" : $"{count} 项更新");
+        }
+        foreach (var entry in history)
+            _versions.Items.Add(new AntdUI.MenuItem { Text = "v" + entry.Version, Tag = entry, Select = _versions.Items.Count == 0 });
+        _versions.SelectChanged += (_, e) =>
+        {
+            if (e.Value?.Tag is UpdateHistoryEntry entry) ShowVersion(entry);
         };
-        _versions.SelectedIndex = 0;
+        ShowVersion(history[0]);
     }
 
     public void ApplyTheme(ThemePalette palette)
     {
-        BackColor = _caption.BackColor = _versions.BackColor = palette.Surface;
+        BackColor = _caption.BackColor = palette.Surface;
+        _versions.BackColor = palette.Surface;
+        _versions.BackActive = palette.BlueHeader;
+        _versions.ForeActive = Color.White;
         _title.BackColor = _notes.BackColor = palette.SurfaceRaised;
         _title.ForeColor = palette.Accent;
         _notes.ForeColor = palette.TextPrimary;

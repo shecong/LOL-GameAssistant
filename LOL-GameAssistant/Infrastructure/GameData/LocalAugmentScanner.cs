@@ -20,24 +20,45 @@ public sealed class LocalAugmentScanner : IAugmentScanner, IAugmentScannerWarmup
         if (OcrModelFiles.GetStatus().IsAvailable) GameOcrClient.WarmUp();
     }
 
+    // 缺模型是可恢复的本地状态。直接把下载指引返回给 UI，不启动截图或 OCR 子进程。
+    private static AugmentScanResult MissingModels(OcrModelFiles.Status models) => new([], models.Message)
+    {
+        ModelRecovery = models.HasManifest ? OcrModelRecovery.DownloadModels : OcrModelRecovery.FullPackage
+    };
+
     /// <summary>执行本机强化选项识别。</summary>
     public async Task<AugmentScanResult> ScanAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (OcrModelFiles.GetStatus() is { IsAvailable: false } models)
-            return new AugmentScanResult([], models.Message);
+            return MissingModels(models);
         // 先取当前帧。远端对照表超时不能让点击后等待数秒再截取已变化的画面。
         _ = AugmentCatalog.RefreshAsync();
         // Reuse one model pipeline without overlapping scans. Cancellation also applies while queued.
         await ScanGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            using var capture = _overlay == null ? null : await CaptureWhenReadyAsync(_overlay, cancellationToken).ConfigureAwait(false);
-            if (_overlay != null && capture == null)
-                return new AugmentScanResult([], "[OCR-02] 游戏覆盖层尚未就绪，请保持游戏在前台后重试。");
-            return await Task.Run(() => Scan(cancellationToken, capture), cancellationToken).ConfigureAwait(false);
+            GameOverlayPixels? pixels = null;
+            GameOverlayCapture? bitmap = null;
+            if (_overlay is NativeGameOverlayBridge native)
+                pixels = await CaptureWhenReadyAsync(native.CapturePixelsAsync, cancellationToken).ConfigureAwait(false);
+            else if (_overlay != null)
+                bitmap = await CaptureWhenReadyAsync(_overlay.CaptureAsync, cancellationToken).ConfigureAwait(false);
+            using (bitmap)
+            {
+                if (_overlay != null && pixels == null && bitmap == null)
+                    throw new AugmentScanException("[OCR-02] 游戏覆盖层尚未就绪，请保持游戏在前台后重试。", pauseAutomatic: false);
+                return await Task.Run(() => Scan(cancellationToken, pixels, bitmap), cancellationToken).ConfigureAwait(false);
+            }
         }
-        catch (Exception ex) when (ex is not (OperationCanceledException or AugmentScanException))
+        catch (AugmentScanException)
+        {
+            // 文件也可能在排队、取图或启动引擎期间被移除。
+            cancellationToken.ThrowIfCancellationRequested();
+            if (OcrModelFiles.GetStatus() is { IsAvailable: false } missing) return MissingModels(missing);
+            throw;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             string detail = ex is TimeoutException or InvalidOperationException ? ex.Message : "请保持游戏在前台后重试。";
             throw new AugmentScanException($"[OCR-02] 游戏取图失败。{detail}", ex);
@@ -45,22 +66,23 @@ public sealed class LocalAugmentScanner : IAugmentScanner, IAugmentScannerWarmup
         finally { ScanGate.Release(); }
     }
 
-    private static async Task<GameOverlayCapture?> CaptureWhenReadyAsync(
-        IGameOverlayBridge overlay, CancellationToken cancellationToken)
+    private static async Task<T?> CaptureWhenReadyAsync<T>(
+        Func<CancellationToken, Task<T?>> captureFrame, CancellationToken cancellationToken) where T : class
     {
         // Publishing the panel can precede the first DX11 frame after the assistant starts.
         long deadline = Environment.TickCount64 + 1500;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var capture = await overlay.CaptureAsync(cancellationToken).ConfigureAwait(false);
+            var capture = await captureFrame(cancellationToken).ConfigureAwait(false);
             if (capture != null || Environment.TickCount64 >= deadline) return capture;
             await Task.Delay(100, cancellationToken).ConfigureAwait(false);
         }
     }
 
     /// <summary>截取游戏窗口中的强化卡片区域并在本机执行 OCR 识别。</summary>
-    private static async Task<AugmentScanResult> Scan(CancellationToken cancellationToken, GameOverlayCapture? capture)
+    private static async Task<AugmentScanResult> Scan(CancellationToken cancellationToken, GameOverlayPixels? pixels,
+        GameOverlayCapture? capture)
     {
         cancellationToken.ThrowIfCancellationRequested();
         Rectangle game = GetGameBounds(out int gameProcessId);
@@ -70,7 +92,7 @@ public sealed class LocalAugmentScanner : IAugmentScanner, IAugmentScannerWarmup
             return new AugmentScanResult(Array.Empty<int>(), "请将游戏或增幅侧边栏置于前台后重试扫描。");
         var region = AugmentImageRecognizer.CaptureRegion(game.Size);
         region.Offset(game.Location);
-        using var screenshot = capture == null ? new Bitmap(region.Width, region.Height) : null;
+        using var screenshot = pixels == null && capture == null ? new Bitmap(region.Width, region.Height) : null;
         if (screenshot != null)
             using (Graphics graphics = Graphics.FromImage(screenshot))
                 graphics.CopyFromScreen(region.Location, Point.Empty, region.Size);
@@ -79,6 +101,10 @@ public sealed class LocalAugmentScanner : IAugmentScanner, IAugmentScannerWarmup
         var names = mayhemCatalog.Select(item => new GameOcrWorker.Label(item.Id, item.Name))
             .Concat(mayhemCatalog.Where(item => !string.IsNullOrWhiteSpace(item.EnglishName))
                 .Select(item => new GameOcrWorker.Label(item.Id, item.EnglishName!))).ToArray();
+        if (names.Length is 0 or > 16384)
+            throw new AugmentScanException("[OCR-08] 增幅名称表不可用，请检查助手版本和资源文件。",
+                new InvalidDataException($"增幅名称数量异常：{names.Length}"));
+        if (pixels != null) return await GameOcrClient.ScanAsync(pixels, names, cancellationToken).ConfigureAwait(false);
         return await GameOcrClient.ScanAsync(capture?.Image ?? screenshot!, capture?.GameSize ?? game.Size,
             names, cancellationToken).ConfigureAwait(false);
     }

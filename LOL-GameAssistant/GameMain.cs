@@ -247,7 +247,11 @@ namespace LOL_GameAssistant
             _match = match ?? MatchServices.Default;
             _lounge = _shell.CreateLoungeClient();
             (long Revision, GameFlowPhase Phase) CurrentFlow() => (GameFlowRevision, gameFlowPhase);
-            _companion = new(new(_live.LiveClientGameStateService, CurrentFlow),
+            var mayhem = new Infrastructure.Companion.CompanionMayhemReader(
+                lobbyService, championSelectService, _match.PlayerProfileService, _match.ChampionCatalog,
+                _match.OpggBuildApplyService, _live.GameAssetService, AppCompositionRoot.AugmentReview,
+                () => _lifecycle.Session);
+            _companion = new(new(_live.LiveClientGameStateService, CurrentFlow, mayhem),
                 AppCompositionRoot.CreateCompanionMatches(lobbyService, clientFeatureService,
                     CurrentFlow, BeforeCompanionMatchAsync),
                 ReadCompanionSkinsAsync, ApplyCompanionSkinAsync);

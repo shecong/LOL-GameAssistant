@@ -322,21 +322,27 @@ internal sealed class MayhemOverlayController : IDisposable
         string message = readingRecommendations
             ? "[OCR-05] 卡片已识别，推荐数据处理失败，请重试。"
             : error is AugmentScanException ? error.Message : $"OCR 扫描失败：{cause.Message}";
-        if (automatic && error is AugmentScanException)
+        if (error is AugmentScanException { PauseAutomatic: true } && (automatic || _autoScan))
         {
             _autoScanPaused = true;
             _offered = ErrorText(message) + (UiLanguage.IsEnglish
                 ? " Auto-scan paused. Scan manually to resume."
                 : " 自动扫描已暂停，手动识别成功后恢复。");
         }
-        else if (!automatic) _offered = ErrorText(message);
+        else if (!automatic || error is AugmentScanException) _offered = ErrorText(message);
         Report("增幅 OCR", "失败", $"{message} · {cause.GetType().Name} 0x{cause.HResult:X8} · {cause.Message}", cause);
     }
 
     /// <summary>识别当前屏幕中的强化选项并更新推荐结果。</summary>
     private async Task ScanOffersAsync(bool automatic)
     {
-        if (IsDisposed || !_tracking || _collapsed || _scanning || (automatic && _autoScanPaused) || GameBounds() == null) return;
+        if (IsDisposed || !_tracking || _collapsed || _scanning || (automatic && _autoScanPaused)) return;
+        if (GameBounds() == null)
+        {
+            if (!automatic) _offered = ErrorText("[OCR-02] 请将游戏切回前台后重试识别。");
+            return;
+        }
+        if (!automatic) _lastAutoScanAt = DateTimeOffset.UtcNow;
         using var scan = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _scan = scan;
         _automaticScanRunning = automatic;
@@ -345,10 +351,28 @@ internal sealed class MayhemOverlayController : IDisposable
         try
         {
             if (!automatic) _offered = UiLanguage.T("正在识别屏幕中央的增幅卡片…");
+            Report("增幅 OCR", automatic ? "自动识别开始" : "手动识别开始", $"助手 PID {Environment.ProcessId}");
             // The game capture runs before the overlay is drawn, so we don't
             // need to move or hide the sidebar while scanning the cards.
             AugmentScanResult result = await _scanner.ScanAsync(scan.Token);
             if (IsDisposed || scan.IsCancellationRequested || !_tracking) return;
+            if (result.ModelRecovery != OcrModelRecovery.None)
+            {
+                // 模型未安装时保留下载提示，不能被后续自动扫描按“未命中”清空。
+                _autoScanPaused = true;
+                _autoScanMisses = 0;
+                _lastRarityOfferKey = "";
+                _offered = result.ModelRecovery == OcrModelRecovery.DownloadModels
+                    ? ErrorText("请先下载 OCR 模型\n下载中心 → 助手更新\n点击「下载 OCR 模型」")
+                    : ErrorText("请先下载 OCR 模型\n下载中心 → 助手更新\n下载完整包并解压");
+                Report("增幅 OCR", "需要下载模型", result.Message);
+                return;
+            }
+            if (!automatic && _autoScanPaused && (result.AugmentIds.Count > 0 || result.Cards.Count > 0))
+            {
+                _autoScanPaused = false;
+                _lastAutoScanAt = DateTimeOffset.UtcNow;
+            }
             if (result.AugmentIds.Count == 0)
             {
                 Report("增幅 OCR", "未识别", result.Message);
@@ -360,11 +384,6 @@ internal sealed class MayhemOverlayController : IDisposable
                 return;
             }
             _autoScanMisses = 0;
-            if (!automatic && _autoScanPaused)
-            {
-                _autoScanPaused = false;
-                _lastAutoScanAt = DateTimeOffset.UtcNow;
-            }
             Report("增幅 OCR", "已识别", result.Message);
             readingRecommendations = true;
             string offerKey = string.Join(",", result.AugmentIds.Order());

@@ -8,6 +8,25 @@ namespace LOL_GameAssistant.UiTests;
 public sealed class GameOcrWorkerTests
 {
     [Fact]
+    public void OverlayWriterDropsTheUnusedByteAndPreservesOddWidthRows()
+    {
+        using var pipe = new MemoryStream();
+        var frame = new GameOverlayPixels(
+            [1, 2, 3, 0, 4, 5, 6, 255, 7, 8, 9, 128, 10, 11, 12, 0, 13, 14, 15, 255, 16, 17, 18, 128],
+            new Size(3, 2), new Size(1280, 720));
+        GameOcrWorker.PrepareOverlayWriter(frame)(pipe);
+        Assert.Equal(Enumerable.Range(1, 18).Select(n => (byte)n).ToArray(), pipe.ToArray());
+        Assert.Throws<AugmentScanException>(() => GameOcrWorker.PrepareOverlayWriter(frame with { Bgrx = [0] }));
+    }
+
+    [Fact]
+    public void ADisplacedWorkerArgumentCannotStartAnotherAssistant()
+    {
+        Assert.True(GameOcrWorker.TryRunWorker(["unexpected", GameOcrWorker.Switch], out int exitCode));
+        Assert.Equal(2, exitCode);
+    }
+
+    [Fact]
     public void AFramePreservesOddWidthRowsAndDoesNotConsumeTheNextRequest()
     {
         using var pipe = new MemoryStream();

@@ -3,6 +3,7 @@ using LOL_GameAssistant.Application.ClientFeatures;
 using LOL_GameAssistant.Application.Coaching;
 using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.Application.LeagueClient;
+using LOL_GameAssistant.Application.LiveGame;
 using LOL_GameAssistant.Application.Lobby;
 using LOL_GameAssistant.Application.Matches;
 using LOL_GameAssistant.Application.Players;
@@ -14,6 +15,7 @@ using LOL_GameAssistant.Domain.GameData;
 using LOL_GameAssistant.Domain.Matches;
 using LOL_GameAssistant.Domain.Settings;
 using LOL_GameAssistant.Helper;
+using LOL_GameAssistant.Infrastructure.Companion;
 using Xunit;
 using static LOL_GameAssistant.UiTests.SecondPhaseRegressionTests;
 
@@ -67,6 +69,7 @@ public sealed class WindowAuditTests
                     [new("GET", "/lol-test/v1/example", ClientCapabilityState.Advertised, "只读验收数据")], "目录读取完成")))),
             [typeof(ClientIdentityForm)] = () => new ClientIdentityForm(Service<IClientIdentityService>((m, _) => m.Name == "ReadAsync"
                 ? Task.FromResult(new ClientIdentityCatalog(new("audit", "", "", 0, []), [], ["尚无可用装饰"])) : Default(m.ReturnType))),
+            [typeof(CompanionForm)] = () => CreateCompanion(features),
             [typeof(EnemyJungleRouteForm)] = () => CreateJungle(),
             [typeof(GameKdaRemarkEditor)] = () => new GameKdaRemarkEditor(new Dictionary<string, string>(), _ => { }),
             [typeof(LiveGameSettingsForm)] = () => new LiveGameSettingsForm(default, _ => { }),
@@ -87,6 +90,20 @@ public sealed class WindowAuditTests
             [typeof(WallpaperPosterPickerForm)] = () => new WallpaperPosterPickerForm(posterCatalog, Empty<IChampionSkinResourceService>(), assets),
             [typeof(AntdContentWindow)] = () => ContentWindow()
         };
+    }
+
+    private static CompanionForm CreateCompanion(IClientFeatureService features)
+    {
+        // 不启动同步，使用固定的测试地址，避免布局截图包含本机服务器信息。
+        var client = new CompanionClient(
+            new(Empty<ILiveClientGameStateService>(), () => default),
+            new(Empty<ILobbyService>(), features, Empty<ILcuRequestSender>(), () => default, (_, _, _) => Task.FromResult(false)),
+            _ => throw new InvalidOperationException(), (_, _, _) => throw new InvalidOperationException());
+        typeof(CompanionClient).GetField("_settings", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(client, new CompanionSettings("https://example.invalid"));
+        var window = new CompanionForm(client);
+        window.Disposed += (_, _) => client.Dispose();
+        return window;
     }
 
     private static AntdUI.Window CreateJungle()
@@ -202,10 +219,16 @@ public sealed class WindowAuditTests
                 finally { UiTheme.SetMode(old); }
             });
 
+    // Form.MinimumSize 会按测试机的真实工作区再次裁剪。记录实际布局代码提交给模拟显示器的尺寸。
+    private sealed class SimulatedMonitorWindow : AntdUI.Window
+    {
+        public override Size MinimumSize { get; set; }
+    }
+
     [Fact]
     public void ReturningFromSmallMonitorRestoresDesignedMinimumAndHandlesNegativeCoordinates() => MatchListScrollingTests.OnUiThread(() =>
             {
-                using var window = new AntdUI.Window { MinimumSize = new(900, 650), Size = new(1000, 700), StartPosition = FormStartPosition.Manual };
+                using var window = new SimulatedMonitorWindow { MinimumSize = new(900, 650), Size = new(1000, 700), StartPosition = FormStartPosition.Manual };
                 WindowLayout.FitToWorkingArea(window, new Rectangle(-800, 0, 800, 600), 96);
                 Assert.Equal(new Size(768, 568), window.MinimumSize);
                 Assert.True(new Rectangle(-784, 16, 768, 568).Contains(window.Bounds));

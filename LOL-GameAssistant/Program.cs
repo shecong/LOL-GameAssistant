@@ -15,9 +15,9 @@ namespace LOL_GameAssistant
         private static void Main(string[] args)
         {
             // OCR 进程必须在提权和单实例检查前分流，否则会要求正在运行的助手退出。
-            if (args.Length > 0 && args[0] == GameOcrWorker.Switch)
+            if (GameOcrWorker.TryRunWorker(args, out int workerExitCode))
             {
-                Environment.ExitCode = args.Length == 1 ? GameOcrWorker.Run() : 2;
+                Environment.ExitCode = workerExitCode;
                 return;
             }
             try { RunAssistant(); }

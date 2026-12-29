@@ -150,7 +150,13 @@ public sealed class AssistantSettings
     public bool AutoApplyRuneBuild { get; set; }
     public bool MayhemAutoScanEnabled { get; set; }
     public bool MayhemOverlayEnabled { get; set; } = true;
+    // 保留旧版总开关，关闭时不改动客户端增强和兼容窗口的个人偏好。
     public bool ChampSelectCompanionEnabled { get; set; } = true;
+    public bool ChampSelectRuneButtonEnabled { get; set; } = true;
+    public bool ChampSelectTeamHoverEnabled { get; set; } = true;
+    public bool ChampSelectBenchEnhanced { get; set; } = true;
+    public bool ChampSelectBenchPriorityHighlight { get; set; } = true;
+    public bool ChampSelectCompanionFallbackEnabled { get; set; } = true;
     public bool EnemyJungleRouteEnabled { get; set; }
     public string EnemyJungleRouteHotkey { get; set; } = "F10";
     public bool LaunchOnStartup { get; set; }

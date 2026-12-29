@@ -247,6 +247,21 @@ namespace LOL_GameAssistant.Entity
         [JsonProperty("champSelectCompanionEnabled")]
         public bool ChampSelectCompanionEnabled { get; set; } = true;
 
+        [JsonProperty("champSelectRuneButtonEnabled")]
+        public bool ChampSelectRuneButtonEnabled { get; set; } = true;
+
+        [JsonProperty("champSelectTeamHoverEnabled")]
+        public bool ChampSelectTeamHoverEnabled { get; set; } = true;
+
+        [JsonProperty("champSelectBenchEnhanced")]
+        public bool ChampSelectBenchEnhanced { get; set; } = true;
+
+        [JsonProperty("champSelectBenchPriorityHighlight")]
+        public bool ChampSelectBenchPriorityHighlight { get; set; } = true;
+
+        [JsonProperty("champSelectCompanionFallbackEnabled")]
+        public bool ChampSelectCompanionFallbackEnabled { get; set; } = true;
+
         [JsonProperty("enemyJungleRouteEnabled")]
         public bool EnemyJungleRouteEnabled { get; set; }
 

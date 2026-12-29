@@ -9,7 +9,8 @@ namespace LOL_GameAssistant.Infrastructure.Companion;
 // 只有收到 PeerChanged 后才允许操作。界面只读取状态，不接触桌面令牌。
 internal sealed record CompanionStatus(string Message, PeerState? Peer = null, string Code = "",
     PairRequest? Request = null, long Deadline = 0, DateTime? LastSent = null,
-    bool MatchAllowed = false, bool SkinAllowed = false, string Operation = "", bool ControlsUnavailable = false)
+    bool MatchAllowed = false, bool SkinAllowed = false, string Operation = "", bool ControlsUnavailable = false,
+    bool IndependentScan = false, string ScanNotice = "")
 {
     internal int Remaining => (int)Math.Max(0, (Deadline - Environment.TickCount64 + 999) / 1000);
 }
@@ -81,6 +82,7 @@ internal sealed partial class CompanionClient(CompanionSnapshotReader snapshots,
     {
         lock (_gate)
         {
+            ResetScanLocked();
             ResetControlsLocked();
             _hub = null;
             _state = new("同步已关闭，已绑定的设备可在重新启用后继续使用。");
@@ -120,6 +122,7 @@ internal sealed partial class CompanionClient(CompanionSnapshotReader snapshots,
             lock (_gate)
             {
                 if (_hub != connection) return;
+                ResetScanLocked();
                 ResetControlsLocked();
                 // 暂时离线只清除当前票据。只有相同的配对才能恢复本机已保存的权限。
                 _state = next.Peer == null ? next : RestorePermissionsLocked(next);
@@ -147,6 +150,7 @@ internal sealed partial class CompanionClient(CompanionSnapshotReader snapshots,
             lock (_gate)
             {
                 if (_hub != connection) return;
+                ResetScanLocked();
                 ResetControlsLocked();
                 _hub = null;
                 _state = new("此电脑已在另一个实例连接。需恢复时，请关闭同步后再启用。");
@@ -203,6 +207,7 @@ internal sealed partial class CompanionClient(CompanionSnapshotReader snapshots,
                 lock (_gate)
                 {
                     if (_lifetime != owner || token.IsCancellationRequested) return;
+                    ResetScanLocked();
                     ResetControlsLocked();
                     _hub = null;
                     _state = new(allowed ? $"连接中断，{delay} 秒后重试。请核对服务器地址、证书和中转服务。"
@@ -225,7 +230,11 @@ internal sealed partial class CompanionClient(CompanionSnapshotReader snapshots,
     private async Task PublishAsync(HubConnection hub, PeerState destination, CancellationToken token)
     {
         var snapshot = await snapshots.ReadAsync(token);
-        if (!ReferenceEquals(Status.Peer, destination)) return;
+        lock (_gate)
+        {
+            if (_hub != hub || !ReferenceEquals(_state.Peer, destination)) return;
+            if (_state.IndependentScan) snapshot = WithIndependentScanLocked(snapshot, token);
+        }
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(8));
         if (await hub.InvokeAsync<bool>("Publish", snapshot, deadline.Token))
@@ -284,6 +293,7 @@ internal sealed partial class CompanionClient(CompanionSnapshotReader snapshots,
         {
             if (!ReferenceEquals(_state.Peer, displayed) || !displayed.Bound)
                 throw new InvalidOperationException("设备状态已变化，请重新确认解绑。");
+            ResetScanLocked();
             ResetControlsLocked();
             _state = _state with { MatchAllowed = false, SkinAllowed = false, Operation = "" };
             _lastReceipt = null;

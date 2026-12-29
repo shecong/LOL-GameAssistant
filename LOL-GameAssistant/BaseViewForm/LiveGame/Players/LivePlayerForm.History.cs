@@ -179,6 +179,8 @@ namespace LOL_GameAssistant.BaseViewForm
                     }
                     if (panelMatches.Controls.GetChildIndex(row) != i) panelMatches.Controls.SetChildIndex(row, i);
                     _ = row.SetSummaryIfChangedAsync(game, _playerPuuid!);
+                    // 预览行会复用。最终列表就绪后才为可见且缺少完整参赛者的战绩补充荣誉。
+                    if (!preview) row.EnableAutomaticHonors();
                     row.SetBorrowedHistoryIcon(HistoryIcon(row.BorrowedHistoryChampion));
                 }
                 if (games.Count == 0 && history?.Games is { MissingSummaryCount: 0 }) panelMatches.Controls.Add(new AntdUI.Label

@@ -17,11 +17,21 @@ internal static class AugmentImageRecognizer
     private static readonly int[] FourCenters = [213, 404, 596, 787];
     private static readonly (int Top, int Height)[] FallbackBands = [(38, 8), (32, 10), (44, 10), (28, 10), (50, 10)];
 
-    // Only retain the last completed scan per model. Store the OCR text, never the
-    // screenshot or resolved IDs: the dictionary and user corrections can change.
-    private readonly record struct ImageKey(int Width, int Height, string Digest);
+    // 只缓存上一帧的文本。不同识别方式、不同标题字符集的结果不能混用。
+    private enum Pass { Detect, Title, FilteredTitle }
+    private readonly record struct ImageKey(int Width, int Height, string Digest, Pass Mode);
     private readonly record struct Reading(string Text, string MatchText);
-    private static readonly ConditionalWeakTable<PaddleOcrAll, Dictionary<ImageKey, Reading>> Previous = new();
+    private sealed record ScanCache(string Alphabet, PaddleOcrRunOptions TitleOptions, Dictionary<ImageKey, Reading> Readings);
+    private static readonly ConditionalWeakTable<PaddleOcrAll, ScanCache> Previous = new();
+
+    internal static string TitleAlphabet(IEnumerable<(int Id, string Name)> names)
+    {
+        var letters = new SortedSet<char>(" 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz:：·'!！-");
+        foreach (var (_, name) in names)
+            foreach (char c in name)
+                if (!char.IsControl(c) && !char.IsSurrogate(c)) letters.Add(c);
+        return new string(letters.ToArray());
+    }
 
     // Keep in sync with the DX11 capture region in native/GameOverlay/overlay.cpp.
     internal static Rectangle CaptureRegion(Size game) =>
@@ -32,6 +42,12 @@ internal static class AugmentImageRecognizer
     {
         cancellationToken.ThrowIfCancellationRequested();
         Previous.TryGetValue(engine, out var previousScan);
+        string alphabet = TitleAlphabet(names);
+        if (previousScan?.Alphabet != alphabet) previousScan = null;
+        var titleOptions = previousScan?.TitleOptions ?? new PaddleOcrRunOptions
+        {
+            CharacterFilter = new PaddleOcrCharacterFilter(allowed: alphabet)
+        };
         var readings = new Dictionary<ImageKey, Reading>();
         var matchCache = new Dictionary<string, AugmentNameMatch?>(StringComparer.Ordinal);
         var catalog = new AugmentNameMatcher.PreparedNames(names);
@@ -83,7 +99,7 @@ internal static class AugmentImageRecognizer
             ? new AugmentScanResult(orderedIds, "没有识别到增幅选项；请在增幅卡片完整显示时重试。", text)
             : new AugmentScanResult(orderedIds, $"已识别 {orderedIds.Length} 个增幅选项。", text);
         cancellationToken.ThrowIfCancellationRequested();
-        Previous.AddOrUpdate(engine, readings);
+        Previous.AddOrUpdate(engine, new ScanCache(alphabet, titleOptions, readings));
         return result with { Cards = cards };
 
         CardReading[] Probe(int[] centers) => centers.Select(center =>
@@ -127,6 +143,9 @@ internal static class AugmentImageRecognizer
                     if (HasExactMatch(card, excluded)) return;
                 }
                 Read(card, pixels, w, h, stride);
+                // Tiny 可能漏掉很短的标题。仅在窄标题带上跳过检测，直接用 Small 识别一行。
+                if (titleOnly && heightPercent == 3 && !HasExactMatch(card, excluded))
+                    RecoverTitle(card, scaled, pixels, w, h, stride);
             }
             finally
             {
@@ -135,30 +154,70 @@ internal static class AugmentImageRecognizer
             }
         }
 
-        void Read(CardReading card, byte[] pixels, int width, int height, int stride)
+        Reading RecognizePixels(byte[] pixels, int width, int height, int stride, Pass mode, out ImageKey key)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var input = pixels.AsSpan(0, stride * height);
-            var key = new ImageKey(width, height, Convert.ToHexString(SHA256.HashData(input)));
-            if (!readings.TryGetValue(key, out var reading))
+            key = new ImageKey(width, height, Convert.ToHexString(SHA256.HashData(input)), mode);
+            if (readings.TryGetValue(key, out var reading)) return reading;
+            if (previousScan == null || !previousScan.Readings.TryGetValue(key, out reading))
             {
-                if (previousScan == null || !previousScan.TryGetValue(key, out reading))
+                if (mode == Pass.Detect)
                 {
                     var ocr = engine.Run(input, width, height, stride, ImagePixelFormat.Bgr24);
                     reading = new(ocr.Text, string.Join("\n", ocr.Lines
                         .Where(line => line.RecognitionScore >= 0.7f).Select(line => line.Text)));
                 }
-                readings.Add(key, reading);
+                else
+                {
+                    var line = mode == Pass.FilteredTitle
+                        ? engine.Recognizer.Recognize(input, width, height, stride, ImagePixelFormat.Bgr24, titleOptions)
+                        : engine.Recognizer.Recognize(input, width, height, stride, ImagePixelFormat.Bgr24);
+                    reading = new(line.Text, line.Score >= 0.8f ? line.Text : "");
+                }
             }
+            readings.Add(key, reading);
             cancellationToken.ThrowIfCancellationRequested();
-            // Repeated passes still contribute to support counts and correction keys.
-            card.Readings.Add(reading.Text);
+            return reading;
+        }
+
+        AugmentNameMatch? Match(Reading reading)
+        {
+            if (string.IsNullOrWhiteSpace(reading.MatchText)) return null;
             if (!matchCache.TryGetValue(reading.MatchText, out var candidate))
             {
                 candidate = catalog.MatchCard(reading.MatchText);
                 matchCache.Add(reading.MatchText, candidate);
             }
-            if (candidate == null) return;
+            return candidate;
+        }
+
+        void RecoverTitle(CardReading card, Bitmap original, byte[] binary, int width, int height, int stride)
+        {
+            var filtered = RecognizePixels(binary, width, height, stride, Pass.FilteredTitle, out _);
+            if (Match(filtered) is not { Score: 1 } proposed) return;
+            // 白名单会重新归一化分数，必须有未过滤的读数支持同一个名称。
+            if (!card.Candidates.ContainsKey(proposed.Id))
+            {
+                byte[] raw = RentPixels(original, out int rawStride);
+                try
+                {
+                    var plain = RecognizePixels(raw, width, height, rawStride, Pass.Title, out _);
+                    if (Match(plain) is not { Score: 1 } verified || verified.Id != proposed.Id) return;
+                }
+                finally { ArrayPool<byte>.Shared.Return(raw); }
+            }
+            card.Readings.Add(filtered.Text);
+            card.Candidates[proposed.Id] = proposed;
+        }
+
+        void Read(CardReading card, byte[] pixels, int width, int height, int stride)
+        {
+            var reading = RecognizePixels(pixels, width, height, stride, Pass.Detect, out var key);
+            // 保留旧的校正文本顺序，但同一幅图重复命中不能充当短名称的二次确认。
+            card.Readings.Add(reading.Text);
+            var candidate = Match(reading);
+            if (candidate == null || !card.Evidence.Add(key)) return;
             card.Support[candidate.Id] = card.Support.GetValueOrDefault(candidate.Id) + 1;
             if (!card.Candidates.TryGetValue(candidate.Id, out var previous) || candidate.Score > previous.Score)
                 card.Candidates[candidate.Id] = candidate;
@@ -188,6 +247,7 @@ internal static class AugmentImageRecognizer
     {
         internal int Center { get; } = center;
         internal List<string> Readings { get; } = [];
+        internal HashSet<ImageKey> Evidence { get; } = [];
         internal Dictionary<int, AugmentNameMatch> Candidates { get; } = [];
         internal Dictionary<int, int> Support { get; } = [];
     }
@@ -239,12 +299,20 @@ internal static class AugmentImageRecognizer
 
     private static Bitmap Scale(Bitmap screenshot, Rectangle crop, int gameHeight)
     {
-        int scale = gameHeight < 900 ? 3 : 2;
-        var result = new Bitmap(crop.Width * scale, crop.Height * scale, PixelFormat.Format24bppRgb);
-        using var graphics = Graphics.FromImage(result);
-        graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-        graphics.DrawImage(screenshot, new Rectangle(0, 0, result.Width, result.Height), crop, GraphicsUnit.Pixel);
-        return result;
+        double scale = gameHeight < 900 ? 3 : gameHeight < 1800 ? 2 : 1;
+        // 只缩放卡片区域，限制高分辨率和超宽屏下的临时位图，尤其是 32 位工作进程。
+        double limit = Environment.Is64BitProcess ? 1440 : 960;
+        scale = Math.Min(scale, limit / Math.Max(crop.Width, crop.Height));
+        var result = new Bitmap(Math.Max(1, (int)Math.Round(crop.Width * scale)),
+            Math.Max(1, (int)Math.Round(crop.Height * scale)), PixelFormat.Format24bppRgb);
+        try
+        {
+            using var graphics = Graphics.FromImage(result);
+            graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            graphics.DrawImage(screenshot, new Rectangle(0, 0, result.Width, result.Height), crop, GraphicsUnit.Pixel);
+            return result;
+        }
+        catch { result.Dispose(); throw; }
     }
 
     // The original pass has finished. Produce both variants from the same BGR

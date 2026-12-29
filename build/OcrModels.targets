@@ -6,18 +6,24 @@
     <_OcrTargetsFile>$(MSBuildThisFileFullPath)</_OcrTargetsFile>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Sdcb.SimdPaddleOCR.Models.ChineseV6Small" Version="$(SimdPaddleOcrModelsVersion)"
+    <PackageReference Include="Sdcb.SimdPaddleOCR.Models.ChineseV6Tiny" Version="$(SimdPaddleOcrModelPackageVersion)"
                       GeneratePathProperty="true" PrivateAssets="all" ExcludeAssets="$(_OcrExcludedAssets)" />
-    <PackageReference Include="Sdcb.SimdPaddleOCR.Models.TextLineOrientation" Version="$(SimdPaddleOcrModelsVersion)"
+    <PackageReference Include="Sdcb.SimdPaddleOCR.Models.ChineseV6Small" Version="$(SimdPaddleOcrModelPackageVersion)"
+                      GeneratePathProperty="true" PrivateAssets="all" ExcludeAssets="$(_OcrExcludedAssets)" />
+    <PackageReference Include="Sdcb.SimdPaddleOCR.Models.TextLineOrientation" Version="$(SimdPaddleOcrModelPackageVersion)"
                       GeneratePathProperty="true" PrivateAssets="all" ExcludeAssets="$(_OcrExcludedAssets)" />
     <AssemblyMetadata Include="OcrModelsVersion" Value="$(SimdPaddleOcrModelsVersion)" />
     <_OcrModel Include="det.onnx;rec.onnx;dict.txt;cls.onnx" />
+    <Content Include="$(MSBuildThisFileDirectory)..\docs\licenses\SimdPaddleOCR\LICENSE.txt;$(MSBuildThisFileDirectory)..\docs\licenses\SimdPaddleOCR\THIRD-PARTY-NOTICES.md"
+             Link="licenses\SimdPaddleOCR\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
+             CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
 
   <UsingTask TaskName="ExtractOcrModelResources" TaskFactory="RoslynCodeTaskFactory"
              AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
     <ParameterGroup>
-      <ModelAssembly ParameterType="System.String" Required="true" />
+      <DetectionAssembly ParameterType="System.String" Required="true" />
+      <RecognitionAssembly ParameterType="System.String" Required="true" />
       <OrientationAssembly ParameterType="System.String" Required="true" />
       <Destination ParameterType="System.String" Required="true" />
       <Names ParameterType="System.String[]" Required="true" />
@@ -27,11 +33,21 @@
       <Using Namespace="System.Reflection" />
       <Code Type="Fragment" Language="cs"><![CDATA[
         Directory.CreateDirectory(Destination);
-        var model = Assembly.Load(File.ReadAllBytes(ModelAssembly));
+        var detector = Assembly.Load(File.ReadAllBytes(DetectionAssembly));
+        var recognizer = Assembly.Load(File.ReadAllBytes(RecognitionAssembly));
         var orientation = Assembly.Load(File.ReadAllBytes(OrientationAssembly));
         foreach (var name in Names)
         {
-            var assembly = name == "cls.onnx" ? orientation : model;
+            // 字典索引必须与识别器的输出类别逐一对应。
+            Assembly assembly;
+            switch (name)
+            {
+                case "det.onnx": assembly = detector; break;
+                case "rec.onnx":
+                case "dict.txt": assembly = recognizer; break;
+                case "cls.onnx": assembly = orientation; break;
+                default: throw new InvalidDataException("Unknown OCR model resource: " + name);
+            }
             var resource = assembly.GetName().Name + "." + name;
             using (var source = assembly.GetManifestResourceStream(resource))
             {
@@ -46,12 +62,13 @@
   </UsingTask>
 
   <PropertyGroup>
+    <_OcrTiny>$(PkgSdcb_SimdPaddleOCR_Models_ChineseV6Tiny)\lib\netstandard2.0\Sdcb.SimdPaddleOCR.Models.ChineseV6Tiny.dll</_OcrTiny>
     <_OcrSmall>$(PkgSdcb_SimdPaddleOCR_Models_ChineseV6Small)\lib\netstandard2.0\Sdcb.SimdPaddleOCR.Models.ChineseV6Small.dll</_OcrSmall>
     <_OcrOrientation>$(PkgSdcb_SimdPaddleOCR_Models_TextLineOrientation)\lib\netstandard2.0\Sdcb.SimdPaddleOCR.Models.TextLineOrientation.dll</_OcrOrientation>
   </PropertyGroup>
-  <Target Name="ExtractOcrModels" Inputs="$(_OcrSmall);$(_OcrOrientation);$(_OcrTargetsFile)"
+  <Target Name="ExtractOcrModels" Inputs="$(_OcrTiny);$(_OcrSmall);$(_OcrOrientation);$(_OcrTargetsFile)"
           Outputs="@(_OcrModel->'$(IntermediateOutputPath)$(_OcrFolder)\%(Identity)')">
-    <ExtractOcrModelResources ModelAssembly="$(_OcrSmall)" OrientationAssembly="$(_OcrOrientation)"
+    <ExtractOcrModelResources DetectionAssembly="$(_OcrTiny)" RecognitionAssembly="$(_OcrSmall)" OrientationAssembly="$(_OcrOrientation)"
                               Destination="$(IntermediateOutputPath)$(_OcrFolder)" Names="@(_OcrModel)" />
   </Target>
   <Target Name="IncludeOcrModels" BeforeTargets="AssignTargetPaths" DependsOnTargets="ExtractOcrModels"

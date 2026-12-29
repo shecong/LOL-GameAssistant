@@ -15,7 +15,7 @@ const BADGE_ATTR = 'data-lol-game-assistant-tier-badge';
 const POSITION_ATTR = 'data-lol-game-assistant-original-position';
 const NOTICE_ID = 'lol-game-assistant-loaded-notice';
 const NOTICE_SEEN_KEY = 'lol-game-assistant.notice.shown.v1';
-const VERSION = '0.6.39';
+const VERSION = '0.6.40';
 const SKIN_INTENT_FILE = 'skin-intent.json';
 let managedConfig = null;
 let managedText = '';
@@ -1296,18 +1296,24 @@ function pollManagedConfig() {
   if (!context?.visualControl || !active) return;
   try {
     const text = context.visualControl.readConfig();
-    if (!text) { clearSkinOwnership(); return; }
-    if (text === managedText) { configError = ''; syncSkinOwnership(); return; }
+    if (!text) { clearSkinOwnership(); stopDraft(); return; }
+    if (text === managedText) {
+      configError = '';
+      syncSkinOwnership();
+      if (!draftState && managedConfig?.draft) syncDraftConfig();
+      return;
+    }
     const config = JSON.parse(text);
     if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('invalid config');
     const forceRefresh = config.refreshNonce && config.refreshNonce !== managedConfig?.refreshNonce;
-    // 只有角标续期时不重复刷新壁纸、战绩或英雄评级。
-    const visualSettings = value => JSON.stringify(value, (key, field) => key === 'skinOwnership' ? undefined : field);
+    // 仅更新短期提示时不重复刷新壁纸、战绩或英雄评级。
+    const visualSettings = value => JSON.stringify(value, (key, field) => key === 'skinOwnership' || key === 'draft' ? undefined : field);
     const visualsChanged = !managedConfig || visualSettings(config) !== visualSettings(managedConfig);
     managedConfig = config;
     managedText = text;
     configError = '';
     syncSkinOwnership();
+    syncDraftConfig();
     if (visualsChanged) applyVisuals();
     if (forceRefresh) {
       counterCache.clear(); counterIndexAt = 0; closeCounter();
@@ -1315,7 +1321,7 @@ function pollManagedConfig() {
       applyWallpaper(readConfig().wallpaperUrl, true);
     }
     void reportRuntime();
-  } catch { clearSkinOwnership(); configError = '无法读取 sc助手视觉设置，继续使用上次设置'; }
+  } catch { clearSkinOwnership(); stopDraft(); configError = '无法读取 sc助手视觉设置，继续使用上次设置'; }
 }
 
 const CACHE_TTL = 30 * 60 * 1000;
@@ -1476,6 +1482,7 @@ export function load() {
 
 export function unload() {
   active = false;
+  stopDraft();
   clearSkinOwnership();
   intentRestore?.();
   intentRestore = null;
@@ -1545,7 +1552,7 @@ async function fetchJson(url, options = {}) {
 function modeFromQueue(queue) {
   const mode = String(queue?.gameMode || '').toUpperCase();
   const id = Number(queue?.id ?? queue?.queueId);
-  if (mode.includes('ARAM') || [450, 2400].includes(id)) return 'aram';
+  if (mode.includes('ARAM') || mode.startsWith('KIWI') || [450, 2400, 3270].includes(id)) return 'aram';
   if (mode === 'CHERRY' || [1700, 1710].includes(id)) return 'arena';
   if (mode.includes('URF') || [900, 1900].includes(id)) return 'urf';
   if (mode === 'CLASSIC' || mode === 'PRACTICETOOL' || [400, 420, 430, 440, 490, 700, 830, 840, 850, 3140].includes(id)) return 'ranked';
@@ -1578,7 +1585,7 @@ async function detectMode() {
     detectedQueue = '等待客户端登录或大厅就绪';
   } finally {
     modePending = false;
-    if (active && epoch === lifecycle) { refreshTiers(); prepareCounterData(); updateStatus(); }
+    if (active && epoch === lifecycle) { refreshTiers(); prepareCounterData(); updateStatus(); refreshDraftUi(); }
   }
 }
 
@@ -1769,6 +1776,7 @@ function runtimeSnapshot() {
     managed: Boolean(context?.visualControl), revision: managedConfig?.revision || '',
     wallpaper: wallpaperStatus, configError, enabled: managedConfig?.enabled !== false,
     version: VERSION, active, timestamp: new Date().toISOString(),
+    draft: draftState || undefined,
     panelMounted: Boolean(document.getElementById(ROOT_ID)), mode: selectedMode(), queue: detectedQueue,
     badgesEnabled: readConfig().showBadges,
     skinOwnershipBadges: true,
@@ -1830,8 +1838,9 @@ function applyVisuals() {
   suppressNativeChampionPreview();
   if (!config.showCounters) closeCounter();
   applyWallpaper(config.wallpaperUrl);
-  if (config.showPlayerStats) { void refreshPlayerSession(); schedulePlayerInjection(); }
-  else clearPlayerStats();
+  if (!config.showPlayerStats) clearInlineStats();
+  if (config.showPlayerStats || draftState) { void refreshPlayerSession(); schedulePlayerInjection(); }
+  else playerSession = null;
   window.clearTimeout(retryTimer);
   retryTimer = 0;
   if (config.showBadges) refreshTiers();
@@ -1853,6 +1862,26 @@ function ensureStyle() {
   }
   style.textContent = `
     body.lga-counters .champion-preview { display: none !important; }
+    #${DRAFT_BUTTON} {
+      display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; align-self: center;
+      height: 28px; padding: 0 8px; margin-right: 6px; box-sizing: border-box; white-space: nowrap;
+      border: 1px solid #b39860; border-radius: 2px; color: #f3dfaa; cursor: pointer;
+      background: linear-gradient(#143746, #0a1d2b); font: 600 12px/1 "Microsoft YaHei UI", sans-serif;
+    }
+    #${DRAFT_BUTTON}::before { content: ''; margin-right: 6px; width: 5px; height: 5px; border: 1px solid currentColor; transform: rotate(45deg); }
+    #${DRAFT_BUTTON}:hover:enabled, #${DRAFT_BUTTON}:focus-visible { color: #fff0cc; border-color: #ecc880; background: #17465a; }
+    #${DRAFT_BUTTON}:disabled { border-color: #536069; color: #98a5ac; background: #11222c; cursor: default; }
+    [${BENCH_MARK}] {
+      position: absolute; inset: 0; display: flex; align-items: flex-end; justify-content: flex-end;
+      pointer-events: none; box-sizing: border-box; z-index: 6; padding: 0 3px 1px; border-radius: inherit;
+      font: 700 11px/1.4 "Segoe UI", sans-serif; color: #ffe6a3; text-shadow: 0 1px 2px #000, 0 0 4px #000;
+    }
+    [${BENCH_MARK}]:not([data-lga-bench-priority="0"]) { box-shadow: inset 0 0 0 2px #d9b664, 0 0 7px #e4b34666; }
+    [${BENCH_MARK}][data-waiting="true"] { opacity: .6; }
+    @media (prefers-reduced-motion: no-preference) {
+      [${BENCH_MARK}][data-ready] { animation: lga-bench-ready 1.2s ease-out; }
+      @keyframes lga-bench-ready { 0%, 40% { box-shadow: inset 0 0 0 2px #75f7d4, 0 0 9px #4de5d7aa; } }
+    }
     body.lga-wallpaper { isolation: isolate; background: #07101b !important; }
     #${WALLPAPER_ID} { position: fixed; inset: 0; z-index: -1; pointer-events: none; background-position: center; background-size: cover; background-repeat: no-repeat; }
     body.lga-wallpaper #rcp-fe-viewport-root,
@@ -2040,7 +2069,7 @@ function ensurePositionContext(element) {
 }
 
 function restorePosition(element) {
-  if (element.querySelector(`[${BADGE_ATTR}], [${PLAYER_ATTR}]`)) return;
+  if (element.querySelector(`[${BADGE_ATTR}], [${PLAYER_ATTR}], [${BENCH_MARK}]`)) return;
   if (!element.hasAttribute(POSITION_ATTR)) return;
   if (element.style.position === 'relative') element.style.position = element.getAttribute(POSITION_ATTR);
   element.removeAttribute(POSITION_ATTR);
@@ -2095,30 +2124,36 @@ const PLAYER_TARGETS = '.champion-icon-container';
 let playerSession = null;
 let playerPoll = 0;
 let playerTimer = 0;
-let playerPending = false;
+let playerPending = null;
 let playerError = '';
 const playerHistory = new Map();
 
 function startPlayerStats() {
   if (context?.socket?.observe) {
     try {
-      subscriptions.push(context.socket.observe('/lol-champ-select/v1/session', () => {
-      // 换英雄/换选人局时车盘内容会变，立即作废旧缓存并由下一轮扫描重取。
-      carouselCache = { at: 0, list: null };
-      void prefetchCarousel(window);
-      void refreshPlayerSession();
-    }));
+      subscriptions.push(context.socket.observe('/lol-champ-select/v1/session', event => {
+        // 换英雄/换选人局时车盘内容会变，立即作废旧缓存并由下一轮扫描重取。
+        carouselCache = { at: 0, list: null };
+        if (event?.eventType === 'Delete') { clearPlayerStats(); return; }
+        void prefetchCarousel(window);
+        void refreshPlayerSession();
+      }));
     } catch { /* Polling is available on older loaders. */ }
   }
   playerPoll = window.setInterval(() => { void refreshPlayerSession(); }, 3000);
   void refreshPlayerSession();
 }
 
-function clearPlayerStats() {
-  playerSession = null;
+function clearInlineStats() {
   playerHistory.clear();
   document.querySelectorAll(`[${PLAYER_ATTR}]`).forEach(node => node.remove());
   restorePositions();
+}
+
+function clearPlayerStats() {
+  playerPending = playerSession = null;
+  clearInlineStats();
+  refreshDraftUi();
 }
 
 function stopPlayerStats() {
@@ -2129,15 +2164,18 @@ function stopPlayerStats() {
 }
 
 async function refreshPlayerSession(force = false) {
-  if (!active || !readConfig().showPlayerStats || playerPending) return;
-  playerPending = true;
+  if (!active || (!readConfig().showPlayerStats && !draftState) || playerPending) return;
+  const request = playerPending = {};
   const epoch = lifecycle;
   try {
     const session = await fetchJson('/lol-champ-select/v1/session');
-    if (!active || epoch !== lifecycle || !readConfig().showPlayerStats) return;
+    if (!active || epoch !== lifecycle || request !== playerPending || (!readConfig().showPlayerStats && !draftState)) return;
     if (!Array.isArray(session?.myTeam)) { clearPlayerStats(); return; }
     playerSession = session;
     playerError = '';
+    refreshDraftUi();
+    // 悬停只需我方席位。关闭行内数据时不再为它单独读取战绩。
+    if (!readConfig().showPlayerStats) return;
     const members = [...session.myTeam, ...(session.theirTeam || [])];
     const identities = new Set(members.map(member => member.puuid).filter(validPlayerId));
     for (const key of playerHistory.keys()) if (!identities.has(key)) playerHistory.delete(key);
@@ -2163,11 +2201,11 @@ async function refreshPlayerSession(force = false) {
       }
     }));
   } catch (error) {
-    if (active && epoch === lifecycle) {
+    if (active && epoch === lifecycle && request === playerPending) {
       clearPlayerStats();
       playerError = '等待选人会话';
     }
-  } finally { playerPending = false; }
+  } finally { if (request === playerPending) playerPending = null; }
 }
 
 function validPlayerId(value) {
@@ -2294,7 +2332,7 @@ function resolvePlayer(host) {
 
 function schedulePlayerInjection() {
   if (!active || playerTimer) return;
-  playerTimer = window.setTimeout(() => { playerTimer = 0; injectPlayerStats(); }, 180);
+  playerTimer = window.setTimeout(() => { playerTimer = 0; injectPlayerStats(); refreshDraftUi(); }, 180);
 }
 
 function injectPlayerStats() {
@@ -2342,6 +2380,239 @@ function injectPlayerStats() {
     });
     updateStatus();
   } finally { if (active) observeDom(); }
+}
+
+// 桌面端只在本次选人期间签发短期配置。状态只包含入口可用性与用户操作，
+// 不传身份或战绩；在心跳中保留最近的操作序号，避免快速重绘覆盖点击。
+const DRAFT_PORTRAITS = '.champion-icon-container, .jade-summoner-object__champion-icon';
+const DRAFT_RUNE_ANCHORS = [
+  '.rune-recommender-button-component', '.rune-recommender-button', '.edit-perks-button',
+  '.loadout-edit-controls-row .framed-icon-button', '.perks-dropdowns', '.perks-page-dropdown-container',
+  '.jade-rune-dropdown-container',
+];
+const DRAFT_BUTTON = 'lga-draft-build';
+const BENCH_MARK = 'data-lga-bench-priority';
+const BENCH_BLOCKED = '.on-cooldown1,.on-cooldown2,.on-cooldown3,.waiting-on-finalization,.locked-out,.disabled,[disabled],[aria-disabled="true"]';
+let draftOptions = null;
+let draftState = null;
+let draftPulse = 0, draftExpiry = 0;
+let draftHost = null, draftWait = 0, draftGraceUntil = 0;
+
+function syncDraftConfig() {
+  const hint = managedConfig?.draft;
+  const now = Date.now();
+  if (!active || managedConfig?.enabled === false || !/^[a-f0-9]{32}$/.test(hint?.session) ||
+      !Number.isSafeInteger(hint.until) || hint.until <= now || hint.until > now + 25000) {
+    stopDraft();
+    return;
+  }
+  if (draftState?.session !== hint.session) {
+    stopDraft();
+    draftState = { session: hint.session, runeReady: false, hoverReady: false, benchExpected: false, benchReady: false,
+      hoverCellId: null, hoverSeq: 0, buildSeq: 0, buildAt: 0 };
+    document.addEventListener('mouseover', onDraftOver, true);
+    document.addEventListener('mouseout', onDraftOut, true);
+    document.addEventListener('visibilitychange', cancelDraftHover);
+    window.addEventListener('blur', cancelDraftHover);
+    draftPulse = window.setInterval(() => refreshDraftUi(true), 2000);
+    // 旧选人局中的异步读取不能把原来的英雄、队伍带入新会话。
+    playerPending = playerSession = null;
+    void refreshPlayerSession();
+  }
+  draftOptions = hint;
+  window.clearTimeout(draftExpiry);
+  draftExpiry = window.setTimeout(stopDraft, hint.until - now);
+  refreshDraftUi();
+}
+
+function stopDraft() {
+  if (!draftState) return;
+  draftState = draftOptions = null;
+  window.clearTimeout(draftExpiry);
+  window.clearInterval(draftPulse);
+  document.removeEventListener('mouseover', onDraftOver, true);
+  document.removeEventListener('mouseout', onDraftOut, true);
+  document.removeEventListener('visibilitychange', cancelDraftHover);
+  window.removeEventListener('blur', cancelDraftHover);
+  cancelDraftHover();
+  document.getElementById(DRAFT_BUTTON)?.remove();
+  document.querySelectorAll(`[${BENCH_MARK}]`).forEach(removeBenchMark);
+  if (!readConfig().showPlayerStats) playerPending = playerSession = null;
+  if (active) void reportRuntime();
+}
+
+function draftVisible(node) {
+  if (!node?.isConnected) return false;
+  const rect = node.getBoundingClientRect();
+  const style = getComputedStyle(node);
+  return rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight &&
+    rect.right > 0 && rect.left < window.innerWidth && style.visibility === 'visible' && style.opacity !== '0';
+}
+
+function hasDraftChampion() {
+  const me = ownershipMember(playerSession);
+  return me?.championId > 0 || me?.championPickIntent > 0;
+}
+
+function syncRuneButton(enabled) {
+  let button = document.getElementById(DRAFT_BUTTON);
+  let anchor;
+  if (enabled) {
+    for (const selector of DRAFT_RUNE_ANCHORS) {
+      anchor = [...document.querySelectorAll(selector)].find(draftVisible);
+      if (anchor) break;
+    }
+  }
+  if (!anchor) { button?.remove(); return false; }
+  anchor = anchor.closest('.loadout-edit-controls-row > .dropdowns') || anchor;
+  if (!button) {
+    button = document.createElement('button');
+    button.id = DRAFT_BUTTON;
+    button.type = 'button';
+    button.textContent = '推荐符文';
+    button.addEventListener('click', event => {
+      event.stopPropagation();
+      if (!event.isTrusted || !draftState?.runeReady || !draftOptions.runeButton ||
+          !draftVisible(button) || !hasDraftChampion()) return;
+      const now = Date.now();
+      if (draftOptions.until <= now || now - draftState.buildAt < 400) return;
+      draftState.buildAt = now;
+      draftState.buildSeq = Math.max(now, draftState.buildSeq + 1);
+      void reportRuntime();
+    });
+  }
+  if (button.nextElementSibling !== anchor) anchor.before(button);
+  const disabled = !hasDraftChampion();
+  if (button.disabled !== disabled) button.disabled = disabled;
+  button.title = disabled ? '预选或选定英雄后可查看推荐符文' : '打开 sc助手的符文和装备方案';
+  return draftVisible(button);
+}
+
+function draftAllyCell(host) {
+  if (!draftOptions?.teamHover || !playerSession?.myTeam?.length || !host?.matches(DRAFT_PORTRAITS) ||
+      host.closest('.enemy-party, .summoner-object.right, .jade-summoner-object.right')) return null;
+  const member = resolvePlayer(host);
+  if (member && playerSession.myTeam.includes(member) && Number.isInteger(member.cellId)) return member.cellId;
+  // 原生队伍侧栏可确认阵营。未选英雄或多个相同英雄时只显示全队，不按行序猜身份。
+  return host.closest('.your-party, .summoner-object.left, .jade-summoner-object.left') ? -1 : null;
+}
+
+function setDraftHover(cell) {
+  if (!draftState || draftState.hoverCellId === cell) return;
+  draftState.hoverCellId = cell;
+  draftState.hoverSeq = Math.max(Date.now(), draftState.hoverSeq + 1);
+  void reportRuntime();
+}
+
+function cancelDraftHover() {
+  window.clearTimeout(draftWait);
+  draftWait = draftGraceUntil = 0;
+  draftHost = null;
+  setDraftHover(null);
+}
+
+function onDraftOver(event) {
+  if (!(event.target instanceof Element) || !draftOptions?.teamHover || document.hidden) return;
+  const host = event.target.closest(DRAFT_PORTRAITS);
+  if (!host || host === draftHost || draftAllyCell(host) === null) return;
+  closeCounter();
+  window.clearTimeout(draftWait);
+  draftHost = host;
+  const enter = () => {
+    draftWait = 0;
+    if (host !== draftHost || !draftVisible(host) || document.hidden || draftOptions.until <= Date.now()) return;
+    setDraftHover(draftAllyCell(host));
+  };
+  if (draftState.hoverCellId !== null || Date.now() < draftGraceUntil) enter();
+  else draftWait = window.setTimeout(enter, 1000);
+}
+
+function onDraftOut(event) {
+  if (!draftHost?.contains(event.target) || (event.relatedTarget instanceof Node && draftHost.contains(event.relatedTarget))) return;
+  const shown = draftState.hoverCellId !== null;
+  cancelDraftHover();
+  // 桌面端收到离开后自行判断鼠标是否进入战绩面板。跨头像时免去第二次等待。
+  if (shown) draftGraceUntil = Date.now() + 350;
+}
+
+function removeBenchMark(mark) {
+  const host = mark.parentElement;
+  mark.remove();
+  if (host) restorePosition(host);
+}
+
+function visibleBenchSlots() {
+  const slots = [];
+  for (const host of document.querySelectorAll('.bench-champion-icon')) {
+    const slot = host.closest('.champion-bench-item, .bench-champion') || host;
+    if (slot.matches('.empty-bench-item') || !draftVisible(host)) continue;
+    slots.push({ host, slot, id: resolveChampionId(host) });
+  }
+  // 原生备战席按 benchChampions 的下标绘制。替代头像的路径可能没有数字 ID，
+  // 仅当原生非空格数量和所有可识别头像都与当前列表吻合时才补齐。
+  const bench = playerSession?.benchChampions;
+  if (Array.isArray(bench) && slots.length === bench.length && slots.every(({ slot, id }, i) =>
+    slot.matches('.champion-bench-item') && bench[i]?.championId > 0 && (!id || id === bench[i].championId))) {
+    slots.forEach((entry, i) => { entry.id = bench[i].championId; });
+  }
+  return slots;
+}
+
+function syncBenchMarks(enabled) {
+  const priority = Array.isArray(draftOptions.priority) ? draftOptions.priority : [];
+  const stale = new Set(document.querySelectorAll(`[${BENCH_MARK}]`));
+  let ready = false;
+  if (enabled && (detectedMode === 'aram' || playerSession.benchEnabled || playerSession.benchChampions?.length)) {
+    for (const { host, slot, id } of visibleBenchSlots()) {
+      if (!id) continue;
+      ready = true;
+      let mark = host.querySelector(`:scope > [${BENCH_MARK}]`);
+      if (!mark) {
+        mark = document.createElement('span');
+        mark.setAttribute('aria-hidden', 'true');
+        ensurePositionContext(host);
+        host.appendChild(mark);
+      }
+      stale.delete(mark);
+      const rank = priority.indexOf(id) + 1;
+      const text = rank ? `★${rank}` : '';
+      if (mark.textContent !== text) mark.textContent = text;
+      if (mark.getAttribute(BENCH_MARK) !== String(rank)) mark.setAttribute(BENCH_MARK, String(rank));
+      // 仅观察原生状态，绝不替换原生点击或修改冷却遮罩。
+      const waiting = slot.matches(BENCH_BLOCKED) || host.matches(BENCH_BLOCKED);
+      const released = !waiting && slot.matches('.champion-bench-item,button:enabled,[aria-disabled="false"]');
+      if (waiting || mark.dataset.hero !== String(id)) mark.removeAttribute('data-ready');
+      else if (released && mark.dataset.waiting === 'true') mark.setAttribute('data-ready', '');
+      if (mark.dataset.hero !== String(id)) mark.dataset.hero = String(id);
+      if (mark.dataset.waiting !== String(waiting)) mark.dataset.waiting = String(waiting);
+    }
+  }
+  stale.forEach(removeBenchMark);
+  return ready;
+}
+
+function refreshDraftUi(heartbeat = false) {
+  if (!draftState || !draftOptions) return;
+  if (Date.now() >= draftOptions.until) { stopDraft(); return; }
+  const inDraft = Boolean(playerSession?.myTeam?.length);
+  const runeReady = syncRuneButton(inDraft && draftOptions.runeButton);
+  const hoverReady = inDraft && draftOptions.teamHover === true &&
+    [...document.querySelectorAll(DRAFT_PORTRAITS)].some(host => draftVisible(host) && draftAllyCell(host) !== null);
+  // 空备战席及没有备战席的模式不应触发桌面兼容窗。
+  const benchExpected = inDraft && draftOptions.bench === true && Array.isArray(playerSession.benchChampions) &&
+    playerSession.benchChampions.some(slot => slot?.championId > 0);
+  const benchReady = syncBenchMarks(inDraft && draftOptions.bench);
+  if (hoverReady && (draftAllyCell(counterPendingHost) !== null || draftAllyCell(counterHost) !== null)) closeCounter();
+  if (draftHost) {
+    const cell = hoverReady && draftVisible(draftHost) ? draftAllyCell(draftHost) : null;
+    if (cell === null) cancelDraftHover();
+    else if (draftState.hoverCellId !== null) setDraftHover(cell);
+  }
+  if (heartbeat || runeReady !== draftState.runeReady || hoverReady !== draftState.hoverReady ||
+      benchExpected !== draftState.benchExpected || benchReady !== draftState.benchReady) {
+    Object.assign(draftState, { runeReady, hoverReady, benchExpected, benchReady });
+    void reportRuntime();
+  }
 }
 
 const COUNTER_ID = 'lol-game-assistant-counters';
@@ -2424,6 +2695,7 @@ function onCounterOver(event) {
   if (!active || !readConfig().showCounters || !(event.target instanceof Element)) return;
   if (counterRoot?.contains(event.target)) { window.clearTimeout(counterHideTimer); return; }
   const host = event.target.closest(BADGE_TARGET_SELECTOR);
+  if (draftAllyCell(host) !== null) return;
   if (!host || !host.closest('.champion-select, .champion-select-summoner-array-container, .champion-grid, .summoner-object')) return;
   const championId = resolveChampionId(host);
   if (!championId) return;
