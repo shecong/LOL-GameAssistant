@@ -88,7 +88,7 @@ namespace LOL_GameAssistant.BaseViewForm
             {
                 if (card is not LivePlayerForm player || player.Puuid == null) continue;
                 var group = result.GroupByPuuid.GetValueOrDefault(player.Puuid);
-                player.SetPremadeGroup(group?.Index, group?.Names?.ToList(), group?.IsInferred ?? false);
+                player.SetPartyEvidence(group);
             }
         }
     }

@@ -31,6 +31,23 @@ internal static class LegacyMatchReadModelMapper
     public static MatchHistoryResponse? ToDomain(GameHeadModel.MatchHistoryResponse? source) =>
         ToDomainCore(source, source?.Games?.Games ?? []);
 
+    private static long CreationTime(GameHeadModel.GameInfo game)
+    {
+        // 部分旧摘要只有带时区的 ISO 日期。缺少时区时不能按运行助手的电脑时区猜测日期。
+        if (game.GameCreation != 0 || game.GameCreationDate.Kind == DateTimeKind.Unspecified ||
+            game.GameCreationDate <= DateTime.UnixEpoch) return game.GameCreation;
+        return new DateTimeOffset(game.GameCreationDate).ToUnixTimeMilliseconds();
+    }
+
+    private static string Platform(string? value)
+    {
+        string id = value?.Trim().ToUpperInvariant() ?? "";
+        // 国服数字大区有时带 TENCENT_ 前缀；保留原大区编号，不按合区名称合并。体验服 PBE 单独区分。
+        const string prefix = "TENCENT_";
+        return id.StartsWith(prefix, StringComparison.Ordinal) && id.Any(char.IsAsciiDigit)
+            ? id[prefix.Length..] : id;
+    }
+
     private static MatchHistoryResponse? ToDomainCore(GameHeadModel.MatchHistoryResponse? source,
         IEnumerable<GameHeadModel.GameInfo> rows)
     {
@@ -46,7 +63,8 @@ internal static class LegacyMatchReadModelMapper
                     .Select(item => new MatchHistoryGame
                     {
                         GameId = item.GameId,
-                        GameCreation = item.GameCreation,
+                        GameCreation = CreationTime(item),
+                        PlatformId = Platform(string.IsNullOrWhiteSpace(item.PlatformId) ? source.PlatformId : item.PlatformId),
                         GameMode = item.GameMode ?? "",
                         GameType = item.GameType ?? "",
                         QueueId = item.QueueId,
@@ -96,6 +114,7 @@ internal static class LegacyMatchReadModelMapper
         return new MatchDetail
         {
             HasFullParticipants = true,
+            PlatformId = Platform(source.platformId),
             endOfGameResult = source.endOfGameResult ?? "",
             IsRemake = source.isRemake == true || source.gameEndedInRemake == true ||
                 source.participants?.Any(p => p.stats?.gameEndedInRemake == true) == true,

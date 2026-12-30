@@ -65,10 +65,13 @@ public partial class LiveGameForm
         _lastEncounterInput = ownHistory;
         _lastEncounterOwner = owner;
         _lastEncounterUnavailable = ownUnavailable;
-        var ownIds = ownHistory?.Select(game => game.GameId).ToHashSet();
+        var ownGames = ownHistory?.ToDictionary(game => game.GameId);
         foreach (var card in cards)
+        {
+            card.SetClassicSide(_sidesKnown ? card.Parent == panelTeam2 : null, _encounterSelfPuuid);
             if (dirty == null || ownChanged || dirty.Contains(card))
-                card.UpdateRecentEncounterWithIds(_encounterSelfPuuid, ownIds, ownUnavailable);
+                card.UpdateEncounterArchive(_encounterSelfPuuid, ownGames, ownUnavailable);
+        }
         SyncDisplayLayout(ownChanged ? null : dirty);
     }
 

@@ -24,7 +24,8 @@ public partial class GameMain
         _liveLayoutSelector.Items.AddRange(new object[] {
             "布局：经典卡片", "布局：双排全景"
         });
-        var stored = _settingsStore.Load().LiveGameLayout;
+        var preferences = _settingsStore.Load();
+        var stored = preferences.LiveGameLayout;
         _liveLayoutSelector.SelectedIndex = Array.IndexOf(LayoutOptions, Enum.IsDefined(stored) ? stored : LiveGameLayout.PanoramicCards);
         liveGameForm.SetDisplayLayout(LayoutOptions[_liveLayoutSelector.SelectedIndex]);
         var settingsButton = new AntdUI.Button
@@ -38,14 +39,20 @@ public partial class GameMain
         };
         settingsButton.Click += (_, _) =>
         {
-            using var dialog = new LiveGameSettingsForm(_settingsStore.Load().LiveHistoryFilter, filter =>
+            var current = _settingsStore.Load();
+            using var dialog = new LiveGameSettingsForm(current.LiveHistoryFilter, filter =>
             {
                 _settingsStore.Update(settings => settings.LiveHistoryFilter = filter);
                 liveGameForm.SetHistoryFilter(filter);
+            }, current.LiveClassicHistoryRows, rows =>
+            {
+                var latest = _settingsStore.Update(settings => settings.LiveClassicHistoryRows = rows);
+                liveGameForm.SetClassicHistoryRows(latest.LiveClassicHistoryRows);
             });
             dialog.ShowDialog(this);
         };
-        liveGameForm.SetHistoryFilter(_settingsStore.Load().LiveHistoryFilter);
+        liveGameForm.SetHistoryFilter(preferences.LiveHistoryFilter);
+        liveGameForm.SetClassicHistoryRows(preferences.LiveClassicHistoryRows);
         liveGameForm.AttachLayoutSelector(_liveLayoutSelector, settingsButton);
         _liveLayoutSelector.SelectedIndexChanged += (_, _) =>
         {

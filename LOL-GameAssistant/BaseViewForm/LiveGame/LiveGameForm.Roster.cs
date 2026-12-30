@@ -69,8 +69,8 @@ namespace LOL_GameAssistant.BaseViewForm
                 {
                     string? selectionMyPuuid = selection.MyTeam
                         .FirstOrDefault(member => member.CellId == selection.LocalPlayerCellId)?.Puuid;
-                    selectionMyPuuid ??= gameInfo?.LocalPlayerPuuid;
-                    selectionMyPuuid ??= await Fresh(GetMyPuuidAsync(token));
+                    if (string.IsNullOrWhiteSpace(selectionMyPuuid)) selectionMyPuuid = gameInfo?.LocalPlayerPuuid;
+                    if (string.IsNullOrWhiteSpace(selectionMyPuuid)) selectionMyPuuid = await Fresh(GetMyPuuidAsync(token));
                     ActiveGameSnapshot? flow = null;
                     // 选人阶段也尝试取得双方的组队标识；失败仍可显示选人阵容。
                     try { flow = await Fresh(_roster.ReadSessionAsync(token)); }
@@ -82,17 +82,14 @@ namespace LOL_GameAssistant.BaseViewForm
                     // Champ select gives allies first, not necessarily blue first.
                     var allies = MapSelectionMembers(selection.MyTeam, flow, gameInfo);
                     var enemies = MapSelectionMembers(selection.TheirTeam, flow, gameInfo);
-                    bool redSide = !string.IsNullOrWhiteSpace(selectionMyPuuid) &&
-                        (flow?.TeamTwo.Any(p => p.Puuid == selectionMyPuuid) == true ||
-                         (flow?.TeamOne.Any(p => p.Puuid == selectionMyPuuid) != true &&
-                          gameInfo?.Team200.Any(p => p.Puuid == selectionMyPuuid) == true));
+                    bool? redSide = SelectionOnRedSide(allies, enemies, selectionMyPuuid, flow, gameInfo);
                     RenderTeams(
-                        redSide ? enemies : allies,
-                        redSide ? allies : enemies,
+                        redSide == true ? enemies : allies,
+                        redSide == true ? allies : enemies,
                         force,
                         selectionMyPuuid,
                         queueId,
-                        mode);
+                        mode, sidesKnown: redSide.HasValue);
                     return;
                 }
 
@@ -113,7 +110,7 @@ namespace LOL_GameAssistant.BaseViewForm
                     force,
                     myPuuid,
                     gameInfo.QueueId,
-                    gameInfo.GameMode);
+                    gameInfo.GameMode, sidesKnown: gameInfo.IsCustom || gameInfo.Team200.Count > 0);
             }
             else if (phase == GameFlowPhase.Lobby)
             {
@@ -133,7 +130,7 @@ namespace LOL_GameAssistant.BaseViewForm
                     force,
                     myPuuid,
                     gameInfo.QueueId,
-                    gameInfo.GameMode);
+                    gameInfo.GameMode, sidesKnown: gameInfo.IsCustom || gameInfo.Team200.Count > 0);
             }
             else if (phase == GameFlowPhase.InProgress)
             {
@@ -238,6 +235,23 @@ namespace LOL_GameAssistant.BaseViewForm
         /// </summary>
         private static bool IsRenderablePhase(GameFlowPhase phase) =>
             phase is GameFlowPhase.Lobby or GameFlowPhase.ChampSelect or GameFlowPhase.InProgress;
+
+        // 选人列表只有相对敌我。普通大厅的 Team100 可能只是组队成员，不能据此判断蓝方。
+        internal static bool? SelectionOnRedSide(IReadOnlyList<GameTeamMember> allies,
+            IReadOnlyList<GameTeamMember> enemies, string? self, ActiveGameSnapshot? flow, LobbySnapshot? lobby)
+        {
+            var ours = allies.Select(m => m.Puuid).Append(self ?? "").Where(p => !string.IsNullOrWhiteSpace(p)).ToHashSet();
+            var theirs = enemies.Select(m => m.Puuid).Where(p => !string.IsNullOrWhiteSpace(p)).ToHashSet();
+            bool? Check(IReadOnlyList<GameTeamMember> blue, IReadOnlyList<GameTeamMember> red)
+            {
+                bool onBlue = blue.Any(m => ours.Contains(m.Puuid)) || red.Any(m => theirs.Contains(m.Puuid));
+                bool onRed = red.Any(m => ours.Contains(m.Puuid)) || blue.Any(m => theirs.Contains(m.Puuid));
+                return onBlue == onRed ? null : onRed;
+            }
+            if (flow != null && Check(flow.TeamOne, flow.TeamTwo) is bool known) return known;
+            return lobby != null && (lobby.IsCustom || lobby.Team200.Count > 0)
+                ? Check(lobby.Team100, lobby.Team200) : null;
+        }
 
         /// <summary>将选人阶段成员转换为队伍展示所需的身份信息。</summary>
         private static IReadOnlyList<GameTeamMember> MapSelectionMembers(

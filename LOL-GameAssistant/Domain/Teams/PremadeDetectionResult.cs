@@ -6,7 +6,35 @@ public sealed record PremadeGroup(
     IReadOnlyList<string> Puuids,
     IReadOnlyList<string> Names,
     int TeamIndex,
-    bool IsInferred = false);
+    bool IsInferred = false)
+{
+    internal IReadOnlyList<SharedTeamGame> SharedGames { get; init; } = [];
+
+    /// <summary>只解释实际触发本组历史推断的对局。已确认的本局组队不引用历史。</summary>
+    public string GetHistoryExplanation(bool english = false)
+    {
+        if (!IsInferred || SharedGames.Count == 0) return "";
+        int wins = SharedGames.Count(game => game.Win == true);
+        int losses = SharedGames.Count(game => game.Win == false);
+        int unknown = SharedGames.Count - wins - losses;
+        string record = english
+            ? $"Together in {SharedGames.Count} games · {wins}W {losses}L"
+            : $"全组同队 {SharedGames.Count} 场 · {wins} 胜 {losses} 负";
+        if (unknown > 0) record += english ? $" · {unknown} unknown" : $" · {unknown} 场胜负未知";
+        var lines = new List<string> { record };
+        long recent = SharedGames.Max(game => game.CreatedAt);
+        if (recent > 0 && recent <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds())
+            lines.Add((english ? "Last seen together " : "最近同队 ") +
+                DateTimeOffset.FromUnixTimeMilliseconds(recent).ToLocalTime().ToString("yyyy-MM-dd HH:mm"));
+        lines.Add((english ? "Match IDs " : "对局编号 ") + string.Join(" · ", SharedGames.Take(3).Select(game => game.Id)));
+        lines.Add(english
+            ? "From up to 20 recent games per player. At least 2 games on the same team suggest a group but cannot confirm a party in this match."
+            : "每人最多查看最近 20 场战绩，全组至少 2 场同队才会提示。本局是否组队尚未确认。");
+        return string.Join(Environment.NewLine, lines);
+    }
+}
+
+internal sealed record SharedTeamGame(long Id, long CreatedAt, bool? Win);
 
 /// <summary>开黑检测结果及面向界面的摘要规则。</summary>
 public sealed class PremadeDetectionResult

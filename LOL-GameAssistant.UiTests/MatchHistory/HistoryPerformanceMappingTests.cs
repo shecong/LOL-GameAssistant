@@ -1,4 +1,5 @@
 using LOL_GameAssistant.Application.Matches;
+using LOL_GameAssistant.Domain.MatchAnalysis;
 using LOL_GameAssistant.Domain.Matches;
 using LOL_GameAssistant.Entity;
 using LOL_GameAssistant.Infrastructure.LeagueClient;
@@ -11,6 +12,77 @@ namespace LOL_GameAssistant.UiTests;
 
 public sealed class HistoryPerformanceMappingTests
 {
+    [Fact]
+    public void LegacyIsoOnlyHistoryStillSupportsAProfileWithoutGuessingMissingStats()
+    {
+        var now = new DateTimeOffset(2026, 10, 30, 10, 0, 0, TimeSpan.Zero);
+        var games = new JArray(Enumerable.Range(1, 12).Select(id => new JObject
+        {
+            ["gameId"] = id, ["queueId"] = 420, ["gameMode"] = "CLASSIC", ["gameDuration"] = 1600,
+            ["gameCreationDate"] = now.AddDays(-id).ToOffset(TimeSpan.FromHours(8)).ToString("O"),
+            ["participants"] = new JArray(new JObject
+            {
+                ["championId"] = 99, ["timeline"] = new JObject { ["lane"] = "MIDDLE", ["role"] = "SOLO" },
+                ["stats"] = new JObject { ["kills"] = 4, ["deaths"] = 2, ["assists"] = 8, ["win"] = id % 2 == 0 }
+            })
+        }));
+        games[0]["participants"]![0]!["stats"]!["win"] = null;
+        games[1]["participants"]![0]!["stats"]!["kills"] = null;
+        var raw = JsonConvert.DeserializeObject<GameHeadModel.MatchHistoryResponse>(
+            new JObject { ["games"] = new JObject { ["games"] = games } }.ToString(Formatting.None));
+        var snapshot = new PlayerHistorySnapshot("owner", LegacyMatchReadModelMapper.ToDomain(raw), now, HistoryDataState.Ready);
+        var history = snapshot.Data!.Games!.Games;
+        Assert.Equal(now.AddDays(-1).ToUnixTimeMilliseconds(), history[0].GameCreation);
+        var stats = MatchStatisticsCalculator.Calculate(history, "owner", 420, "CLASSIC", "排位", 99, now, new());
+        var slice = CompositeRating.Profile(stats, "owner", 420, "CLASSIC", now).Slice(99, "MIDDLE");
+        Assert.True(slice.CanDescribe);
+        Assert.Equal(10, slice.Paired);
+        Assert.Equal(12, slice.Total);
+        Assert.Null(slice.Games.Single(g => g.Id == 1).Won);
+        Assert.Null(slice.Games.Single(g => g.Id == 2).Kda);
+        Assert.All(slice.Games, game => Assert.Null(game.Participation));
+    }
+
+    [Fact]
+    public void LegacyCreationMillisTakePrecedenceAndUndatedGamesRemainUnknown()
+    {
+        var raw = JsonConvert.DeserializeObject<GameHeadModel.MatchHistoryResponse>("""
+            {"games":{"games":[
+                {"gameId":1,"gameCreation":1700000000000,"gameCreationDate":"2026-10-01T10:00:00Z"},
+                {"gameId":2,"gameCreationDate":"2026-10-01T10:00:00"},
+                {"gameId":3}
+            ]}}
+            """);
+        var games = LegacyMatchReadModelMapper.ToDomain(raw)!.Games!.Games;
+        Assert.Equal(new long[] { 1700000000000, 0, 0 }, games.Select(g => g.GameCreation));
+    }
+
+    [Fact]
+    public void LegacySummaryAndDetailKeepPlatformAndRejectSameGameIdFromAnotherRegion()
+    {
+        MatchHistoryGame Game(string? platform) => LegacyMatchReadModelMapper.ToDomain(new GameHeadModel.MatchHistoryResponse
+        {
+            PlatformId = " hn1 ", Games = new() { Games = [new() { GameId = 700, PlatformId = platform }] }
+        })!.Games!.Games.Single();
+        var mine = Game("  ");
+        var same = Game(" Tencent_Hn1 ");
+        var other = Game("HN10");
+        Assert.Equal("HN1", mine.PlatformId);
+        Assert.Equal("HN10", other.PlatformId);
+        var own = new Dictionary<long, MatchHistoryGame> { [700] = mine };
+        var shared = Assert.Single(SharedMatch.Compare("a", "b", own, [same]));
+        Assert.Empty(SharedMatch.Compare("a", "b", own, [other]));
+        var detail = LegacyMatchReadModelMapper.ToDomain(new GameDetailModel.GameInfo
+        {
+            gameId = 700, platformId = " tencent_hn10 ",
+            participants = [new() { participantId = 1 }, new() { participantId = 2 }],
+            participantIdentities = [new() { participantId = 1, player = new() { puuid = "a" } },
+                new() { participantId = 2, player = new() { puuid = "b" } }]
+        })!;
+        Assert.Equal("HN10", detail.PlatformId);
+        Assert.Null(shared.TryFillDetail(detail, "a", "b"));
+    }
+
     [Theory]
     [InlineData(" support ", "TOP", "MIDDLE", "SOLO", "UTILITY")]
     [InlineData("NONE", "MID", "BOTTOM", "DUO_SUPPORT", "MIDDLE")]

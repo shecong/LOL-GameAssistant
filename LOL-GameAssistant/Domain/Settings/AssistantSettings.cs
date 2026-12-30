@@ -20,6 +20,7 @@ public sealed class AssistantSettings
 
     public LiveGameLayout LiveGameLayout { get; set; } = LiveGameLayout.PanoramicCards;
     public LOL_GameAssistant.Domain.Matches.LiveHistoryFilter LiveHistoryFilter { get; set; }
+    public int LiveClassicHistoryRows { get; set; } = ClassicHistoryRows.Default;
     public string LanguageMode { get; set; } = "zh-CN";
     public bool TrafficMonitoringEnabled { get; set; }
     public bool RuntimeDiagnosticsEnabled { get; set; }
@@ -190,6 +191,7 @@ public sealed class AssistantSettings
         WallpaperStrength = Math.Clamp(WallpaperStrength, 10, 100);
         if (!Enum.IsDefined(LiveGameLayout)) LiveGameLayout = LiveGameLayout.PanoramicCards;
         if (!Enum.IsDefined(LiveHistoryFilter)) LiveHistoryFilter = LOL_GameAssistant.Domain.Matches.LiveHistoryFilter.Latest;
+        LiveClassicHistoryRows = ClassicHistoryRows.Normalize(LiveClassicHistoryRows);
         HonorStrategy = HonorStrategy is "friends" or "manual" ? HonorStrategy : "random";
         LanguageMode = LanguageMode is "en-US" or "zh-TW" ? LanguageMode : "zh-CN";
         GameClientPath ??= "";

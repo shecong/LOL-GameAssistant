@@ -9,9 +9,11 @@ internal sealed class MatchQueryViewport : Panel, IThemeAware
     private readonly MatchScrollPanel _list;
     private readonly Panel _clip = new() { Dock = DockStyle.Fill };
     private readonly Thumb _thumb;
+    private readonly bool _compact;
 
-    internal MatchQueryViewport(MatchScrollPanel list)
+    internal MatchQueryViewport(MatchScrollPanel list, bool compact = false)
     {
+        _compact = compact;
         _list = list;
         _thumb = new Thumb(list) { Dock = DockStyle.Right };
         Controls.Add(_clip);
@@ -27,7 +29,7 @@ internal sealed class MatchQueryViewport : Panel, IThemeAware
 
     private void ResizeList()
     {
-        _thumb.Width = Math.Max(8, 12 * DeviceDpi / 96);
+        _thumb.Width = Math.Max(8, (_compact ? 8 : 12) * DeviceDpi / 96);
         int nativeWidth = SystemInformation.GetVerticalScrollBarWidthForDpi(_clip.DeviceDpi);
         _list.SetBounds(0, 0, _clip.ClientSize.Width + nativeWidth, _clip.ClientSize.Height);
         RefreshThumb();

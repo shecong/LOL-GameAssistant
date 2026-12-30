@@ -46,10 +46,13 @@ try {
     Push-Location $updaterOutput
     try {
         if ($Test) {
-            & cl.exe /nologo /utf-8 /O2 /MT /EHsc /std:c++20 /W4 "$PSScriptRoot\updater_tests.cpp" "/Fe:$updaterOutput\updater-tests.exe" /link user32.lib shell32.lib bcrypt.lib comctl32.lib
+            $env:PATH = "$updaterSdk\bin\$updaterSdkVersion\x64;$env:PATH"
+            # 测试仅操作独立的临时目录。明确使用当前用户权限，避免 32 位测试被识别为需要提权的安装程序。
+            & cl.exe /nologo /utf-8 /O2 /MT /EHsc /std:c++20 /W4 "$PSScriptRoot\updater_tests.cpp" "/Fe:$updaterOutput\updater-tests.exe" /link user32.lib shell32.lib bcrypt.lib comctl32.lib /MANIFEST:EMBED "/MANIFESTUAC:level='asInvoker' uiAccess='false'"
             if ($LASTEXITCODE -ne 0) { throw 'Updater test compilation failed.' }
-            & "$updaterOutput\updater-tests.exe"
-            if ($LASTEXITCODE -ne 0) { throw 'Updater tests failed.' }
+            $testResults = & "$updaterOutput\updater-tests.exe"
+            $testResults | Write-Output
+            if ($LASTEXITCODE -ne 0 -or -not ($testResults -match '^PASS ')) { throw 'Updater tests failed or produced no results.' }
         } else {
             & cl.exe /nologo /utf-8 /O2 /MT /EHsc /std:c++20 /W4 /DUNICODE /D_UNICODE "$PSScriptRoot\updater.cpp" "/Fe:$updaterOutput\Updater.exe" /link /SUBSYSTEM:WINDOWS user32.lib gdi32.lib shell32.lib bcrypt.lib comctl32.lib "/MANIFESTUAC:level='requireAdministrator' uiAccess='false'"
             if ($LASTEXITCODE -ne 0) { throw 'Updater compilation failed.' }

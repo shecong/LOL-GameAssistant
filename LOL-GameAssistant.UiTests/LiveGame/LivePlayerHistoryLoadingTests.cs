@@ -7,12 +7,13 @@ using LOL_GameAssistant.Domain.GameData;
 using LOL_GameAssistant.Domain.MatchAnalysis;
 using LOL_GameAssistant.Domain.Matches;
 using LOL_GameAssistant.Domain.Players;
+using LOL_GameAssistant.Helper;
 using System.Reflection;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;
 
-public sealed class LivePlayerHistoryLoadingTests
+public sealed partial class LivePlayerHistoryLoadingTests
 {
     [Fact]
     public void CustomClassicLobbyShowsRankedKdaForReferenceWithoutAwardingATier() => MatchListScrollingTests.OnUiThread(() =>
@@ -53,15 +54,130 @@ public sealed class LivePlayerHistoryLoadingTests
             Assert.Equal(new[] { "绝活哥", "输出核心" }, card.LayoutTraits);
             Assert.Contains("逐局KDA", card.LayoutRatingTip);
             Assert.Contains("16 场", card.LayoutChampionSummary);
-            Assert.Contains("输出核心", Child(card, "lblRecentKda").Text);
+            Assert.True(Child(card, "liveTrait1").Visible);
+            Assert.Equal("输出核心", Child(card, "liveTrait1").Text);
+            var tip = SecondPhaseRegressionTests.Field<UiToolTip>(card, "_performanceTip");
+            Assert.Contains("输出核心", tip.GetToolTip(Child(card, "liveTrait1")));
+            Assert.Contains("绝活哥", tip.GetToolTip(Child(card, "liveTrait0")));
             card.Width = 320;
+            card.SetClassicSide(true, card.Puuid);
+            var me = Child(card, "liveSelf");
+            Assert.True(me.Visible);
+            Assert.False(me.Bounds.IntersectsWith(Child(card, "picProfile").Bounds));
+            Assert.False(me.Bounds.IntersectsWith(Child(card, "lblName").Bounds));
+            Assert.False(me.Bounds.IntersectsWith(Child(card, "lblRank").Bounds));
+            card.SetClassicSide(false, null);
+            Assert.False(me.Visible);
             Assert.False(Child(card, "lblSummary").Bounds.IntersectsWith(Child(card, "lblRatingScore").Bounds));
             Assert.False(Child(card, "lblRank").Bounds.IntersectsWith(Child(card, "lblSummary").Bounds));
             card.ShowRecentAssessment(new(MatchPerformanceTier.Medium, 0, 0, 0, "暂无数据"));
             Assert.Empty(card.LayoutScore);
             Assert.Empty(card.LayoutTraits);
-            Assert.DoesNotContain("输出核心", Child(card, "lblRecentKda").Text);
+            Assert.False(Child(card, "liveTrait1").Visible);
+            Assert.Empty(Child(card, "liveTrait1").Text);
         });
+
+    [Fact]
+    public void EncounterWindowShowsBothPlayersAndClosesWhenTheAccountChanges() =>
+        MatchListScrollingTests.OnUiThread(() =>
+        {
+            var pending = new TaskCompletionSource<MatchHistoryResponse?>();
+            var card = CreateCard((_, _) => pending.Task, puuid: "archive-peer");
+            card.Width = 550;
+            using var owner = Mount(card);
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            MatchHistoryGame Game(int team, int champion, int kills) => new()
+            {
+                GameId = 913, GameCreation = now, QueueId = 420, GameDuration = 1500,
+                Participants = [new MatchParticipant
+                {
+                    championId = champion, teamId = team,
+                    stats = new() { kills = kills, deaths = 2, assists = 7, Win = team == 100 }
+                }]
+            };
+            card.UpdateRecentEncounter("archive-self", null);
+            card.OpenTagDetails(card, card.ClientRectangle, "交手档案");
+            var window = Assert.Single(owner.OwnedForms.OfType<LivePlayerTagForm>());
+            Assert.True(Child(window, "sharedMatchTable").Visible);
+            card.SetRecentEncounterHistory(new() { Games = new() { Games = [Game(200, 22, 4)] } });
+            card.UpdateRecentEncounter("archive-self", []);
+            Assert.Equal("近期未遇到", Child(window, "sharedMatchOverview").Text);
+            card.UpdateRecentEncounter("archive-self", [Game(100, 99, 8)]);
+            string tip = card.TagExplanation("遇到过");
+            Assert.Contains("8/2/7", tip);
+            Assert.Contains("4/2/7", tip);
+            Assert.Contains("对手 1", tip);
+            window.ShowTag("综合评分");
+            Assert.False(Child(window, "sharedMatchTable").Visible);
+            var badge = Child(card, "lblRecentEncounter");
+            Assert.Equal(tip, SecondPhaseRegressionTests.Field<UiToolTip>(card, "_performanceTip").GetToolTip(badge));
+            typeof(Control).GetMethod("OnClick", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(badge, [EventArgs.Empty]);
+            Assert.True(Child(window, "sharedMatchTable").Visible);
+            System.Windows.Forms.Application.DoEvents();
+            var table = (AntdUI.Table)Child(window, "sharedMatchTable");
+            table.SelectedIndexs = [1];
+            Assert.Single(table.SelectedsReal());
+            Assert.True(SecondPhaseRegressionTests.Field<AntdUI.Button>(window, "_open").Enabled);
+            if (Environment.GetEnvironmentVariable("LIVE_LAYOUT_SCREENSHOTS") is { Length: > 0 } folder)
+            {
+                Directory.CreateDirectory(folder);
+                using var capture = new Bitmap(window.Width, window.Height);
+                window.DrawToBitmap(capture, window.ClientRectangle);
+                capture.Save(Path.Combine(folder, "Encounter-Archive.png"));
+            }
+            card.UpdateRecentEncounter("another-account", null);
+            Assert.True(window.IsDisposed);
+            Assert.Empty(card.Meetings);
+            Assert.False(badge.Visible);
+        });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ArchiveDetailsAreLazyAndNeverCrossAccounts(bool switchOwner) => MatchListScrollingTests.OnUiThread(() =>
+    {
+        string self = Guid.NewGuid().ToString(), peer = Guid.NewGuid().ToString();
+        var pending = new TaskCompletionSource<MatchDetail?>();
+        var page = Page(DateTime.UtcNow.Ticks, 1);
+        long id = page.Games!.Games[0].GameId;
+        int reads = 0;
+        var card = CreateCard((method, args) =>
+        {
+            if (method.Name == "GetPageAsync") return Task.FromResult<MatchHistoryResponse?>(page);
+            Assert.Equal(id, (long)args[0]!);
+            reads++;
+            return pending.Task;
+        }, puuid: peer);
+        using var owner = Mount(card);
+        card.UpdateRecentEncounter(self, page.Games.Games);
+        Assert.Contains("关系待确认", card.EncounterPreview());
+        Assert.Equal(0, reads);
+        var task = card.ReadSharedDetailAsync(Assert.Single(card.Meetings), CancellationToken.None);
+        if (switchOwner) card.UpdateRecentEncounter("different-account", page.Games.Games);
+        var detail = Detail(id, self);
+        detail.participants[0].teamId = 100;
+        detail.participants[0].championId = 99;
+        detail.participantIdentities.Add(new() { participantId = 2, player = new() { Puuid = peer } });
+        detail.participants.Add(new() { participantId = 2, championId = 22, teamId = 200,
+            stats = new() { kills = 2, deaths = 3, assists = 4 } });
+        pending.SetResult(detail);
+        SecondPhaseRegressionTests.Pump(task);
+        Assert.Equal(1, reads);
+        card.UpdateRecentEncounter(switchOwner ? "different-account" : self, page.Games.Games);
+        var match = Assert.Single(card.Meetings);
+        if (switchOwner)
+        {
+            Assert.Null(task.GetAwaiter().GetResult());
+            Assert.Null(match.Me.Kda);
+            Assert.Null(match.Allies);
+            return;
+        }
+        Assert.NotNull(task.GetAwaiter().GetResult());
+        Assert.False(match.Allies);
+        Assert.Equal("5/2/8", match.Me.Kda);
+        Assert.Equal("2/3/4", match.Peer.Kda);
+        Assert.Equal(22, match.Peer.Champion);
+    });
 
     [Fact]
     public void RatingRefreshAndChampionSwapReuseTheLoadedHistory() => MatchListScrollingTests.OnUiThread(() =>
@@ -157,7 +273,9 @@ public sealed class LivePlayerHistoryLoadingTests
                 Assert.DoesNotContain("同模式", kda.Text);
                 Assert.Contains("1场", kda.Text);
                 Assert.False(kda.Bounds.IntersectsWith(Child(card, "lblRecentEncounter").Bounds));
-                Assert.True(kda.Bottom <= Child(card, "panelMatches").Top);
+                var viewport = Child(card, "panelMatches");
+                Assert.True(kda.RectangleToScreen(kda.ClientRectangle).Bottom <=
+                    viewport.RectangleToScreen(viewport.ClientRectangle).Top);
                 card.ShowRecentAssessment(result with { UsesAllModes = true });
                 Assert.Contains("各模式", kda.Text);
                 card.UpdateRecentEncounter("encounter-other", []);
@@ -486,8 +604,8 @@ public sealed class LivePlayerHistoryLoadingTests
 
     private static LivePlayerForm CreateCard(Func<MethodInfo, object?[], object?> history,
         string? puuid = null, Task<byte[]?>? icon = null, Task<PlayerProfile?>? profile = null,
-        IMatchHistoryService? source = null, int queueId = 430, IGameAssetService? assets = null) => new(
-        puuid ?? Guid.NewGuid().ToString(), "测试玩家", 0, "", false, false, true, queueId, "CLASSIC",
+        IMatchHistoryService? source = null, int queueId = 430, IGameAssetService? assets = null, string gameMode = "CLASSIC") => new(
+        puuid ?? Guid.NewGuid().ToString(), "测试玩家", 0, "", false, false, true, queueId, gameMode,
         Service<IPlayerProfileService>((_, _) => profile ?? Task.FromResult<PlayerProfile?>(new("", "测试玩家", "", 1, 100, 0, 0))),
         Service<IProfileIconService>((_, _) => icon ?? Task.FromResult<byte[]?>(null)),
         source ?? Service<IMatchHistoryService>(history),

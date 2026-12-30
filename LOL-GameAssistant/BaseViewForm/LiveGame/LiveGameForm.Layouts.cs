@@ -8,7 +8,7 @@ public partial class LiveGameForm
     private readonly AntdUI.Button _backToTop = new() { Text = "回到顶部", Dock = DockStyle.Right, Width = 80 };
     private readonly AntdUI.Label _teamRates = new()
     {
-        Name = "panoramaTeamRates", Dock = DockStyle.Right, Width = 300, Visible = false,
+        Name = "panoramaTeamRates", Dock = DockStyle.Right, Width = 392, Visible = false,
         TextAlign = ContentAlignment.MiddleCenter, AutoEllipsis = true
     };
 
@@ -70,16 +70,28 @@ public partial class LiveGameForm
         if (_layoutWorkspace == null || DisplayLayout == LiveGameLayout.Classic) return;
         var blue = panelTeam1.Controls.OfType<LivePlayerForm>().ToArray();
         var red = panelTeam2.Controls.OfType<LivePlayerForm>().ToArray();
-        _layoutWorkspace.SetPlayers(blue, red, _encounterSelfPuuid ?? _myPuuid, dirty);
-        _blueRate = PanoramaTeam("蓝", blue);
-        _redRate = PanoramaTeam("红", red);
+        string? self = _encounterSelfPuuid ?? _myPuuid;
+        _layoutWorkspace.SetPlayers(blue, red, self, dirty, _sidesKnown);
+        bool onBlue = !string.IsNullOrWhiteSpace(self) && blue.Any(p => p.Puuid == self);
+        bool onRed = !string.IsNullOrWhiteSpace(self) && red.Any(p => p.Puuid == self);
+        bool en = Helper.UiLanguage.IsEnglish;
+        string top = !_sidesKnown ? (en ? "Ally" : "我方") : onBlue ? (en ? "B·Me" : "蓝·我") : (en ? "B" : "蓝");
+        string bottom = !_sidesKnown ? (en ? "Foe" : "敌方") : onRed ? (en ? "R·Me" : "红·我") : (en ? "R" : "红");
+        _blueRate = PanoramaTeam(top, blue);
+        _redRate = PanoramaTeam(bottom, red);
+        string pending = _sidesKnown ? "" : en ? "Team colors pending\n" : Helper.UiLanguage.T("阵营颜色待确认") + "\n";
+        _teamQueueTip.SetToolTip(_teamRates, pending + (en ? "Recent averages, not match predictions" : Helper.UiLanguage.T("近期表现均值，不代表本局获胜概率")) +
+            $"\n{_blueRate} ({blue.Count(p => p.LayoutRate.HasValue)}/{blue.Length})\n{_redRate} ({red.Count(p => p.LayoutRate.HasValue)}/{red.Length})");
         UpdateTeamRatesText();
         _teamRates.Visible = blue.Length + red.Length > 0;
     }
 
     private void UpdateTeamRatesText()
     {
-        string text = _teamRates.TextMultiLine ? $"{_blueRate}\n{_redRate}" : $"{_blueRate}    |    {_redRate}";
+        string text = _teamRates.TextMultiLine ? $"{_blueRate}\n{_redRate}" : $"{_blueRate}  |  {_redRate}";
+        // 窄窗先省略指标名，保留两队数值。悬停说明仍使用完整文本。
+        if (TextRenderer.MeasureText(text, _teamRates.Font).Width > _teamRates.Width)
+            text = text.Replace("  KDA ", " · ");
         if (_teamRates.Text != text) _teamRates.Text = text;
     }
 }

@@ -39,6 +39,9 @@ namespace LOL_GameAssistant.LoLApi
 
             /// <summary>所在队伍（0=蓝方，1=红方）。</summary>
             public int TeamIndex { get; set; }
+
+            // 与分组条件共用整组同队判据，同一局多份摘要只保留一条。
+            internal IReadOnlyList<(long GameId, int TeamId)> SharedGames { get; init; } = [];
         }
 
         /// <summary>
@@ -96,34 +99,31 @@ namespace LOL_GameAssistant.LoLApi
             // 先把每个战绩摘要中可见的当前玩家合并到对应对局。
             // 同一局会出现在多名玩家的战绩里，而不同摘要返回的身份信息并不总是完整：
             // 不能在读到第一份摘要后就跳过该局，否则会漏掉另一组双排（例如 2+2）。
+            var summaries = histories.SelectMany(history => (history.Data?.Games?.Games ?? [])
+                .Where(game => game is { GameId: > 0 })
+                .Select(game => (history.Puuid, Game: game, Platform: string.IsNullOrWhiteSpace(game.PlatformId)
+                    ? history.Data?.PlatformId : game.PlatformId)));
             var playersByGame = new Dictionary<long, Dictionary<string, int>>();
-            foreach (var (_, history) in histories)
+            foreach (var records in summaries.GroupBy(row => row.Game.GameId))
             {
-                if (history?.Games?.Games == null) continue;
-                foreach (var game in history.Games.Games)
-                {
-                    if (game.Participants == null || game.ParticipantIdentities == null) continue;
-                    if (game.GameId <= 0) continue;
+                // 斗魂竞技场等模式的 teamId 不能确认玩家处于同一小队。
+                if (records.Any(row => Domain.Matches.SharedMatch.HasSeparateSquads(row.Game.QueueId, row.Game.GameMode))) continue;
+                // 旧摘要可能缺少平台。只有实际出现跨区同号冲突时才放弃该局，避免串用同队关系和胜负。
+                if (records.Select(row => row.Platform?.Trim()).Where(id => !string.IsNullOrEmpty(id))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).Skip(1).Any()) continue;
 
-                    // 该局：puuid → teamId
-                    var pidToTeam = game.Participants
-                        .Where(p => p.TeamId > 0)
-                        .ToDictionary(p => p.ParticipantId, p => p.TeamId);
-                    if (!playersByGame.TryGetValue(game.GameId, out var playersInGame))
-                    {
-                        playersByGame[game.GameId] = playersInGame = new Dictionary<string, int>();
-                    }
-
-                    foreach (var identity in game.ParticipantIdentities)
-                    {
-                        var player = identity.Player;
-                        if (player == null || string.IsNullOrEmpty(player.Puuid)) continue;
-                        if (!teamOf.ContainsKey(player.Puuid)) continue; // 只看当前对局的玩家
-                        if (!pidToTeam.ContainsKey(identity.ParticipantId)) continue;
-                        playersInGame[player.Puuid] = pidToTeam[identity.ParticipantId];
-                    }
-                }
+                // 同一玩家若在不同摘要中分属两队，不能由返回顺序决定队伍。
+                var playersInGame = records.SelectMany(row => ReadTeams(row.Puuid, row.Game))
+                    .Where(player => teamOf.ContainsKey(player.Puuid))
+                    .GroupBy(player => player.Puuid)
+                    .Where(player => player.All(p => p.TeamId == player.First().TeamId))
+                    .ToDictionary(player => player.Key, player => player.First().TeamId);
+                if (playersInGame.Count >= 2) playersByGame.Add(records.Key, playersInGame);
             }
+
+            static bool Together(List<string> group, Dictionary<string, int> game) =>
+                game.TryGetValue(group[0], out int side) &&
+                group.All(puuid => game.TryGetValue(puuid, out int team) && team == side);
 
             // 选取共同同队次数达标的完整小组，不能用关系链传递合并成三排或四排。
             var candidateGroups = new List<List<string>>();
@@ -138,9 +138,7 @@ namespace LOL_GameAssistant.LoLApi
                     List<string>? best = Enumerable.Range(1, (1 << members.Length) - 1)
                         .Select(mask => members.Where((_, index) => (mask & (1 << index)) != 0).ToList())
                         .Where(group => group.Count >= 2 && group.All(remaining.Contains))
-                        .Where(group => playersByGame.Values.Count(game =>
-                            game.TryGetValue(group[0], out int historicalTeam) &&
-                            group.All(puuid => game.TryGetValue(puuid, out int otherTeam) && otherTeam == historicalTeam)) >= SameTeamThreshold)
+                        .Where(group => playersByGame.Values.Count(game => Together(group, game)) >= SameTeamThreshold)
                         .OrderByDescending(group => group.Count)
                         .ThenBy(group => string.Join(",", group), StringComparer.Ordinal).FirstOrDefault();
                     if (best == null) break;
@@ -164,7 +162,9 @@ namespace LOL_GameAssistant.LoLApi
                     Index = ++groupIndex,
                     Puuids = list,
                     Names = names,
-                    TeamIndex = teamOf[list[0]]
+                    TeamIndex = teamOf[list[0]],
+                    SharedGames = playersByGame.Where(pair => Together(list, pair.Value))
+                        .Select(pair => (pair.Key, pair.Value[list[0]])).ToArray()
                 };
                 result.Groups.Add(info);
                 foreach (var puuid in list)
@@ -172,6 +172,30 @@ namespace LOL_GameAssistant.LoLApi
             }
 
             return result;
+        }
+
+        private static IEnumerable<(string Puuid, int TeamId)> ReadTeams(string owner, GameHeadModel.GameInfo game)
+        {
+            if (game.Participants == null || game.ParticipantIdentities == null) yield break;
+
+            // 部分旧客户端的单人摘要两侧均无编号，此时仅允许显式身份与查询本人一致。
+            if (!string.IsNullOrWhiteSpace(owner) && game.Participants is [{ ParticipantId: 0, TeamId: > 0 } solo] &&
+                game.ParticipantIdentities is [{ ParticipantId: 0 } identity] && identity.Player?.Puuid == owner)
+            {
+                yield return (owner, solo.TeamId);
+                yield break;
+            }
+
+            // 编号仅在单份摘要内有效。缺失或重复的槽位不能牵连该局其他可核实的参赛者。
+            var identities = game.ParticipantIdentities.Where(i => i is { ParticipantId: > 0 })
+                .ToLookup(i => i.ParticipantId);
+            foreach (var slot in game.Participants.Where(p => p is { ParticipantId: > 0 }).GroupBy(p => p.ParticipantId))
+            {
+                if (slot.Count() != 1 || identities[slot.Key].Count() != 1) continue;
+                string? puuid = identities[slot.Key].Single().Player?.Puuid;
+                int teamId = slot.Single().TeamId;
+                if (!string.IsNullOrWhiteSpace(puuid) && teamId > 0) yield return (puuid, teamId);
+            }
         }
 
         /// <summary>

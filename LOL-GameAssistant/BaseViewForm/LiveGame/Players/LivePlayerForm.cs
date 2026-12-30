@@ -43,16 +43,15 @@ namespace LOL_GameAssistant.BaseViewForm
         private readonly bool _teamKnown;
         private readonly int _currentQueueId;
         private readonly string _currentGameMode;
-        private readonly Color _teamColor;
+        private Color _teamColor;
 
         private static readonly TimeSpan MaximumLoadDuration = MatchDataPolicy.LoadTimeout;
         private string _loadingStage = "战绩列表";
         private Image? _ownedProfileImage;
         private Image? _ownedChampionImage;
-        private ToolTip? _premadeTip;
         private ToolTip? _copyTip;
         private readonly PlayerIdentityActions _identityActions;
-        private readonly ToolTip _performanceTip = new() { CustomWidth = 418, AutoPopDelay = 16000 };
+        private readonly ToolTip _performanceTip = new() { CustomWidth = 430, InitialDelay = 300, AutoPopDelay = 16000 };
         private readonly CancellationTokenSource _lifetimeCancellation = new();
         private readonly System.Windows.Forms.Timer _historyRetryTimer = new();
         private string? _historySession;
@@ -72,12 +71,15 @@ namespace LOL_GameAssistant.BaseViewForm
 
         internal void UpdatePosition(string? position)
         {
-            _position = position?.Trim() ?? "";
+            string next = position?.Trim() ?? "";
+            if (_position == next) return;
+            _position = next;
             RecalcHeaderLayout();
+            OverviewChanged?.Invoke(this, EventArgs.Empty);
         }
 
         /// <summary>将玩家近期战绩区域滚动到顶部。</summary>
-        public void ScrollMatchesToTop() => panelMatches.AutoScrollPosition = Point.Empty;
+        public void ScrollMatchesToTop() => panelMatches.SetViewportOffset(0);
 
         /// <summary>近期同队列 KDA 已完成计算；选人页据此汇总十名玩家并发送一次聊天公告。</summary>
         public event EventHandler<PlayerRecentPerformanceEventArgs>? RecentPerformanceReady;
@@ -199,8 +201,10 @@ namespace LOL_GameAssistant.BaseViewForm
             HandleDestroyed += (_, _) => StopGlow();
             VisibleChanged += (_, _) => { if (!Visible) StopGlow(); };
             _historyRetryTimer.Tick += async (_, _) => await RetryHistoryIfScheduledAsync();
-            Disposed += (_, _) =>
+            Disposed += ReleaseCardResources;
+            void ReleaseCardResources(object? sender, EventArgs e)
             {
+                Disposed -= ReleaseCardResources;
                 _historyRetryTimer.Dispose();
                 _lifetimeCancellation.Cancel();
                 _lifetimeCancellation.Dispose();
@@ -210,9 +214,9 @@ namespace LOL_GameAssistant.BaseViewForm
                 DisposeHistoryArtwork();
                 _copyTip?.Dispose();
                 _identityActions.Dispose();
-                _premadeTip?.Dispose();
+                _tagWindow?.Dispose();
                 _performanceTip.Dispose();
-            };
+            }
 
             this.MouseEnter += (_, _) => StartGlow(true);
             this.MouseLeave += (_, _) => UpdateGlowFromPointer();
@@ -245,19 +249,13 @@ namespace LOL_GameAssistant.BaseViewForm
             headerPanel.BackColor = palette.SurfaceMuted;
             panelMatches.BackColor = palette.Surface;
             Padding = new Padding(WindowLayout.Px(this, 2));
-            if (palette.IsDark)
-            {
-                BackColor = headerPanel.BackColor = Color.FromArgb(21, 32, 40);
-                panelMatches.BackColor = Color.FromArgb(17, 27, 34);
-            }
             lblName.ForeColor = palette.TextPrimary;
             _rankLabel.ForeColor = palette.Accent;
             _rankLabel.BackColor = palette.SurfaceMuted;
             lblSub.ForeColor = palette.TextSecondary;
             lblChampionNow.ForeColor = palette.Accent;
             _kdaLabel.ForeColor = palette.TextPrimary;
-            _encounterLabel.ForeColor = LayoutEncounter
-                ? palette.Accent : palette.TextSecondary;
+            StyleTags(palette);
             ApplyRatingColor(palette);
         }
 
@@ -285,6 +283,8 @@ namespace LOL_GameAssistant.BaseViewForm
         /// </summary>
         private void RecalcHeaderLayout() => LayoutReferenceHeader();
 
+        private MatchQueryViewport? _classicViewport;
+
         /// <summary>按容器宽度更新近期战绩行的大小。</summary>
         private void ResizeMatchRows()
         {
@@ -297,6 +297,7 @@ namespace LOL_GameAssistant.BaseViewForm
                 foreach (var control in controls)
                     if (control is RecentMatchRow row && row.Height != rowHeight) row.Height = rowHeight;
                 MatchListScrolling.LayoutRows(panelMatches, controls, 0, 0);
+                _classicViewport?.RefreshThumb();
             }
             finally { _layingOutMatchRows = false; }
         }
@@ -304,6 +305,7 @@ namespace LOL_GameAssistant.BaseViewForm
         /// <summary>展示玩家数据加载失败的状态。</summary>
         private void ShowLoadFailure(string status, string detail)
         {
+            UpdateProfile(null);
             if (RecentEncounterHistory == null)
             {
                 RecentEncounterUnavailable = true;
@@ -407,33 +409,32 @@ namespace LOL_GameAssistant.BaseViewForm
         /// <param name="groupIndex">开黑组号（1 起），null 表示不在任何开黑小组。</param>
         /// <param name="memberNames">同组玩家名称（用于悬停提示）。</param>
         public void SetPremadeGroup(int? groupIndex, List<string>? memberNames, bool isInferred = false)
+            => ApplyPremadeGroup(groupIndex, memberNames, isInferred, null);
+
+        private void ApplyPremadeGroup(int? groupIndex, IEnumerable<string>? memberNames, bool isInferred,
+            LOL_GameAssistant.Domain.Teams.PremadeGroup? evidence)
         {
+            _partyGroup = evidence;
+            string previous = _partyExplanation;
+            _partyExplanation = "";
+            _partyMembers = memberNames == null ? "" : string.Join("、", memberNames);
+            _partyInferred = isInferred;
             _layoutPremadeNote = groupIndex.HasValue ? $"{(isInferred ? "疑似开黑" : "开黑")}{groupIndex.Value}" : "";
             if (!groupIndex.HasValue)
             {
                 lblPremadeTag.Visible = false;
+                _performanceTip.SetToolTip(lblPremadeTag, "");
                 RecalcHeaderLayout();
+                if (previous.Length != 0) OverviewChanged?.Invoke(this, EventArgs.Empty);
                 return;
             }
 
-            var color = PremadeColors[(groupIndex.Value - 1) % PremadeColors.Length];
-            lblPremadeTag.Text = $"{(isInferred ? "疑似开黑" : "开黑")}{groupIndex.Value}";
-            lblPremadeTag.ForeColor = color;
-            lblPremadeTag.BackColor = Color.FromArgb(
-                255,
-                Math.Min(255, color.R + 95),
-                Math.Min(255, color.G + 95),
-                Math.Min(255, color.B + 95));
-
-            _premadeTip ??= new ToolTip();
-            string tooltip = memberNames is { Count: > 0 }
-                ? $"本局同组：{string.Join("、", memberNames)}（房间标识相同）"
-                : "本局房间标识相同";
-            if (isInferred) tooltip = $"疑似开黑：{string.Join("、", memberNames ?? [])}；近期20场至少2次同队，不能确认本局组队。";
-            _premadeTip.SetToolTip(lblPremadeTag, tooltip);
-
+            _groupColor = PremadeColors[Math.Max(0, groupIndex.Value - 1) % PremadeColors.Length];
+            RefreshPartyTip();
+            StyleTags(UiTheme.Palette);
             lblPremadeTag.Visible = true;
             RecalcHeaderLayout();
+            if (previous != _partyExplanation) OverviewChanged?.Invoke(this, EventArgs.Empty);
         }
 
         /// <summary>读取并展示玩家排位信息。</summary>
@@ -706,8 +707,8 @@ namespace LOL_GameAssistant.BaseViewForm
             {
                 "top" => "上路",
                 "jungle" => "打野",
-                "middle" => "中路",
-                "bottom" => "下路",
+                "middle" or "mid" => "中路",
+                "bottom" or "bot" or "adc" => "下路",
                 "utility" or "support" => "辅助",
                 "fill" => "补位",
                 _ => position
@@ -745,7 +746,7 @@ namespace LOL_GameAssistant.BaseViewForm
             }
 
             using var border = new Pen(
-                Color.FromArgb((int)(80 + _glowAlpha * 90), _teamColor.R, _teamColor.G, _teamColor.B), 1.5f);
+                Color.FromArgb((int)((_isSelfCard ? 220 : 78) + _glowAlpha * (_isSelfCard ? 35 : 100)), _teamColor), _isSelfCard ? 2.5f : 1.5f);
             g.DrawPath(border, path);
         }
 

@@ -20,13 +20,26 @@ namespace LOL_GameAssistant.UiTests;
 
 public sealed class ChampSelectCompanionTests
 {
+    private static void ShowClient(Form client)
+    {
+        // 批量创建窗体时系统默认的级联坐标可能已偏离屏幕。等桌面合成器确认窗口可见后再测跟随。
+        if (!client.IsHandleCreated)
+        {
+            client.StartPosition = FormStartPosition.Manual;
+            client.Location = Screen.PrimaryScreen!.WorkingArea.Location + new Size(24, 24);
+        }
+        client.Show();
+        SecondPhaseRegressionTests.PumpUntil(() =>
+            ChampSelectCompanionForm.TryGetVisibleClientBounds(client.Handle, out _));
+    }
+
     [Fact]
     public void WindowEnumerationFindsVisibleClientWithoutUsingMainWindowHandle() => MatchListScrollingTests.OnUiThread(() =>
             {
                 using var hidden = new Form { Size = new Size(1400, 900), ShowInTaskbar = false, Opacity = 0 };
                 using var client = new Form { Size = new Size(900, 600), ShowInTaskbar = false, Opacity = 0 };
                 using var auxiliary = new Form { Size = new Size(100, 100), ShowInTaskbar = false, Opacity = 0 };
-                hidden.Show(); hidden.Hide(); client.Show(); auxiliary.Show();
+                hidden.Show(); hidden.Hide(); ShowClient(client); auxiliary.Show();
                 var ids = new HashSet<int> { Environment.ProcessId };
                 Assert.True(ChampSelectCompanionForm.TryFindClientWindow(ids, client.Handle, out var handle, out var bounds));
                 Assert.Equal(client.Handle, handle);
@@ -39,7 +52,7 @@ public sealed class ChampSelectCompanionTests
                     Assert.NotEqual(hidden.Handle, handle);
                     Assert.NotEqual(auxiliary.Handle, handle);
                 }
-                client.Show();
+                ShowClient(client);
                 Assert.True(ChampSelectCompanionForm.TryFindClientWindow(ids, client.Handle, out handle, out _));
                 Assert.Equal(client.Handle, handle);
                 Assert.False(ChampSelectCompanionForm.TryFindClientWindow(new HashSet<int>(), client.Handle, out _, out _));
@@ -50,7 +63,7 @@ public sealed class ChampSelectCompanionTests
             {
                 using var large = new Form { Size = new Size(1200, 800), ShowInTaskbar = false, Opacity = 0 };
                 using var active = new Form { Size = new Size(800, 500), ShowInTaskbar = false, Opacity = 0 };
-                large.Show(); active.Show();
+                ShowClient(large); ShowClient(active);
                 var ids = new HashSet<int> { Environment.ProcessId };
                 Assert.True(ChampSelectCompanionForm.TryFindClientWindow(ids, active.Handle, out var handle, out _));
                 Assert.Equal(active.Handle, handle);
@@ -262,7 +275,7 @@ public sealed class ChampSelectCompanionTests
     public void CompanionHidesOnClientMinimizeAndReturnsOnRestoreWhileDataPending() => MatchListScrollingTests.OnUiThread(() =>
             {
                 using var client = new Form { Size = new Size(900, 600), Opacity = 0, ShowInTaskbar = false };
-                client.Show();
+                ShowClient(client);
                 using var fixture = new Fixture(() => ChampSelectCompanionForm.TryGetVisibleClientBounds(client.Handle, out var bounds)
                     ? bounds : null);
                 fixture.Form.StartTracking();
@@ -272,6 +285,8 @@ public sealed class ChampSelectCompanionTests
                 Assert.False(fixture.Form.SyncClientVisibility());
                 Assert.False(fixture.Form.Visible);
                 client.WindowState = FormWindowState.Normal;
+                SecondPhaseRegressionTests.PumpUntil(() =>
+                    ChampSelectCompanionForm.TryGetVisibleClientBounds(client.Handle, out _));
                 Assert.True(fixture.Form.SyncClientVisibility());
                 Assert.True(fixture.Form.Visible);
                 Assert.False(fixture.Lobby.Task.IsCompleted);
@@ -282,7 +297,7 @@ public sealed class ChampSelectCompanionTests
     public void HiddenClientHidesCompanionAndStoppedTrackingDoesNotReshowIt() => MatchListScrollingTests.OnUiThread(() =>
             {
                 using var client = new Form { Size = new Size(900, 600), Opacity = 0, ShowInTaskbar = false };
-                client.Show();
+                ShowClient(client);
                 using var fixture = new Fixture(() => ChampSelectCompanionForm.TryGetVisibleClientBounds(client.Handle, out var bounds)
                     ? bounds : null);
                 fixture.Form.StartTracking();
@@ -291,7 +306,7 @@ public sealed class ChampSelectCompanionTests
                 Assert.False(fixture.Form.SyncClientVisibility());
                 Assert.False(fixture.Form.Visible);
                 fixture.Form.StopTracking();
-                client.Show();
+                ShowClient(client);
                 Assert.False(fixture.Form.SyncClientVisibility());
                 Assert.False(fixture.Form.Visible);
             });
@@ -314,7 +329,7 @@ public sealed class ChampSelectCompanionTests
     public void CompanionReadsAndFollowsNativeClientTopMostFlag() => MatchListScrollingTests.OnUiThread(() =>
             {
                 using var client = new Form { Size = new Size(900, 600), Opacity = 0, ShowInTaskbar = false };
-                client.Show();
+                ShowClient(client);
                 using var fixture = new Fixture(() => ChampSelectCompanionForm.TryGetVisibleClientBounds(client.Handle, out var bounds)
                     ? bounds : null, clientTopMost: () => ChampSelectCompanionForm.IsClientWindowTopMost(client.Handle));
                 fixture.Form.StartTracking();
@@ -330,7 +345,7 @@ public sealed class ChampSelectCompanionTests
                 client.Hide();
                 Assert.False(fixture.Form.SyncClientVisibility());
                 Assert.False(fixture.Form.TopMost);
-                client.Show();
+                ShowClient(client);
                 Assert.True(fixture.Form.SyncClientVisibility());
                 Assert.True(fixture.Form.TopMost);
                 Assert.False(ChampSelectCompanionForm.IsClientWindowTopMost(IntPtr.Zero));

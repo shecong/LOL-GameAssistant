@@ -1,5 +1,6 @@
 using Newtonsoft.Json;
 using BenchDock = LOL_GameAssistant.Domain.Settings.BenchDock;
+using ClassicHistoryRows = LOL_GameAssistant.Domain.Settings.ClassicHistoryRows;
 
 namespace LOL_GameAssistant.Entity
 {
@@ -22,6 +23,28 @@ namespace LOL_GameAssistant.Entity
 
         public LOL_GameAssistant.Domain.Settings.LiveGameLayout LiveGameLayout { get; set; } = LOL_GameAssistant.Domain.Settings.LiveGameLayout.PanoramicCards;
         public LOL_GameAssistant.Domain.Matches.LiveHistoryFilter LiveHistoryFilter { get; set; }
+
+        [JsonProperty("liveClassicHistoryRows", NullValueHandling = NullValueHandling.Ignore)]
+        [JsonConverter(typeof(ClassicRowsConverter))]
+        public int LiveClassicHistoryRows { get; set; } = ClassicHistoryRows.Default;
+
+        // 兼容早期手写的数字字符串。单个选项格式异常时只恢复该项，避免整份配置回退到旧备份。
+        private sealed class ClassicRowsConverter : JsonConverter<int>
+        {
+            public override int ReadJson(JsonReader reader, Type objectType, int existingValue,
+                bool hasExistingValue, JsonSerializer serializer)
+            {
+                if (reader.TokenType is JsonToken.Integer or JsonToken.String &&
+                    int.TryParse(reader.Value?.ToString(), out int rows))
+                    return ClassicHistoryRows.Normalize(rows);
+
+                reader.Skip();
+                return ClassicHistoryRows.Default;
+            }
+
+            public override void WriteJson(JsonWriter writer, int value, JsonSerializer serializer) =>
+                writer.WriteValue(ClassicHistoryRows.Normalize(value));
+        }
 
         /// <summary>是否在启动助手时直接启动已配置的国服 LOL 客户端。</summary>
         [JsonProperty("autoLaunchGameClient")]
@@ -308,6 +331,7 @@ namespace LOL_GameAssistant.Entity
             ThemeMode = ThemeMode is "Light" or "Dark" or "System" ? ThemeMode : "System";
             if (!Enum.IsDefined(LiveGameLayout)) LiveGameLayout = LOL_GameAssistant.Domain.Settings.LiveGameLayout.PanoramicCards;
             if (!Enum.IsDefined(LiveHistoryFilter)) LiveHistoryFilter = LOL_GameAssistant.Domain.Matches.LiveHistoryFilter.Latest;
+            LiveClassicHistoryRows = ClassicHistoryRows.Normalize(LiveClassicHistoryRows);
             LanguageMode = LanguageMode is "en-US" or "zh-TW" ? LanguageMode : "zh-CN";
             WindowOpacityPercent = Math.Clamp(WindowOpacityPercent, 40, 100);
             HoldToTopHotkey = string.IsNullOrWhiteSpace(HoldToTopHotkey) ? "Oem3" : HoldToTopHotkey;

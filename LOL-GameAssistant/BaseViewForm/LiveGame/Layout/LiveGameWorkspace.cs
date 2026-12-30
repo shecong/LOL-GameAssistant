@@ -14,7 +14,9 @@ internal sealed partial class LiveGameWorkspace : UserControl, IThemeAware
     private LiveGameLayout _layout;
     private TableLayoutPanel? _table;
     private string? _self;
+    private bool _sidesKnown = true;
     private bool _building;
+    private string _language = UiLanguage.Mode;
     private readonly Font _bodyFont = new(UiMetrics.FontFamily, 9);
 
     private readonly Action<string> _queryPlayer;
@@ -28,10 +30,25 @@ internal sealed partial class LiveGameWorkspace : UserControl, IThemeAware
         DoubleBuffered = true;
         Font = _bodyFont;
         Controls.Add(_canvas);
-        Disposed += (_, _) => { foreach (var player in _blue.Concat(_red)) Unsubscribe(player); _bodyFont.Dispose(); };
+        HandleCreated += RefreshLanguage;
+        UiLanguage.Changed += RefreshLanguage;
+        Disposed += (_, _) =>
+        {
+            UiLanguage.Changed -= RefreshLanguage;
+            foreach (var player in _blue.Concat(_red)) Unsubscribe(player);
+            _bodyFont.Dispose();
+        };
     }
 
     internal LiveGameLayout LayoutMode => _layout;
+
+    private void RefreshLanguage(object? sender, EventArgs e)
+    {
+        // 全景使用的原始卡片可能尚未创建句柄，不能依赖其语言事件来刷新悬停缓存。
+        if (_language == UiLanguage.Mode) return;
+        _language = UiLanguage.Mode;
+        RefreshData();
+    }
 
     internal void SetLayout(LiveGameLayout layout)
     {
@@ -40,10 +57,12 @@ internal sealed partial class LiveGameWorkspace : UserControl, IThemeAware
         Build();
     }
 
-    internal void SetPlayers(LivePlayerForm[] blue, LivePlayerForm[] red, string? self = null, HashSet<LivePlayerForm>? dirty = null)
+    internal void SetPlayers(LivePlayerForm[] blue, LivePlayerForm[] red, string? self = null,
+        HashSet<LivePlayerForm>? dirty = null, bool sidesKnown = true)
     {
         self = string.IsNullOrWhiteSpace(self) ? null : self;
-        bool changed = !_blue.SequenceEqual(blue) || !_red.SequenceEqual(red) || _self != self;
+        bool changed = !_blue.SequenceEqual(blue) || !_red.SequenceEqual(red) || _self != self || _sidesKnown != sidesKnown;
+        _sidesKnown = sidesKnown;
         _self = self;
         if (changed)
         {
@@ -54,6 +73,9 @@ internal sealed partial class LiveGameWorkspace : UserControl, IThemeAware
             foreach (var removed in _manualRoles.Keys.Except(_blue.Concat(_red)).ToArray()) _manualRoles.Remove(removed);
             Build();
         }
+        // 客户端补齐或修正位置时可能沿用原卡片实例，需要同步对位列和分路提示。
+        else if (_table != null && _table.Controls.OfType<PlayerTile>()
+            .Any(t => (dirty == null || dirty.Contains(t.Player)) && t.Role != PositionFor(t.Player))) Build();
         else RefreshData(dirty);
     }
 
@@ -61,8 +83,11 @@ internal sealed partial class LiveGameWorkspace : UserControl, IThemeAware
 
     private void PlayerChanged(object? sender, EventArgs e)
     {
-        if (_building || IsDisposed || _table == null) return;
-        _table.Controls.OfType<PlayerTile>().FirstOrDefault(t => t.Player == sender)?.RefreshData();
+        if (_building || IsDisposed || _table == null || sender is not LivePlayerForm player) return;
+        var tile = _table.Controls.OfType<PlayerTile>().FirstOrDefault(t => t.Player == player);
+        if (tile == null) return;
+        if (tile.Role != PositionFor(player)) Build();
+        else tile.RefreshData();
     }
 
     private void Build()
@@ -90,9 +115,9 @@ internal sealed partial class LiveGameWorkspace : UserControl, IThemeAware
             }
             else
             {
-                int redRow = _self != null && _red.Any(p => p.Puuid == _self) ? 0 : 1;
-                AddTeam(_blue, false, 1 - redRow);
-                AddTeam(_red, true, redRow);
+                // 固定阵营行，身份补齐后只改变本人的视觉标记。
+                AddTeam(_blue, false, 0);
+                AddTeam(_red, true, 1);
             }
             _canvas.Controls.Add(_table);
             ApplyTheme(UiTheme.Palette);
@@ -117,9 +142,11 @@ internal sealed partial class LiveGameWorkspace : UserControl, IThemeAware
         {
             var player = slots[column] ?? (remaining.TryDequeue(out var extra) ? extra : null);
             if (player == null) continue;
-            var tile = new PlayerTile(player, red, _self != null && player.Puuid == _self, PositionFor(player))
+            bool self = _self != null && player.Puuid == _self;
+            var tile = new PlayerTile(player, red, self, PositionFor(player), _manualRoles.ContainsKey(player), _sidesKnown)
             {
-                Dock = DockStyle.Fill, Margin = new Padding(3, 4, 3, 4), TabStop = true
+                Dock = DockStyle.Fill, Margin = new Padding(3, 4, 3, 4), TabStop = true,
+                HighlightRelated = HighlightRelated
             };
             void Query()
             {
@@ -127,14 +154,48 @@ internal sealed partial class LiveGameWorkspace : UserControl, IThemeAware
                     _queryPlayer(id);
             }
             tile.QueryPlayer = Query;
-            var actions = Roles.Select(role => (role, (Action)(() => { _manualRoles[player] = role; Build(); }), true)).ToList();
+            var actions = Roles.Select(role => (role, (Action)(() =>
+            {
+                // 同队同一分路只能有一名手动指定的玩家。后选者优先，原占位者恢复客户端分路。
+                foreach (var teammate in players)
+                    if (_manualRoles.GetValueOrDefault(teammate) == role) _manualRoles.Remove(teammate);
+                _manualRoles[player] = role;
+                Build();
+            }), true)).ToList();
             actions.Insert(0, ("手动指定位置", () => { }, false));
             actions.Add(("恢复识别位置", () => { _manualRoles.Remove(player); Build(); }, true));
+            if (!self && player.QueryIdentity != null && _self != null)
+                actions.Insert(0, ("交手档案", () =>
+                {
+                    if (!tile.IsDisposed && !player.IsDisposed && player.CanOpenArchive)
+                        player.OpenTagDetails(tile, tile.ClientRectangle, "交手档案");
+                }, true));
+            if (player.QueryIdentity != null)
+                actions.Insert(0, ("玩家画像", () =>
+                {
+                    if (!tile.IsDisposed && !player.IsDisposed && player.QueryIdentity != null)
+                        player.OpenTagDetails(tile, tile.ClientRectangle, "玩家画像");
+                }, true));
             actions.Insert(0, ("查询玩家战绩", Query, player.QueryIdentity != null));
             var menu = actions.ToArray();
             UiContextMenu.Bind(tile, menu);
             tile.ShowMenu = point => UiContextMenu.Open(tile, point, menu);
             _table.Controls.Add(tile, column, row);
+        }
+    }
+
+    private void HighlightRelated(PlayerTile? source, bool group)
+    {
+        if (_building || IsDisposed || _table == null) return;
+        foreach (var tile in _table.Controls.OfType<PlayerTile>())
+        {
+            // 未识别分路或同路有多人时，不把补位到同列的玩家误当作对位。
+            bool match = source != null && tile != source && (group
+                ? source.RedTeam == tile.RedTeam && source.Player.LayoutGroup.Length > 0 &&
+                    source.Player.LayoutGroup == tile.Player.LayoutGroup
+                : source.RedTeam != tile.RedTeam && Roles.Contains(source.Role) && source.Role == tile.Role &&
+                    _table.GetColumn(tile) == _table.GetColumn(source));
+            tile.SetHighlight(match, group);
         }
     }
 

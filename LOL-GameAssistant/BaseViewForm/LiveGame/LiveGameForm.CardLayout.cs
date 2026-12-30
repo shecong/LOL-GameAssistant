@@ -49,15 +49,16 @@ namespace LOL_GameAssistant.BaseViewForm
         }
 
         /// <summary>按队伍区域的可用空间调整玩家卡片。</summary>
-        private static void ResizePlayerCards(FlowLayoutPanel panel)
+        private void ResizePlayerCards(FlowLayoutPanel panel)
         {
             var cards = panel.Controls.OfType<LivePlayerForm>().ToList();
             if (cards.Count == 0 || panel.ClientSize.Width <= 0) return;
 
             int width = CalculatePlayerCardWidth(panel, cards.Count);
-            int height = LivePlayerForm.ClassicHeightFor(panel);
+            int height = LivePlayerForm.ClassicHeightFor(panel, _classicVisibleRows);
             if (panel.FlowDirection == FlowDirection.LeftToRight && panel.WrapContents &&
-                cards.All(c => c.Width == width && c.Height == height && !panel.GetFlowBreak(c))) return;
+                cards.All(c => c.ClassicVisibleRows == _classicVisibleRows &&
+                    c.Width == width && c.Height == height && !panel.GetFlowBreak(c))) return;
             panel.SuspendLayout();
             try
             {
@@ -66,6 +67,7 @@ namespace LOL_GameAssistant.BaseViewForm
                 foreach (var card in cards)
                 {
                     if (panel.GetFlowBreak(card)) panel.SetFlowBreak(card, false);
+                    card.ClassicVisibleRows = _classicVisibleRows;
                     card.Size = new Size(width, height);
                 }
             }

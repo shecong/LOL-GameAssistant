@@ -20,13 +20,16 @@ namespace LOL_GameAssistant.BaseViewForm
             // 纯本地计算。英雄晚到或换选时刷新熟练度，不重新触发自动喊话。
             try
             {
-                var assessment = PlayerAnalysisCoordinator.Analyze(history, _playerPuuid!, _currentQueueId, _currentGameMode,
-                    LolGameModeNames.GetModeText(_currentQueueId.ToString(), _currentGameMode), _championId).Assessment;
+                var statistics = PlayerAnalysisCoordinator.Analyze(history, _playerPuuid!, _currentQueueId, _currentGameMode,
+                    LolGameModeNames.GetModeText(_currentQueueId.ToString(), _currentGameMode), _championId);
+                UpdateProfile(statistics);
+                var assessment = statistics.Assessment;
                 ShowRecentAssessment(assessment);
                 if (publish) PublishRecentPerformance(assessment);
             }
             catch (Exception ex)
             {
+                UpdateProfile(null);
                 if (!IsDisposed && publish)
                     ShowLoadFailure("评分暂不可用", $"近期战绩已加载；评分请求失败：{ex.Message}");
                 else RuntimeDiagnostics.WriteException(ex);

@@ -41,19 +41,35 @@ public sealed class LegacyPremadeDetectionService(LOL_GameAssistant.Application.
                 }
                 else page = await history.GetPageAsync(player.Puuid, 0, 19, cancellationToken).ConfigureAwait(false);
                 var data = page == null ? null : Newtonsoft.Json.Linq.JObject.FromObject(page).ToObject<LOL_GameAssistant.Entity.GameHeadModel.MatchHistoryResponse>();
-                return (player.Puuid, Data: data);
+                return (player.Puuid, Data: data, Summaries: page?.Games?.Games);
             }
             finally { gate.Release(); }
         })).ConfigureAwait(false);
         var result = PremadeDetector.DetectCore(
             teamOne.Select(player => (player.Puuid, player.Name)).ToList(),
-            teamTwo.Select(player => (player.Puuid, player.Name)).ToList(), histories);
+            teamTwo.Select(player => (player.Puuid, player.Name)).ToList(), histories.Select(row => (row.Puuid, row.Data)));
 
+        if (result.Groups.Count == 0) return new PremadeDetectionResult([]);
+        // 旧 DTO 会丢失 HasWinResult。回读原来的同批摘要，缺失或彼此冲突的胜负均保留为未知。
+        // DetectCore 已排除跨区同号的对局。这里同样跳过残缺的摘要和参赛者条目。
+        var summaries = histories.SelectMany(row => row.Summaries ?? [])
+            .Where(game => game is { GameId: > 0 }).ToLookup(game => game.GameId);
         var groups = result.Groups.Select(group => new PremadeGroup(
             group.Index,
             group.Puuids.ToArray(),
             group.Names.ToArray(),
-            group.TeamIndex, IsInferred: true)).ToArray();
+            group.TeamIndex, IsInferred: true)
+        {
+            SharedGames = group.SharedGames.Select(game =>
+            {
+                var records = summaries[game.GameId];
+                long time = records.Select(g => g.GameCreation).DefaultIfEmpty().Max();
+                var outcomes = records.Where(g => g.IsCompletedGame()).SelectMany(g => g.Participants ?? [])
+                    .Where(p => p != null && p.teamId == game.TeamId && p.stats?.HasWinResult == true)
+                    .Select(p => p.stats!.Win).Distinct().ToArray();
+                return new SharedTeamGame(game.GameId, time, outcomes.Length == 1 ? outcomes[0] : null);
+            }).OrderByDescending(game => game.CreatedAt).ThenByDescending(game => game.Id).ToArray()
+        }).ToArray();
         return new PremadeDetectionResult(groups);
     }
 }

@@ -132,7 +132,8 @@ namespace LOL_GameAssistant.BaseViewForm
         private string? _renderedAccount;
         private string? _draftMembers;
         private sealed record PendingRoster(long Revision, string Account, IReadOnlyList<GameTeamMember> Blue,
-            IReadOnlyList<GameTeamMember> Red, string? Self, int QueueId, string Mode);
+            IReadOnlyList<GameTeamMember> Red, string? Self, int QueueId, string Mode, bool SidesKnown);
+        private bool _sidesKnown = true;
         private PendingRoster? _pendingRoster;
         private bool HasCurrentPendingRoster => _pendingRoster is { } roster &&
             roster.Revision == Program.GameMain.GameFlowRevision && roster.Account == PlayerHistorySession.Key;
@@ -155,7 +156,7 @@ namespace LOL_GameAssistant.BaseViewForm
         {
             if (_pendingRoster is not { } roster || !HasCurrentPendingRoster) return;
             _pendingRoster = null;
-            try { RenderTeams(roster.Blue, roster.Red, true, roster.Self, roster.QueueId, roster.Mode); }
+            try { RenderTeams(roster.Blue, roster.Red, true, roster.Self, roster.QueueId, roster.Mode, roster.SidesKnown); }
             catch (Exception error)
             {
                 _visibleRosterIncomplete = true;
@@ -354,15 +355,14 @@ namespace LOL_GameAssistant.BaseViewForm
             void FitToolbar()
             {
                 int width = WindowLayout.LogicalWidth(infoBar);
-                bool compact = width < 900;
+                bool compact = width < 1000;
                 bool narrow = width < 710;
                 holder.Width = WindowLayout.Px(infoBar, narrow ? 200 : compact ? 224 : 264);
                 settingsButton.Width = WindowLayout.Px(infoBar, narrow ? 54 : 76);
                 _dataFetchNotice.Width = WindowLayout.Px(infoBar, narrow ? 40 : 56);
                 int inset = WindowLayout.Px(infoBar, narrow ? 4 : 10);
                 _dataFetchNotice.Padding = new Padding(inset, 0, inset, 0);
-                _teamRates.Width = WindowLayout.Px(infoBar, narrow ? 124 : compact ? 166 : 300);
-                if (_teamRates.TextMultiLine == compact) return;
+                _teamRates.Width = WindowLayout.Px(infoBar, narrow ? 142 : compact ? 192 : 392);
                 _teamRates.TextMultiLine = compact;
                 UpdateTeamRatesText();
             }
@@ -442,6 +442,15 @@ namespace LOL_GameAssistant.BaseViewForm
                 headerTeam2.StartColor = Color.FromArgb(91, 30, 40);
                 headerTeam2.EndColor = Color.FromArgb(39, 24, 31);
             }
+            if (!_sidesKnown)
+            {
+                headerTeam1.StartColor = headerTeam2.StartColor = Color.FromArgb(65, 81, 100);
+                headerTeam1.EndColor = headerTeam2.EndColor = Color.FromArgb(41, 54, 73);
+                headerTeam1.BorderColor = headerTeam2.BorderColor = palette.Border;
+                column1.BorderColor = column2.BorderColor = palette.Border;
+            }
+            foreach (var crest in headerTeam1.Controls.OfType<TeamCrest>().Concat(headerTeam2.Controls.OfType<TeamCrest>()))
+                crest.Visible = _sidesKnown;
         }
 
         /// <summary>按当前队伍区域尺寸设置组队标签的位置。</summary>
@@ -635,7 +644,7 @@ namespace LOL_GameAssistant.BaseViewForm
             bool force,
             string? myPuuid,
             int queueId,
-            string? gameMode)
+            string? gameMode, bool sidesKnown = true)
         {
             _partySnapshots.ObserveSession(team1.Concat(team2));
             team1 = _partySnapshots.Restore(team1);
@@ -647,7 +656,7 @@ namespace LOL_GameAssistant.BaseViewForm
                 if (!main.WantsLiveRosterData) return;
                 var previous = HasCurrentPendingRoster ? _pendingRoster : null;
                 _pendingRoster = new(main.GameFlowRevision, PlayerHistorySession.Key, team1, team2,
-                    myPuuid, queueId, gameMode ?? "");
+                    myPuuid, queueId, gameMode ?? "", sidesKnown);
                 if (previous == null || previous.Self != myPuuid ||
                     !previous.Blue.Select(m => m.Puuid).SequenceEqual(team1.Select(m => m.Puuid)) ||
                     !previous.Red.Select(m => m.Puuid).SequenceEqual(team2.Select(m => m.Puuid)))
@@ -660,6 +669,11 @@ namespace LOL_GameAssistant.BaseViewForm
             }
 
             _pendingRoster = null;
+            if (_sidesKnown != sidesKnown)
+            {
+                _sidesKnown = sidesKnown;
+                ApplyTheme(UiTheme.Palette);
+            }
             SetGameInfo(gameMode ?? "", queueId);
             RenderTeamsCore(
                 team1.Select(m => (m.Puuid, m.SummonerName, m.ChampionId, m.Position, m.IsBot)).ToList(),
@@ -689,6 +703,16 @@ namespace LOL_GameAssistant.BaseViewForm
             bool visualStatisticsChanged = PrepareVisualStatistics(team1, team2, myPuuid, queueId);
 
             _encounterSelfPuuid = myPuuid;
+            bool team1Mine = !string.IsNullOrWhiteSpace(myPuuid) && team1.Any(m => m.Puuid == myPuuid);
+            bool team2Mine = !string.IsNullOrWhiteSpace(myPuuid) && team2.Any(m => m.Puuid == myPuuid);
+            string Title(bool red, bool mine, int count)
+            {
+                if (!_sidesKnown) return $"{(red ? "敌方" : "我方")} · 待确认";
+                string suffix = mine ? " · 我方" : team1Mine || team2Mine ? " · 敌方" : "";
+                return $"{(red ? "红方" : "蓝方")} ({count}){suffix}";
+            }
+            _teamTitleBase1 = Title(false, team1Mine, team1.Count(m => !string.IsNullOrWhiteSpace(m.Puuid) || m.IsBot));
+            _teamTitleBase2 = Title(true, team2Mine, team2.Count(m => !string.IsNullOrWhiteSpace(m.Puuid) || m.IsBot));
             if (IsHandleCreated && (signature != _lastSignature ||
                 _encounterHistoryOwner != $"{PlayerHistorySession.Key}:{myPuuid}"))
             {
@@ -735,18 +759,6 @@ namespace LOL_GameAssistant.BaseViewForm
             PrepareChampSelectAssessments(signature, team1, team2, myPuuid);
             PrepareGameAssessments(signature, team1, team2);
 
-            int count1 = team1.Count(m => !string.IsNullOrWhiteSpace(m.Puuid) || m.IsBot);
-            int count2 = team2.Count(m => !string.IsNullOrWhiteSpace(m.Puuid) || m.IsBot);
-
-            // 判断哪一队是我方，用于表头“我方/敌方”标识
-            bool team1Mine = myPuuid != null && team1.Any(m => m.Puuid == myPuuid);
-            bool team2Mine = myPuuid != null && team2.Any(m => m.Puuid == myPuuid);
-            bool anyMine = team1Mine || team2Mine;
-            string suffix1 = team1Mine ? " · 我方" : (anyMine ? " · 敌方" : "");
-            string suffix2 = team2Mine ? " · 我方" : (anyMine ? " · 敌方" : "");
-            lblTeamTitle1.Text = $"蓝方 ({count1}){suffix1}";
-            lblTeamTitle2.Text = $"红方 ({count2}){suffix2}";
-
             _changingTeams = true;
             panelTeam1.SuspendLayout();
             panelTeam2.SuspendLayout();
@@ -772,8 +784,6 @@ namespace LOL_GameAssistant.BaseViewForm
 
             // 卡片保持固定高度；展开动画与滚动条触发布局时的高度修正相互覆盖，会导致闪烁。
 
-            _teamTitleBase1 = lblTeamTitle1.Text;
-            _teamTitleBase2 = lblTeamTitle2.Text;
             ApplyPremadeResult(partyDetection);
             _overviewPending = false;
             UpdateOverviewLabels();
@@ -795,18 +805,19 @@ namespace LOL_GameAssistant.BaseViewForm
                 pair.Second.CanReuseFor(queueId, gameMode, isAlly, myPuuid != null, pair.First.IsBot));
         }
 
-        /// <summary>同步玩家当前所选英雄，避免沿用旧阶段头像。</summary>
+        /// <summary>客户端可能在名单稳定后才给出英雄和分路。临时缺失时继续使用上一次确认的值。</summary>
         internal static void UpdateCurrentChampions(
             Control panel,
             IEnumerable<(string Puuid, string Name, int ChampionId, string Position, bool IsBot)> members)
         {
-            var champions = members.Where(member => !string.IsNullOrWhiteSpace(member.Puuid))
+            var roster = members.Where(member => !string.IsNullOrWhiteSpace(member.Puuid))
                 .DistinctBy(member => member.Puuid, StringComparer.Ordinal)
-                .ToDictionary(member => member.Puuid, member => member.ChampionId, StringComparer.Ordinal);
+                .ToDictionary(member => member.Puuid, StringComparer.Ordinal);
             foreach (LivePlayerForm card in panel.Controls.OfType<LivePlayerForm>())
             {
-                if (card.Puuid != null && champions.TryGetValue(card.Puuid, out int championId))
-                    _ = card.UpdateCurrentChampionAsync(championId);
+                if (card.Puuid == null || !roster.TryGetValue(card.Puuid, out var member)) continue;
+                if (!string.IsNullOrWhiteSpace(member.Position)) card.UpdatePosition(member.Position);
+                _ = card.UpdateCurrentChampionAsync(member.ChampionId);
             }
         }
 
@@ -884,7 +895,8 @@ namespace LOL_GameAssistant.BaseViewForm
                     _matchHistoryService, _services.GameAssetService, _services.RankedStatsService)
                 {
                     Width = WindowLayout.Px(panel, PlayerCardPreferredWidth),
-                    Height = LivePlayerForm.ClassicHeightFor(panel),
+                    ClassicVisibleRows = _classicVisibleRows,
+                    Height = LivePlayerForm.ClassicHeightFor(panel, _classicVisibleRows),
                     Margin = new Padding(0, 0, WindowLayout.Px(panel, PlayerCardHorizontalMargin), WindowLayout.Px(panel, PlayerCardVerticalMargin)),
                     RefreshPlayerData = _forcePlayerData
                 };

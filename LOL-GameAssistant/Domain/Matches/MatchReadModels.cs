@@ -111,6 +111,30 @@ public static class MatchHistoryGameExtensions
             : game.Participants.FirstOrDefault(item => item.participantId == participantId.Value);
     }
 
+    // 单人摘要可能没有身份表，多人摘要必须能唯一核对身份和成绩。
+    internal static MatchParticipant? VerifiedSummaryParticipant(this MatchHistoryGame game, string player, bool owner = true)
+    {
+        var ids = game.ParticipantIdentities;
+        if (owner && game.Participants is [var only] && (ids is { Count: 0 } ||
+            ids is [{ ParticipantId: 0 } identity] && identity.Player?.Puuid == player && only?.participantId == 0))
+            return only;
+        var slots = ids?.Where(i => i != null).Select(i => (i.ParticipantId, i.Player?.Puuid)) ?? [];
+        return VerifiedParticipant(game.Participants, slots, player);
+    }
+
+    // 损坏的多人记录可能把多个人的编号都置成 0。只有身份和成绩一一对应才能补齐双方。
+    internal static MatchParticipant? VerifiedParticipant(IReadOnlyList<MatchParticipant>? players,
+        IEnumerable<(int Id, string? Puuid)> identities, string player)
+    {
+        if (players == null) return null;
+        var matches = identities.Where(i => i.Puuid == player).Take(2).ToArray();
+        if (matches.Length != 1 || matches[0].Id <= 0) return null;
+        int slot = matches[0].Id;
+        if (identities.Count(i => i.Id == slot) != 1) return null;
+        var rows = players.Where(p => p?.participantId == slot).Take(2).ToArray();
+        return rows.Length == 1 ? rows[0] : null;
+    }
+
     /// <summary>将队列和游戏模式统一转换为玩法名称。</summary>
     public static string GetModeText(this MatchHistoryGame game) =>
         LolGameModeNames.GetModeText(game.QueueId.ToString(), game.GameMode);

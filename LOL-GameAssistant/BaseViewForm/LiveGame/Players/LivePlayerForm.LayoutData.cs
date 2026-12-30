@@ -66,6 +66,12 @@ public partial class LivePlayerForm
     internal RecentMatchRow? LayoutRow(int index) =>
         index < panelMatches.Controls.Count ? panelMatches.Controls[index] as RecentMatchRow : null;
     internal Image? LayoutIcon(int index) => (uint)index < (uint)LayoutHistory.Count ? HistoryIcon(HistoryChampion(LayoutHistory[index])) : null;
+    internal string LayoutHeroName(int index)
+    {
+        var games = LayoutHistory;
+        int id = (uint)index < (uint)games.Count ? HistoryChampion(games[index]) : 0;
+        return id > 0 ? GetChampionDisplayName(id) : "";
+    }
 
     internal RankedOverview? LayoutRanks { get; private set; }
     internal RankedQueue? SoloRank => LayoutRanks?.GetQueue(RankedQueues.Solo5x5);
@@ -88,7 +94,7 @@ public partial class LivePlayerForm
 
     private string _layoutPremadeNote = "";
 
-    internal string LayoutNote => string.Join(" · ", new[] { _layoutPremadeNote, _encounterLabel.Text }
+    internal string LayoutNote => string.Join(" · ", new[] { _layoutPremadeNote, CanOpenArchive ? _encounterLabel.Text : "" }
         .Where(text => !string.IsNullOrWhiteSpace(text)));
 
     internal LiveHistoryFilter HistoryFilter { get; private set; }

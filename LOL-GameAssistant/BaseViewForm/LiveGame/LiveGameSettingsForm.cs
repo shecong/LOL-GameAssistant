@@ -1,76 +1,93 @@
 using LOL_GameAssistant.Domain.Matches;
+using LOL_GameAssistant.Domain.Settings;
 using LOL_GameAssistant.Helper;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
 internal sealed class LiveGameSettingsForm : BorderlessAntdWindow, IThemeAware
 {
-    internal LiveGameSettingsForm(LiveHistoryFilter initial, Action<LiveHistoryFilter> save)
+    internal LiveGameSettingsForm(LiveHistoryFilter initial, Action<LiveHistoryFilter> save,
+        int initialRows = ClassicHistoryRows.Default, Action<int>? saveRows = null)
     {
-        Text = "对局设置";
-        ClientSize = new Size(520, 340);
+        static string Tr(string text, string english) => UiLanguage.IsEnglish ? english : UiLanguage.T(text);
+        Text = Tr("对局设置", "Match settings");
+        AutoScaleDimensions = new SizeF(96, 96);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        ClientSize = new Size(520, 400);
         MinimumSize = Size;
         StartPosition = FormStartPosition.CenterParent;
         Font = new Font(UiMetrics.FontFamily, 10);
         var content = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            Padding = new Padding(24),
+            Padding = new Padding(24, 16, 24, 16),
             ColumnCount = 1,
-            RowCount = 4
+            RowCount = 7
         };
         content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        foreach (int height in new[] { 38, 48, 42 }) content.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
+        foreach (int height in new[] { 34, 44, 58, 38, 44, 60 }) content.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
         content.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        content.Controls.Add(new AntdUI.Label
+        void AddHeading(string text) => content.Controls.Add(new AntdUI.Label
         {
-            Text = "十场战绩筛选",
+            Text = text,
             Dock = DockStyle.Fill,
-            Font = new Font(UiMetrics.FontFamily, 13, FontStyle.Bold)
+            Font = new Font(UiMetrics.FontFamily, 11, FontStyle.Bold)
         });
-        content.Controls.Add(new AntdUI.Label
+        AntdUI.Select AddChoice(string name, string caption, string[] labels, int index, Action<int> persist)
         {
-            Text = "选择玩家卡片中的战绩范围，近期胜率同步更新。",
-            Dock = DockStyle.Fill,
-            TextMultiLine = true
-        });
-        var choice = new AntdUI.Select
-        {
-            Name = "liveHistoryFilter",
-            AccessibleName = "十场战绩筛选",
-            List = true,
-            DropDownArrow = true,
-            Dock = DockStyle.Fill,
-            Radius = 6
-        };
-        choice.Items.AddRange(new object[] { "最近十场 · 全部模式", "当前模式 · 最近十场" });
-        choice.SelectedIndex = (int)initial;
-        content.Controls.Add(choice);
-        var note = new AntdUI.Label { Dock = DockStyle.Fill, TextMultiLine = true, Padding = new Padding(0, 14, 0, 0) };
-        void UpdateNote() => note.Text = (choice.SelectedIndex == 1
-            ? "在已获取的最近 500 条战绩摘要中，按当前对局模式筛选最近十场；不足十场显示实际数量。未识别模式时不混入其他模式。"
-            : "按对局时间从新到旧显示最近十场，不限制游戏模式。") + "\n\n修改后自动保存并立即生效。";
+            AddHeading(caption);
+            var choice = new AntdUI.Select
+            {
+                Name = name, AccessibleName = caption, List = true, DropDownArrow = true,
+                Dock = DockStyle.Fill, Radius = 6
+            };
+            choice.Items.AddRange(labels);
+            choice.SelectedIndex = index;
+            choice.SelectedIndexChanged += (_, _) =>
+            {
+                int selected = choice.SelectedIndex;
+                if (selected < 0 || selected >= labels.Length || selected == index) return;
+                try
+                {
+                    persist(selected);
+                    index = selected;
+                }
+                catch (Exception error)
+                {
+                    choice.SelectedIndex = index;
+                    RuntimeDiagnostics.WriteException(error);
+                    UiMessage.error(this, Tr("设置保存失败", "Could not save settings") + " " + error.Message);
+                }
+            };
+            content.Controls.Add(choice);
+            return choice;
+        }
+        var filter = AddChoice("liveHistoryFilter", Tr("十场战绩筛选", "Match history filter"),
+            [Tr("最近十场 · 全部模式", "Last 10 · All modes"), Tr("当前模式 · 最近十场", "Last 10 · Current mode")],
+            Enum.IsDefined(initial) ? (int)initial : 0, selected => save((LiveHistoryFilter)selected));
+        var note = new AntdUI.Label { Dock = DockStyle.Fill, TextMultiLine = true };
+        void UpdateNote() => note.Text = filter.SelectedIndex == 1
+            ? Tr("从已获取的战绩中筛选当前模式的最近十场。不足十场时显示实际数量。",
+                "Show up to ten recent matches in the current mode from the available history.")
+            : Tr("按时间从新到旧显示最近十场，不限制游戏模式。",
+                "Show the ten most recent matches across all modes, newest first.");
+        filter.SelectedIndexChanged += (_, _) => UpdateNote();
         content.Controls.Add(note);
-        bool restoring = false;
-        choice.SelectedIndexChanged += (_, _) =>
+        var rows = ClassicHistoryRows.Options.ToArray();
+        var rowChoice = AddChoice("liveClassicHistoryRows", Tr("经典卡片显示行数", "Visible rows in classic cards"),
+            rows.Select(n => Tr($"{n} 条", $"{n} rows")).ToArray(),
+            Array.IndexOf(rows, ClassicHistoryRows.Normalize(initialRows)), selected => saveRows?.Invoke(rows[selected]));
+        rowChoice.Enabled = saveRows != null;
+        content.Controls.Add(new AntdUI.Label
         {
-            if (restoring || choice.SelectedIndex < 0) return;
-            try
-            {
-                var selected = (LiveHistoryFilter)choice.SelectedIndex;
-                save(selected);
-                initial = selected;
-            }
-            catch (Exception error)
-            {
-                restoring = true;
-                try { choice.SelectedIndex = (int)initial; }
-                finally { restoring = false; }
-                RuntimeDiagnostics.WriteException(error);
-                UiMessage.error(this, $"设置保存失败：{error.Message}");
-            }
-            UpdateNote();
-        };
+            Dock = DockStyle.Fill, TextMultiLine = true,
+            Text = Tr("在卡片内滚动查看更多战绩。行数只改变经典布局的高度，不影响战绩筛选、胜率或评分。",
+                "Scroll within a card to see more matches. Row count only changes card height, leaving filters, win rates and ratings unchanged.")
+        });
+        content.Controls.Add(new AntdUI.Label
+        {
+            Dock = DockStyle.Fill, Text = Tr("修改后自动保存并立即生效。", "Changes are saved and applied immediately.")
+        });
         Controls.Add(content);
         AntdWindowChrome.AddHeader(this);
         UpdateNote();

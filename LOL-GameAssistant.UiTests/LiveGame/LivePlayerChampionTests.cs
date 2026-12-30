@@ -47,11 +47,13 @@ public sealed class LivePlayerChampionTests
                 var card = CreateCard(0, pendingProfile.Task, _ => Task.FromResult<GameAsset?>(null));
                 using var form = Mount(card);
                 Assert.False(Child(card, "lblChampionNow").Visible);
-                LiveGameForm.UpdateCurrentChampions(form, [("enemy", "对手", 22, "", false)]);
+                LiveGameForm.UpdateCurrentChampions(form, [("enemy", "对手", 22, "TOP", false)]);
+                Assert.Equal("上路", card.LayoutPosition);
                 Assert.True(Child(card, "lblChampionNow").Visible);
                 Assert.Contains("艾希", Child(card, "lblChampionNow").Text);
                 // A transient missing ID must not erase a confirmed champion.
                 LiveGameForm.UpdateCurrentChampions(form, [("enemy", "对手", 0, "", false)]);
+                Assert.Equal("上路", card.LayoutPosition);
                 Assert.Contains("艾希", Child(card, "lblChampionNow").Text);
                 Assert.False(pendingProfile.Task.IsCompleted);
             });

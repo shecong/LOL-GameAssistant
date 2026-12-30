@@ -48,6 +48,7 @@ internal static class UiLanguage
 
     private static readonly Lazy<Dictionary<string, string>> Overrides = new(() => new(StringComparer.Ordinal)
     {
+        ["玩家画像"] = "Player profile",
         ["启用流量监控"] = "Enable traffic monitoring",
         ["启用运行诊断"] = "Enable runtime diagnostics",
         ["今天暂无消息，向上滚动可加载历史。"] = "No messages today. Scroll up to load history.",

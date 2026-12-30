@@ -91,7 +91,10 @@ internal static partial class CompositeRating
         };
         string confidence = !eligible || n < 10 || coverage < 55 ? "低" : n >= 25 && coverage >= 85 ? "高" : "中";
         var hero = ChampionForm(players, championId);
-        var tags = eligible && n >= 10 ? PlayerTags(forms, delta, streak, hero) : [];
+        var evidence = eligible && n >= 10
+            ? PlayerTags(forms, games.Length, mode, delta, streak, hero).Take(2).ToArray()
+            : [];
+        var tags = evidence.Select(t => t.Name).ToArray();
         double? participation = forms.Average(x => x.Participation);
         double? damage = forms.Average(x => x.DamageShare);
         var roles = forms.Where(x => x.Position.Length > 0).GroupBy(x => x.Position)
@@ -101,7 +104,7 @@ internal static partial class CompositeRating
         {
             IsComposite = true, IsReferenceOnly = reference, HasEnoughSample = eligible, Label = label, Tier = tier, Score = score,
             Components = eligible ? components : [], Confidence = confidence,
-            TrendText = trend, Tags = tags, ParticipationRate = participation, DamageShare = damage,
+            TrendText = trend, Tags = tags, TagEvidence = evidence, ParticipationRate = participation, DamageShare = damage,
             ChampionSummary = hero.Text, EnglishChampionSummary = hero.English,
             Detail = Describe(false), EnglishDetail = Describe(true)
         };
@@ -140,7 +143,7 @@ internal static partial class CompositeRating
                 if (coverage < 99.9) lines.Add(en ? "Weights adjusted to available data." : "缺失项不计零分，已按有效样本调整权重。");
             }
             if (hero.Text.Length > 0) lines.Add(en ? hero.English : hero.Text);
-            if (tags.Count > 0) lines.Add(string.Join(" · ", tags.Select(t => en ? English(t) : t)));
+            if (tags.Length > 0) lines.Add(string.Join(" · ", tags.Select(t => en ? English(t) : t)));
             if (raw.NoKdaSampleReason != null && !en) lines.Add(raw.NoKdaSampleReason);
             return string.Join(Environment.NewLine, lines);
         }
@@ -148,7 +151,8 @@ internal static partial class CompositeRating
 
     private static string Percent(double? rate) => rate.HasValue ? $"{rate:0.#}%" : "—";
 
-    private sealed record ChampionInfo(string Text, string English, bool Specialist = false, bool Rare = false);
+    private sealed record ChampionInfo(string Text, string English, int Games = 0, int KnownChampions = 0,
+        int Paired = 0, int PairedWins = 0, double PairedKda = 0);
 
     private static ChampionInfo ChampionForm(MatchParticipant?[] players, int championId)
     {
@@ -160,32 +164,10 @@ internal static partial class CompositeRating
         double? rate = wins.Length > 0 ? 100d * wins.Count(s => s.Win) / wins.Length : null;
         string values = $"KDA {(ratio.HasValue ? ratio.Value.ToString("F2") : "—")} · {Percent(rate)} ({wins.Length})";
         var paired = kda.Where(s => s.HasWinResult).ToArray();
-        bool specialist = paired.Length >= 8 && paired.Count(s => s.Win) >= paired.Length * .6 &&
-            paired.Sum(s => (double)s.kills + s.assists) >= 3 * Math.Max(1d, paired.Sum(s => (double)s.deaths));
-        bool rare = hero.Length <= 2 && players.Count(p => p is { championId: > 0, stats: not null }) >= 20;
+        double pairedKda = paired.Sum(s => (double)s.kills + s.assists) / Math.Max(1d, paired.Sum(s => (double)s.deaths));
         return new($"当前英雄 {hero.Length} 场 · {values}", $"Current champion · {hero.Length} games · {values}",
-            specialist, rare);
-    }
-
-    private static IReadOnlyList<string> PlayerTags(List<GameForm> games, double? delta, int streak, ChampionInfo hero)
-    {
-        int n = games.Count;
-        var tags = new List<string>();
-        void Tag(bool condition, string text) { if (condition && tags.Count < 2) tags.Add(text); }
-        Tag(hero.Specialist, "绝活哥");
-        Tag(games.Count(g => g.Mvp && g.Win == false) >= Math.Max(3, n * .2), "尽力局常客");
-        Tag(games.Count(g => g.Mvp) >= Math.Max(3, n * .3), "大腿选手");
-        Tag(delta >= 12, "状态火热");
-        Tag(delta <= -12, "状态低迷");
-        Tag(streak >= 3, "连胜中");
-        Tag(streak <= -3, "连败中");
-        Tag(games.Count(g => g.DamageShare >= 28) >= n * .5, "输出核心");
-        Tag(games.Count(g => g.ParticipationScore >= 80 && g.Contribution >= 80) >= n * .5, "团队基石");
-        Tag(games.Count(g => g.ParticipationScore < 45) >= n * .5, "低参团");
-        Tag(games.Count(g => g.HighDeaths) >= n * .4, "高死亡");
-        Tag(games.Count(g => g.Form < 40) >= n * .25 && games.Count(g => g.Form >= 75) >= n * .25, "发挥不稳");
-        Tag(hero.Rare, "英雄生疏");
-        return tags;
+            hero.Length, players.Count(p => p is { championId: > 0, stats: not null }),
+            paired.Length, paired.Count(s => s.Win), pairedKda);
     }
 
     private static string RoleName(string role) => role switch

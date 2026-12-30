@@ -61,7 +61,10 @@ public sealed class CompositeRatingTests
         Assert.True(steady.Score > uneven.Score);
         Assert.True(steady.Score > losses.Score);
         Assert.Contains("发挥不稳", uneven.Tags);
+        Assert.Contains("低于 40 分的有 10 场", uneven.GetTagExplanation("发挥不稳"));
+        Assert.Contains("10 straight losses", losses.GetTagExplanation("连败中", english: true));
         Assert.Empty(classic.Components);
+        Assert.Empty(classic.GetTagExplanation("发挥不稳"));
     }
 
     [Theory]
@@ -212,11 +215,14 @@ public sealed class CompositeRatingTests
         var rising = Rate(games.Reverse());
         Assert.Equal("状态上升", rising.TrendText);
         Assert.Contains("状态火热", rising.Tags);
+        Assert.Contains("此前 10 场", rising.GetTagExplanation("状态火热"));
+        Assert.Contains("最近连续 10 场胜利", rising.GetTagExplanation("连胜中"));
         Assert.Equal(2, rising.Tags.Count);
         Assert.Empty(Rate(games.Take(14)).TrendText);
         foreach (var game in games) game.GameCreation = Now.AddHours(game.GameId - 21).ToUnixTimeMilliseconds();
         var falling = Rate(games);
         Assert.Equal("状态下降", falling.TrendText);
+        Assert.Contains("下降至少 12 分", falling.GetTagExplanation("状态低迷"));
         Assert.True(rising.Score > falling.Score);
     }
 
@@ -226,6 +232,7 @@ public sealed class CompositeRatingTests
         var games = Games();
         Assert.Contains("绝活哥", Rate(games, champion: 22).Tags);
         Assert.Contains("英雄生疏", Rate(games, champion: 99).Tags);
+        Assert.Contains("其中 0 场使用当前英雄", Rate(games, champion: 99).GetTagExplanation("英雄生疏"));
         foreach (var game in games.Take(12)) game.Participants[0].championId = 0;
         Assert.DoesNotContain("英雄生疏", Rate(games, champion: 99).Tags);
         var hero = Rate(games, champion: 22);
@@ -233,6 +240,105 @@ public sealed class CompositeRatingTests
         Assert.Contains("绝活哥", hero.Tags);
         games[^1].Participants[0].stats!.HasKdaResult = false;
         Assert.DoesNotContain("绝活哥", Rate(games, champion: 22).Tags);
+    }
+
+    [Fact]
+    public void ChampionEvidenceUsesOnlyResultsPairedWithKda()
+    {
+        var games = Games(kills: 6);
+        foreach (var game in games.Skip(10)) game.Participants[0].championId = 99;
+        foreach (var game in games.Skip(6)) game.Participants[0].stats!.Win = false;
+        games[8].Participants[0].stats!.HasWinResult = false;
+        games[8].Participants[0].stats!.kills = 0;
+        games[9].Participants[0].stats!.HasKdaResult = false;
+        var rating = Rate(games, champion: 22);
+        Assert.Contains("当前英雄 10 场", rating.ChampionSummary);
+        string evidence = rating.GetTagExplanation("绝活哥");
+        Assert.Contains("有效 KDA 19 场", evidence);
+        Assert.Contains("8 场同时具备胜负和 KDA", evidence);
+        Assert.Contains("6 胜，胜率 75%", evidence);
+        Assert.Contains("6 wins in 8 games", rating.GetTagExplanation("绝活哥", english: true));
+        games[8].Participants[0].stats!.HasWinResult = true;
+        Assert.Empty(Rate(games, champion: 22).GetTagExplanation("绝活哥"));
+    }
+
+    [Fact]
+    public void TeamEvidenceDistinguishesVerifiableGamesFromAllRatedGames()
+    {
+        var games = Games(10, win: null);
+        foreach (var game in games.Skip(5))
+        {
+            AddTeams(game, "MIDDLE");
+            foreach (var player in game.Participants)
+            {
+                player.stats!.HasDamageResult = true;
+                player.stats.totalDamageDealtToChampions = player.participantId == 1 ? 28 : 18;
+            }
+        }
+        var rating = Rate(games);
+        Assert.Equal(new[] { "大腿选手", "输出核心" }, rating.Tags);
+        Assert.Contains("5 场可核实", rating.GetTagExplanation("大腿选手"));
+        Assert.Contains("5/10 场", rating.GetTagExplanation("输出核心"));
+        Assert.Contains("5/10 games", rating.GetTagExplanation("输出核心", english: true));
+        Assert.Empty(rating.GetTagExplanation("团队基石"));
+        games[5].Participants[1].stats!.HasDamageResult = false;
+        Assert.Empty(Rate(games).GetTagExplanation("输出核心"));
+    }
+
+    [Fact]
+    public void ParticipationLabelsExplainTheAdjustedScoresAndQualifiedGames()
+    {
+        var games = Games(10, win: null);
+        foreach (var game in games.Skip(1))
+        {
+            AddTeams(game, "MIDDLE");
+            foreach (var player in game.Participants)
+            {
+                player.stats!.HasControlResult = true;
+                player.stats.totalTimeCrowdControlDealt = player.participantId == 1 ? 30 : 10;
+            }
+        }
+        // 中路参团率 60%，按位置换算后得分为 82.5，不能按 80% 参团率判定。
+        var rating = Rate(games);
+        Assert.Contains("9/10 场的参团得分", rating.GetTagExplanation("团队基石"));
+        foreach (var game in games.Skip(1)) game.Participants[0].stats!.assists = 0;
+        var low = Rate(games);
+        Assert.Contains("9/10 场参团得分低于 45 分", low.GetTagExplanation("低参团"));
+        Assert.Empty(low.GetTagExplanation("团队基石"));
+    }
+
+    [Fact]
+    public void TagPriorityAndEvidenceRespectLosingTeamMvp()
+    {
+        var games = Games(10);
+        foreach (var game in games)
+        {
+            AddTeams(game);
+            foreach (var player in game.Participants) player.stats!.Win = player.teamId == 200;
+        }
+        var rating = Rate(games);
+        Assert.Equal(new[] { "尽力局常客", "大腿选手" }, rating.Tags);
+        Assert.Contains("败方 MVP 共 10 场", rating.GetTagExplanation("尽力局常客"));
+        Assert.Contains("含败方 10 场", rating.GetTagExplanation("大腿选手"));
+        Assert.Empty(rating.GetTagExplanation("连败中"));
+    }
+
+    [Theory]
+    [InlineData(420, "CLASSIC", 9)]
+    [InlineData(450, "ARAM", 19)]
+    public void DeathEvidenceUsesModeAndGameDuration(int queue, string mode, int threshold)
+    {
+        var games = Games(10, kills: 0, win: null);
+        foreach (var game in games)
+        {
+            game.QueueId = queue;
+            game.GameMode = mode;
+            game.GameDuration = 3600;
+            game.Participants[0].stats!.deaths = threshold * 2 - (game.GameId > 4 ? 1 : 0);
+        }
+        string text = Rate(games, queue, mode).GetTagExplanation("高死亡");
+        Assert.Contains("4/10 场", text);
+        Assert.Contains($"至少 {threshold} 次", text);
     }
 
     [Fact]

@@ -9,6 +9,8 @@ namespace LOL_GameAssistant.BaseViewForm
         internal void RetireHistoryLoad()
         {
             if (IsDisposed) return;
+            _tagWindow?.Dispose();
+            _profile = null;
             _historyRetryTimer.Stop();
             _lifetimeCancellation.Cancel();
         }
@@ -106,7 +108,7 @@ namespace LOL_GameAssistant.BaseViewForm
                 return;
             }
             if (historyOnly && snapshot.IsStale && _historySnapshot is { IsStale: true } previous &&
-                previous.AcquiredAt == snapshot.AcquiredAt && RecentEncounterHistory != null) return;
+                previous.AcquiredAt == snapshot.AcquiredAt && RecentEncounterHistory != null && ProfileData != null) return;
             var history = snapshot.Data!;
             _previewPage = _previewRows = [];
             _historySnapshot = snapshot;
@@ -192,10 +194,10 @@ namespace LOL_GameAssistant.BaseViewForm
                 });
             }
             finally { panelMatches.ResumeLayout(); }
-            Height = ClassicHeightFor(this);
+            Height = ClassicHeightFor(this, ClassicVisibleRows);
             ResizeMatchRows();
             if (scroll > 0 && scroll != -panelMatches.AutoScrollPosition.Y)
-                panelMatches.AutoScrollPosition = new Point(0, scroll);
+                panelMatches.SetViewportOffset(scroll);
             EnsureHistoryArtwork();
             HistoryTiming.End(renderStarted, "ui", preview ? "preview-rows" : "final-rows");
             if (preview) { OverviewChanged?.Invoke(this, EventArgs.Empty); return; }

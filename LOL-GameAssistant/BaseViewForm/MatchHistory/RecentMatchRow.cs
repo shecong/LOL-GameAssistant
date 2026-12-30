@@ -485,6 +485,13 @@ namespace LOL_GameAssistant.BaseViewForm
             _baseBack = palette.IsDark ? (_referenceLayout ? Color.FromArgb(25, 38, 47) : palette.SurfaceRaised) : _isWin
                 ? Color.FromArgb(236, 247, 238) : Color.FromArgb(253, 238, 238);
             _accent = !_hasWinResult ? palette.TextSecondary : _isWin ? Color.FromArgb(76, 175, 80) : Color.FromArgb(229, 57, 53);
+            if (_referenceLayout)
+            {
+                _accent = !_hasWinResult ? palette.TextSecondary : _isWin
+                    ? palette.IsDark ? Color.FromArgb(107, 221, 184) : Color.FromArgb(8, 119, 94)
+                    : palette.IsDark ? Color.FromArgb(255, 164, 175) : Color.FromArgb(177, 63, 80);
+                _baseBack = UiAnimation.LerpColor(palette.Surface, _accent, palette.IsDark ? .055 : .04);
+            }
             _hoverBack = UiAnimation.LerpColor(_baseBack, _accent, palette.IsDark ? .14 : .08);
             BackColor = _baseBack;
             _honorBadges.BackColor = _baseBack;
@@ -495,7 +502,7 @@ namespace LOL_GameAssistant.BaseViewForm
                 picChampion.BackColor = _baseBack;
                 lblChampion.ForeColor = lblKda.ForeColor = palette.TextPrimary;
                 lblDuration.ForeColor = lblMode.ForeColor = palette.TextSecondary;
-                lblResult.BackColor = UiAnimation.LerpColor(_baseBack, _accent, .22);
+                lblResult.BackColor = UiAnimation.LerpColor(_baseBack, _accent, .10);
                 lblResult.ForeColor = _accent;
                 if (_detailArrow != null) _detailArrow.ForeColor = palette.TextSecondary;
             }

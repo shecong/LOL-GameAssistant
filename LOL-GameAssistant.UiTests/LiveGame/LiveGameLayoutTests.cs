@@ -11,6 +11,7 @@ using LOL_GameAssistant.Application.Ranked;
 using LOL_GameAssistant.Application.Settings;
 using LOL_GameAssistant.BaseViewForm;
 using LOL_GameAssistant.Domain.GameData;
+using LOL_GameAssistant.Domain.LeagueClient;
 using LOL_GameAssistant.Domain.Matches;
 using LOL_GameAssistant.Domain.Players;
 using LOL_GameAssistant.Domain.Ranked;
@@ -121,12 +122,16 @@ public sealed class LiveGameLayoutTests
                         Find(main.liveGameForm, "lblTeamTitle1").Text = "蓝方 (5)";
                         Find(main.liveGameForm, "lblTeamTitle2").Text = "红方 (5)";
                         typeof(LiveGameForm).GetMethod("UpdateTeamOverview", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main.liveGameForm, null);
+                        typeof(LiveGameForm).GetMethod("UpdateRecentEncounters", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(main.liveGameForm, null);
                         foreach (var layout in Enum.GetValues<LiveGameLayout>())
                         {
                             selector.SelectedIndex = layout == LiveGameLayout.Classic ? 0 : 1;
                             System.Windows.Forms.Application.DoEvents();
                             if (layout == LiveGameLayout.Classic)
+                            {
                                 Assert.All(players, player => Assert.False(((Panel)Find(player, "panelMatches")).HorizontalScroll.Visible));
+                                Assert.Same(players[7], Assert.Single(players, player => Find(player, "liveSelf").Visible));
+                            }
                             using var capture = new Bitmap(main.Width, main.Height);
                             main.DrawToBitmap(capture, new Rectangle(Point.Empty, main.Size));
                             capture.Save(Path.Combine(screenshots, "Full-" + layout + ".png"));
@@ -266,7 +271,7 @@ public sealed class LiveGameLayoutTests
                     var rows = panel.Controls.OfType<RecentMatchRow>().ToArray();
                     Assert.Equal(10, rows.Length);
                     Assert.All(rows, row => Assert.True(row.Visible));
-                    Assert.Equal(panel.Name != "panelMatches", panel.VerticalScroll.Visible);
+                    Assert.True(panel.VerticalScroll.Visible);
                     Assert.True(!panel.HorizontalScroll.Visible, $"Panel {panel.Name}: client={panel.ClientSize}, display={panel.DisplayRectangle}, padding={panel.Padding}, first={rows[0].Bounds}, last={rows[^1].Bounds}");
                     panel.AutoScrollPosition = new Point(0, 100000);
                     System.Windows.Forms.Application.DoEvents();
@@ -317,6 +322,8 @@ public sealed class LiveGameLayoutTests
                         var queue = Find(view, "lblGameInfo");
                         var notice = Find(view, "dataFetchNotice");
                         var toolbar = Find(view, "liveLayoutToolbar");
+                        Assert.True(TextRenderer.MeasureText(rates.Text, rates.Font).Width <= rates.ClientSize.Width,
+                            $"Both teams' averages must fit the header: {rates.Text}, {rates.ClientSize.Width}px");
                         Assert.True(queue.Right <= rates.Left && rates.Right <= notice.Left && notice.Right <= toolbar.Left,
                             $"Queue {queue.Bounds}, rates {rates.Bounds}, notice {notice.Bounds}, toolbar {toolbar.Bounds}");
                     }
@@ -360,8 +367,9 @@ public sealed class LiveGameLayoutTests
                         Assert.False(canvas.VerticalScroll.Visible);
                         var grid = (TableLayoutPanel)Find(canvas, "layoutGrid");
                         Assert.Equal(10, grid.Controls.Count);
-                        Assert.Contains("自己", grid.GetControlFromPosition(2, 0)!.AccessibleName!);
-                        Assert.Contains("蓝方，男明星", grid.GetControlFromPosition(2, 1)!.AccessibleName!);
+                        Assert.Contains("蓝方，男明星", grid.GetControlFromPosition(2, 0)!.AccessibleName!);
+                        Assert.Contains("红方，777", grid.GetControlFromPosition(2, 1)!.AccessibleName!);
+                        Assert.Contains("自己", grid.GetControlFromPosition(2, 1)!.AccessibleName!);
                         Assert.All(grid.Controls.Cast<Control>(), tile => Assert.True(grid.ClientRectangle.Contains(tile.Bounds)));
                         Assert.True(!canvas.HorizontalScroll.Visible, $"{layout} {size}: canvas={canvas.ClientSize}, grid={canvas.Controls[0].Bounds}, scroll={canvas.AutoScrollPosition}");
                         Assert.All(All(workspace).Where(control => control.GetType().Name == "PlayerTile"), tile => Assert.True(tile.Width >= 130));
@@ -388,6 +396,89 @@ public sealed class LiveGameLayoutTests
                     }
                 }
             });
+
+    [Fact]
+    public void DraftColorsRequireAConfirmedSideAndCanUseIdentifiedTeammates()
+    {
+        var self = new GameTeamMember { Puuid = "me" };
+        var ally = new GameTeamMember { Puuid = "ally" };
+        var enemy = new GameTeamMember { Puuid = "enemy" };
+        var lobby = new LobbySnapshot { Team100 = [self, ally] };
+        Assert.Null(LiveGameForm.SelectionOnRedSide([self, ally], [enemy], "me", null, lobby));
+        Assert.True(LiveGameForm.SelectionOnRedSide([ally], [enemy], null, new() { TeamTwo = [ally] }, lobby));
+        Assert.False(LiveGameForm.SelectionOnRedSide([ally], [enemy], null, new() { TeamTwo = [enemy] }, lobby));
+        Assert.Null(LiveGameForm.SelectionOnRedSide([ally], [enemy], null, new() { TeamTwo = [enemy, ally] }, lobby));
+        Assert.True(LiveGameForm.SelectionOnRedSide([self], [], "me", null, new() { IsCustom = true, Team200 = [self] }));
+    }
+
+    [Fact]
+    public void PanoramaKeepsTeamRowsWhenIdentityAndLanesArriveLate() => MatchListScrollingTests.OnUiThread(() =>
+    {
+        using var blue = CreatePlayer(0, () => { }, "");
+        using var red = CreatePlayer(5, () => { }, "");
+        using var workspace = new LiveGameWorkspace { Size = new Size(1280, 720) };
+        workspace.SetLayout(LiveGameLayout.PanoramicCards);
+        Control At(int column, int row) => ((TableLayoutPanel)Find(workspace, "layoutGrid")).GetControlFromPosition(column, row)!;
+        workspace.SetPlayers([blue], [red], sidesKnown: false);
+        Assert.Contains("阵营待确认", At(0, 0).AccessibleName!);
+        Assert.DoesNotContain("蓝方", At(0, 0).AccessibleName!);
+        workspace.SetPlayers([blue], [red]);
+        Assert.Contains("蓝方", At(0, 0).AccessibleName!);
+        Assert.Contains("红方", At(0, 1).AccessibleName!);
+        workspace.SetPlayers([blue], [red], red.Puuid);
+        Assert.Contains("自己", At(0, 1).AccessibleName!);
+        blue.UpdatePosition("middle");
+        red.UpdatePosition("middle");
+        workspace.SetPlayers([blue], [red], red.Puuid);
+        Assert.Contains("蓝方", At(2, 0).AccessibleName!);
+        Assert.Contains("红方", At(2, 1).AccessibleName!);
+        Assert.Contains("自己", At(2, 1).AccessibleName!);
+    });
+
+    [Fact]
+    public void PanoramaTagTargetsAreIndependentAndDoNotQueryPlayerOnDoubleClick() => MatchListScrollingTests.OnUiThread(() =>
+    {
+        var queries = new List<string>();
+        using var ally = CreatePlayer(0, () => { });
+        using var partner = CreatePlayer(1, () => { });
+        using var enemy = CreatePlayer(5, () => { });
+        foreach (var player in new[] { ally, partner }) player.SetPremadeGroup(1, ["666", "小熊软糖"]);
+        using var workspace = new LiveGameWorkspace(queries.Add) { Dock = DockStyle.Fill };
+        using var host = new Form { Opacity = 0, ShowInTaskbar = false };
+        host.Controls.Add(workspace);
+        host.Show();
+        host.ClientSize = new Size(1240 * host.DeviceDpi / 96, 620 * host.DeviceDpi / 96);
+        workspace.SetLayout(LiveGameLayout.PanoramicCards);
+        workspace.SetPlayers([ally, partner], [enemy], ally.Puuid);
+        System.Windows.Forms.Application.DoEvents();
+        var grid = (TableLayoutPanel)Find(workspace, "layoutGrid");
+        var tile = grid.GetControlFromPosition(0, 0)!;
+        using var bitmap = new Bitmap(tile.Width, tile.Height);
+        tile.DrawToBitmap(bitmap, tile.ClientRectangle);
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+        var tip = SecondPhaseRegressionTests.Field<UiToolTip>(tile, "_tip");
+        var hits = SecondPhaseRegressionTests.Field<List<(RectangleF Bounds, string Key)>>(tile, "_tagHits");
+        void Move(string key)
+        {
+            var rect = hits.Single(hit => hit.Key == key).Bounds;
+            var mouse = new MouseEventArgs(MouseButtons.Left, 2,
+                (int)((rect.X + rect.Width / 2) * tile.DeviceDpi / 96f),
+                (int)((rect.Y + rect.Height / 2) * tile.DeviceDpi / 96f), 0);
+            tile.GetType().GetMethod("OnMouseMove", flags)!.Invoke(tile, [mouse]);
+            tile.GetType().GetMethod("OnMouseDoubleClick", flags)!.Invoke(tile, [mouse]);
+        }
+        typeof(Control).GetMethod("OnMouseEnter", flags)!.Invoke(tile, [EventArgs.Empty]);
+        Move("上路");
+        string positionTip = tip.GetToolTip(tile);
+        Assert.NotEmpty(positionTip);
+        Assert.True(SecondPhaseRegressionTests.Field<bool>(grid.GetControlFromPosition(0, 1)!, "_related"));
+        Move(ally.LayoutGroup);
+        Assert.Equal(ally.TagExplanation(ally.LayoutGroup), tip.GetToolTip(tile));
+        Assert.NotEqual(positionTip, tip.GetToolTip(tile));
+        Assert.True(SecondPhaseRegressionTests.Field<bool>(grid.GetControlFromPosition(1, 0)!, "_related"));
+        Assert.False(SecondPhaseRegressionTests.Field<bool>(grid.GetControlFromPosition(0, 1)!, "_related"));
+        Assert.Empty(queries);
+    });
 
     [Fact]
     public void OnlyLeftDoubleClickQueriesTheClickedPlayer() => MatchListScrollingTests.OnUiThread(() =>
@@ -452,7 +543,7 @@ public sealed class LiveGameLayoutTests
     [Theory]
     [InlineData(1280)]
     [InlineData(1600)]
-    public void ClassicShowsTenCompleteRowsWithoutNestedScrolling(int width) => MatchListScrollingTests.OnUiThread(() =>
+    public void ClassicShowsFiveCompleteRowsAndCanResizeWithoutLosingAnyOfTheTen(int width) => MatchListScrollingTests.OnUiThread(() =>
             {
                 using var view = new LiveGameForm(Service<ILobbyService>((_, _) => null),
                     Service<IPlayerProfileService>((_, _) => null), Service<IChampionSelectService>((_, _) => null))
@@ -472,14 +563,27 @@ public sealed class LiveGameLayoutTests
                     var history = Find(player, "panelMatches");
                     var rows = history.Controls.OfType<RecentMatchRow>().ToArray();
                     Assert.Equal(10, rows.Length);
-                    Assert.Equal(LivePlayerForm.ClassicHeight, player.Height);
-                    Assert.False(((Panel)history).VerticalScroll.Visible);
-                    Assert.Equal(10, rows.Count(row => row.Visible && row.Top >= 0 && row.Bottom <= history.ClientSize.Height));
+                    Assert.Equal(LivePlayerForm.ClassicHeightFor(player), player.Height);
+                    Assert.True(((Panel)history).VerticalScroll.Visible);
+                    Assert.Equal(5, rows.Count(row => row.Visible && row.Top >= 0 && row.Bottom <= history.ClientSize.Height));
+                    Assert.Equal(history.ClientSize.Height, rows[4].Bottom);
                     Assert.All(rows, row =>
                     {
                         Assert.False(Find(row, "lblChampion").Bounds.IntersectsWith(Find(row, "lblKda").Bounds));
                         Assert.False(Find(row, "matchHonors").Visible);
                     });
+                }
+                var list = (Panel)Find(players[0], "panelMatches");
+                var originals = list.Controls.OfType<RecentMatchRow>().ToArray();
+                foreach (int count in new[] { 3, 7, 10, 5 })
+                {
+                    view.SetClassicHistoryRows(count);
+                    System.Windows.Forms.Application.DoEvents();
+                    Assert.Equal(originals, list.Controls.OfType<RecentMatchRow>().ToArray());
+                    Assert.Equal(count < 10, list.VerticalScroll.Visible);
+                    Assert.Equal(count, originals.Count(row => row.Top >= 0 && row.Bottom <= list.ClientSize.Height));
+                    Assert.Equal(list.ClientSize.Height, originals[count - 1].Bottom);
+                    Assert.All(players, card => Assert.Equal(LivePlayerForm.ClassicHeightFor(card, count), card.Height));
                 }
             });
 
@@ -500,7 +604,14 @@ public sealed class LiveGameLayoutTests
         Assert.True(team.VerticalScroll.Visible);
         Assert.False(team.ScrollIndicatorVisible);
         int remainder = 0;
-        MatchListScrolling.ScrollWheel((Panel)Find(players[0], "panelMatches"),
+        var inner = (MatchScrollPanel)Find(players[0], "panelMatches");
+        var other = (MatchScrollPanel)Find(players[1], "panelMatches");
+        MatchListScrolling.ScrollWheel(inner,
+            new HandledMouseEventArgs(MouseButtons.None, 0, 0, 0, -120), ref remainder);
+        Assert.True(inner.AutoScrollPosition.Y < 0);
+        Assert.Equal(0, other.AutoScrollPosition.Y);
+        Assert.Equal(0, team.AutoScrollPosition.Y);
+        MatchListScrolling.ScrollWheel(team,
             new HandledMouseEventArgs(MouseButtons.None, 0, 0, 0, -120), ref remainder);
         Assert.True(team.AutoScrollPosition.Y < 0);
         Assert.True(team.ScrollIndicatorVisible);
@@ -512,6 +623,9 @@ public sealed class LiveGameLayoutTests
             Assert.Contains(Enumerable.Range(0, frame.Height), y =>
                 frame.GetPixel(team.ClientSize.Width - 3, y).ToArgb() == UiTheme.Palette.TextSecondary.ToArgb());
         }
+        SecondPhaseRegressionTests.Field<AntdUI.Button>(view, "_backToTop").PerformClick();
+        Assert.Equal(0, inner.AutoScrollPosition.Y);
+        Assert.Equal(0, team.AutoScrollPosition.Y);
         void Capture(string name)
         {
             if (Environment.GetEnvironmentVariable("LIVE_LAYOUT_SCREENSHOTS") is not { } path) return;

@@ -71,7 +71,20 @@ public sealed record RecentModePerformanceAssessment(
     public double? DamageShare { get; init; }
     public IReadOnlyList<string> Tags { get; init; } = [];
     public IReadOnlyList<RatingComponent> Components { get; init; } = [];
+
+    // 仅用于本机展示，不改变 Tags 或已发布的统计数据格式。
+    internal IReadOnlyList<RatingTagEvidence> TagEvidence { get; init; } = [];
+
+    public string GetTagExplanation(string tag, bool english = false)
+    {
+        foreach (var evidence in TagEvidence)
+            if (evidence.Name == tag)
+                return english ? evidence.English : evidence.Chinese;
+        return "";
+    }
 }
+
+internal sealed record RatingTagEvidence(string Name, string Chinese, string English);
 
 /// <summary>实际参与评分的项目，权重已按数据覆盖率换算到百分制。</summary>
 public sealed record RatingComponent(string Name, double Points, double Weight, int Samples);

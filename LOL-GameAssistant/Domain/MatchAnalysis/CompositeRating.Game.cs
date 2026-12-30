@@ -24,8 +24,8 @@ internal static partial class CompositeRating
     }
 
     private sealed record GameForm(double Mechanics, double Form, double? Participation, double? ParticipationScore,
-        double? Contribution, double? DamageShare, string Position, bool? Win, bool HighDeaths,
-        bool Mvp, int? Placement);
+        double? Contribution, double? DamageShare, string Position, bool? Win, bool? HighDeaths,
+        bool? Mvp, int? Placement);
 
     private static GameForm AnalyzeGame(MatchHistoryGame game, MatchParticipant player, Mode mode)
     {
@@ -48,7 +48,7 @@ internal static partial class CompositeRating
         }
 
         double? participation = null, participationScore = null, damage = null, contribution = null;
-        bool mvp = false;
+        bool? mvp = null;
         if (mode != Mode.Arena && CompleteTeam(game, player) is { } team)
         {
             double kills = team.Sum(member => (double)member.kills);
@@ -63,15 +63,17 @@ internal static partial class CompositeRating
             }
             damage = Share(team, s, x => x.HasDamageResult ? x.totalDamageDealtToChampions : null);
             contribution = TeamContribution(team, s, damage, mode, role);
-            mvp = MatchHonorCalculator.ForPlayer(game, player).Mvp != null;
+            var honors = MatchHonorCalculator.ForPlayer(game, player);
+            if (honors.MvpEvaluated) mvp = honors.Mvp != null;
         }
 
         // 这里不重复计入胜负。某项无数据时其权重也退出分母。
         double form = (35 * mechanics + 15 * (participationScore ?? 0) + 15 * (contribution ?? 0)) /
             (35 + (participationScore.HasValue ? 15 : 0) + (contribution.HasValue ? 15 : 0));
         int excessive = mode is Mode.Aram or Mode.Mayhem ? 19 : role is "TOP" or "UTILITY" ? 11 : 9;
-        bool highDeaths = mode != Mode.Arena && game.GameDuration > 0 &&
-            s.deaths * 1800d / game.GameDuration >= excessive && form < 60;
+        bool? highDeaths = mode != Mode.Arena && game.GameDuration > 0
+            ? s.deaths * 1800d / game.GameDuration >= excessive && form < 60
+            : null;
         return new(mechanics, form, participation, participationScore, contribution, damage, role,
             s.HasWinResult ? s.Win : null, highDeaths, mvp, placement);
     }
