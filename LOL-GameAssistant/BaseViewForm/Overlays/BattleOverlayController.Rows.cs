@@ -25,7 +25,7 @@ internal sealed partial class BattleOverlayController
     }
 
     private void DrawDetailedRow(BoardCanvas c, BattleBoardRow row, BattleParty? party,
-        BattleEncounter? encounter, Color accent, DateTimeOffset now)
+        BattleEncounter? encounter, Color accent)
     {
         // 524 × 110。分开玩家近况、指定英雄样本和按玩家计算的六维分。
         DrawPortrait(c, row, accent, 10, 5, 36);
@@ -34,7 +34,7 @@ internal sealed partial class BattleOverlayController
         DrawRecent(c, row, 334, 3);
         c.Fill(454, 8, 1, 30, Rule);
         DrawScore(c, row, 458, 2, false);
-        DrawHeroSample(c, row, now);
+        DrawHeroSample(c, row);
         DrawEvidence(c, row, encounter, 10, 63, 504);
         c.Fill(10, 85, 504, 1, Rule);
         DrawAxes(c, row, 10, 86, 504, accent, false);
@@ -153,7 +153,7 @@ internal sealed partial class BattleOverlayController
         return scope + Local($"{wins}胜{losses}负", $"{wins}W {losses}L") + (wins + losses < n ? " *" : "");
     }
 
-    private static void DrawHeroSample(BoardCanvas c, BattleBoardRow row, DateTimeOffset now)
+    private static void DrawHeroSample(BoardCanvas c, BattleBoardRow row)
     {
         var intel = row.Player?.History.Intel;
         c.Text(Local("本英雄", "Pick"), 10, 41, 45, 21, 12, Muted);

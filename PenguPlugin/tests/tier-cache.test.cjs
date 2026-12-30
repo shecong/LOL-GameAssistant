@@ -44,6 +44,70 @@ test('A-B-A switching ignores both older requests', async () => {
   f.resolve(1, 3); await b;
   f.resolve(0, 5); await oldA;
   assert.equal(f.mode(), 'ranked'); assert.equal(f.tier(), 'T2');
+  const index = await f.run('loadCounterIndex()');
+  assert.equal(index.get(1).positions[0].stats.tier_data.tier, 2);
+  assert.equal(f.pending.length, 3);
+});
+
+for (const first of ['counters', 'badges']) {
+  test(`cold ranked data is fetched once when ${first} start first`, async () => {
+    const f = fixture();
+    const start = () => f.run('loadCounterIndex()');
+    const a = first === 'counters' ? start() : f.fetch('ranked');
+    const b = first === 'counters' ? f.fetch('ranked') : start();
+    assert.equal(f.pending.length, 1);
+    assert.match(f.pending[0].url, /\/ranked\?tier=gold_plus$/);
+    f.resolve(0, 3); await Promise.all([a, b]);
+    assert.equal(f.tier(), 'T3');
+    const index = await start();
+    assert.equal(index.get(1).positions[0].stats.tier_data.tier, 3);
+    await f.fetch('ranked');
+    assert.equal(f.pending.length, 1);
+  });
+}
+
+test('forced ranked refresh and counter warmup share a request and recover after a failure', async () => {
+  const f = fixture();
+  const initial = f.fetch('ranked'); f.resolve(0, 2); await initial;
+  const refresh = f.run('fetchTierData("ranked", true)');
+  const counters = f.run('loadCounterIndex(true)');
+  assert.equal(f.pending.length, 2);
+  f.pending[1].resolve({ ok: false, status: 503 });
+  await Promise.all([assert.rejects(refresh, /503/), assert.rejects(counters, /503/)]);
+  assert.equal(f.tier(), 'T2');
+  assert.equal(f.run('counterIndexPending === null && tierPending === null'), true);
+
+  const retry = f.run('loadCounterIndex(true)');
+  const badges = f.run('fetchTierData("ranked", true)');
+  assert.equal(f.pending.length, 3);
+  f.resolve(2, 1); await Promise.all([retry, badges]);
+  assert.equal(f.tier(), 'T1');
+  assert.equal(f.run('tierUpdatedAt === counterIndexAt'), true);
+});
+
+test('legacy Loader writes queued snapshots in order even if a write fails', async () => {
+  const f = fixture();
+  f.run(`
+    const packets = [];
+    let release;
+    context = { fs: { write: async (name, data) => {
+      if (name !== 'runtime.json') throw new Error('unexpected file');
+      packets.push(JSON.parse(data).revision);
+      if (packets.length === 1) await new Promise(resolve => { release = resolve; });
+      if (packets.length === 2) throw new Error('unavailable');
+      return true;
+    } } };
+    const first = reportRuntime({ revision: 'first' });
+    const second = reportRuntime({ revision: 'second' });
+  `);
+  await Promise.resolve();
+  assert.equal(f.run('packets.join()'), 'first');
+  f.run('release()');
+  await f.run('second');
+  assert.equal(f.run('heartbeatError'), '无法写入运行状态，请检查插件目录权限');
+  await f.run('reportRuntime({ revision: "last" })');
+  assert.equal(f.run('packets.join()'), 'first,second,last');
+  assert.equal(f.run('heartbeatError'), '');
 });
 
 test('failed new mode clears old data and can be retried', async () => {

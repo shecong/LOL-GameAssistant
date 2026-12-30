@@ -1,6 +1,4 @@
 using LOL_GameAssistant.Application.ClientFeatures;
-using LOL_GameAssistant.Application.GameData;
-using LOL_GameAssistant.Application.Teams;
 using LOL_GameAssistant.BaseViewForm;
 using LOL_GameAssistant.Domain.Matches;
 using System.Reflection;
@@ -62,21 +60,31 @@ public sealed class MatchReplayTests
     [InlineData(340)]
     [InlineData(680)]
     [InlineData(1100)]
-    public void ReplayButtonsFitBothCardLayouts(int width) => MatchListScrollingTests.OnUiThread(() =>
+    public void ReplayButtonsFitLocalDetailsAndDoNotSurviveSelectionChanges(int width) => MatchListScrollingTests.OnUiThread(() =>
             {
-                using var full = new MatchHistoryCard(new MatchDetail { GameId = 42 }, "viewer",
-                    Service<IGameAssetService>((_, _) => null), Service<IPremadeDetectionService>((_, _) => null));
-                using var preview = new MatchHistoryPreviewCard(new MatchHistoryGame { GameId = 42 }, "viewer");
-                foreach (Control card in new Control[] { full, preview })
+                using var pane = UiRedesignTests.CreateHistoryPane();
+                pane.Width = width;
+                var surface = Assert.Single(pane.Controls.OfType<FlowLayoutPanel>());
+                foreach (bool hasEnemy in new[] { true, false })
                 {
-                    card.Width = width;
-                    Control surface = card.Controls[0];
-                    MatchReplayActions replay = Assert.Single(surface.Controls.OfType<MatchReplayActions>());
-                    Assert.True(card.ClientRectangle.Contains(replay.Bounds));
+                    pane.SetDetail(UiRedesignTests.SampleMatch(hasEnemy), "player-1");
+                    pane.PerformLayout();
+                    var replay = Assert.Single(surface.Controls.OfType<MatchReplayActions>());
+                    Assert.True(pane.ClientRectangle.Contains(surface.Bounds));
+                    Assert.True(surface.ClientRectangle.Contains(replay.Bounds));
                     foreach (Control sibling in surface.Controls)
                         if (sibling != replay) Assert.False(replay.Bounds.IntersectsWith(sibling.Bounds));
+                    Assert.Equal(2, replay.Controls.Count);
                     Assert.All(replay.Controls.Cast<Control>(), button => Assert.True(replay.ClientRectangle.Contains(button.Bounds)));
+                    pane.SetLoading(new MatchHistoryGame { GameId = 42 }, "player-1");
+                    Assert.True(replay.IsDisposed);
+                    Assert.Empty(surface.Controls.OfType<MatchReplayActions>());
                 }
+                var remote = UiRedesignTests.SampleMatch(true);
+                remote.IsCrossRegion = true;
+                pane.SetDetail(remote, "player-1");
+                Assert.Empty(surface.Controls.OfType<MatchReplayActions>());
+                Assert.Contains(surface.Controls.Cast<Control>(), control => control.Text == "跨区回放不可用");
             });
 
     private static T Service<T>(Func<MethodInfo, object?[], object?> handler) where T : class

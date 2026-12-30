@@ -15,7 +15,7 @@ const BADGE_ATTR = 'data-lol-game-assistant-tier-badge';
 const POSITION_ATTR = 'data-lol-game-assistant-original-position';
 const NOTICE_ID = 'lol-game-assistant-loaded-notice';
 const NOTICE_SEEN_KEY = 'lol-game-assistant.notice.shown.v1';
-const VERSION = '0.6.40';
+const VERSION = '0.6.41';
 const SKIN_INTENT_FILE = 'skin-intent.json';
 let managedConfig = null;
 let managedText = '';
@@ -917,7 +917,6 @@ const UNLOCK_STYLE_ID = 'lga-skin-unlock-style';
 const unlockDocs = new WeakMap();
 let unlockProbe = null;
 let unlockClicks = [];
-let appliedItem = null;
 let previewSaved = null;
 let carouselCache = { at: 0, list: null };
 let carouselPatched = 0;
@@ -1314,9 +1313,11 @@ function pollManagedConfig() {
     configError = '';
     syncSkinOwnership();
     syncDraftConfig();
-    if (visualsChanged) applyVisuals();
     if (forceRefresh) {
       counterCache.clear(); counterIndexAt = 0; closeCounter();
+    }
+    if (visualsChanged) applyVisuals();
+    if (forceRefresh) {
       void detectMode(); refreshTiers(true); void refreshPlayerSession(true);
       applyWallpaper(readConfig().wallpaperUrl, true);
     }
@@ -1434,9 +1435,6 @@ export function load() {
   lifecycle++;
   writeHookState({ phase: 'load-start', frames: (() => { try { return window.frames.length; } catch { return -1; } })() });
   if (context?.visualControl) {
-    if (context?.fs?.write) {
-      try { void context.fs.write('runtime.json', JSON.stringify(runtimeSnapshot())); } catch { /* ignore */ }
-    }
     observeSkinIdentity();
     pollManagedConfig();
     configTimer = window.setInterval(pollManagedConfig, 1000);
@@ -1473,7 +1471,10 @@ export function load() {
     void detectMode();
     refreshTiers();
   }, 30000);
-  heartbeatTimer = window.setInterval(() => { updateStatus(); void reportRuntime(); }, 10000);
+  heartbeatTimer = window.setInterval(() => {
+    const state = updateStatus();
+    void reportRuntime(state);
+  }, 10000);
   window.addEventListener('beforeunload', unload);
   window.addEventListener('storage', onStorage);
   void reportRuntime();
@@ -1496,6 +1497,7 @@ export function unload() {
   lifecycle++;
   tierGeneration++;
   tierPending = null;
+  counterIndexPending = null;
   window.clearTimeout(badgeTimer);
   window.clearTimeout(retryTimer);
   window.clearInterval(refreshTimer);
@@ -1589,7 +1591,7 @@ async function detectMode() {
   }
 }
 
-function selectedMode() { const config = readConfig(); return config.tierMode === 'auto' ? detectedMode : config.tierMode; }
+function selectedMode(config = readConfig()) { return config.tierMode === 'auto' ? detectedMode : config.tierMode; }
 
 function refreshTiers(force = false) {
   if (!active || !readConfig().showBadges) return;
@@ -1601,6 +1603,7 @@ function refreshTiers(force = false) {
     lastError = '';
     tierGeneration++;
     tierPending = null;
+    counterIndexPending = null;
     tierCache = new Map();
     tierCacheMode = '';
     document.querySelectorAll(`[${BADGE_ATTR}]`).forEach((node) => node.remove());
@@ -1608,7 +1611,7 @@ function refreshTiers(force = false) {
     updateStatus();
     return;
   }
-  if (retryTimer && !force && mode === tierRequestMode) return;
+  if (mode === tierRequestMode && (tierPending || (retryTimer && !force))) return;
   window.clearTimeout(retryTimer);
   retryTimer = 0;
   const pending = fetchTierData(mode, force);
@@ -1769,7 +1772,7 @@ async function selectLocalWallpaper(file) {
   }
 }
 
-function runtimeSnapshot() {
+function runtimeSnapshot(config = readConfig()) {
   const renderedHint = verifiedOwnership(ownership) && ownership.rendered &&
     Array.from(ownership.badges.values()).some(badge => badge.isConnected) ? ownership.hint : null;
   return {
@@ -1777,51 +1780,60 @@ function runtimeSnapshot() {
     wallpaper: wallpaperStatus, configError, enabled: managedConfig?.enabled !== false,
     version: VERSION, active, timestamp: new Date().toISOString(),
     draft: draftState || undefined,
-    panelMounted: Boolean(document.getElementById(ROOT_ID)), mode: selectedMode(), queue: detectedQueue,
-    badgesEnabled: readConfig().showBadges,
+    panelMounted: Boolean(document.getElementById(ROOT_ID)), mode: selectedMode(config), queue: detectedQueue,
+    badgesEnabled: config.showBadges,
     skinOwnershipBadges: true,
     skinOwnershipUntil: renderedHint?.until || 0,
     skinOwnershipChampion: renderedHint?.championId || 0,
     targets: document.querySelectorAll(BADGE_TARGET_SELECTOR).length,
     badges: document.querySelectorAll(`[${BADGE_ATTR}]`).length,
-    countersEnabled: readConfig().showCounters, counterMounted: Boolean(counterRoot?.isConnected),
+    countersEnabled: config.showCounters, counterMounted: Boolean(counterRoot?.isConnected),
     playerTargets: document.querySelectorAll(PLAYER_TARGETS).length,
     playerPanels: document.querySelectorAll(`[${PLAYER_ATTR}]`).length, playerError,
     entries: tierCache.size, updatedAt: tierUpdatedAt ? new Date(tierUpdatedAt).toISOString() : null,
     error: lastError || storageError,
-    skinIntent, unlock: unlockLastResult, unlockEnabled: readConfig().unlockLockedSkins, hookState,
+    skinIntent, unlock: unlockLastResult, unlockEnabled: config.unlockLockedSkins, hookState,
   };
 }
 
 function updateStatus() {
   const output = document.querySelector(`#${ROOT_ID} .lga-status`);
   if (!output) return;
-  const state = runtimeSnapshot();
+  const config = readConfig();
+  const state = runtimeSnapshot(config);
   const text = [
     `插件已加载 · ${MODE_NAMES[state.mode] || state.queue || '等待模式识别'}`,
     state.badgesEnabled ? `数据 ${state.entries} 位英雄 · 找到 ${state.targets} 个头像 · 显示 ${state.badges} 个角标` : '角标已关闭',
     state.updatedAt ? `数据更新 ${new Date(state.updatedAt).toLocaleTimeString()}` : '',
     state.error ? `${state.error}（自动重试中，可手动刷新）` : '',
-    readConfig().showPlayerStats ? `选人信息 ${document.querySelectorAll(`[${PLAYER_ATTR}]`).length} 人${playerError ? ` · ${playerError}` : ''}` : '选人信息已关闭',
-    wallpaperStatus,
+    config.showPlayerStats ? `选人信息 ${state.playerPanels} 人${state.playerError ? ` · ${state.playerError}` : ''}` : '选人信息已关闭',
+    state.wallpaper,
     heartbeatError,
   ].filter(Boolean).join('\n');
   if (output.textContent !== text) output.textContent = text;
+  return state;
 }
 
-function reportRuntime() {
+// Managed Loader uses the bridge as its primary channel. Some builds expose
+// a synchronous file mirror, others return a promise that can reject later.
+async function mirrorRuntime(fs, json) {
+  try { await fs.write('runtime.json', json); } catch { /* optional mirror */ }
+}
+
+function reportRuntime(state) {
+  if (!context?.visualControl && !context?.fs?.write) { heartbeatError = '当前 Loader 未提供状态回传接口，请在客户端确认插件显示'; return; }
+  let json;
+  try { json = JSON.stringify(state ?? runtimeSnapshot()); }
+  catch { heartbeatError = '状态回传失败'; return; }
   if (context?.visualControl) {
-    if (context?.fs?.write) {
-      try { void context.fs.write('runtime.json', JSON.stringify(runtimeSnapshot())); } catch { /* ignore */ }
-    }
-    try { heartbeatError = context.visualControl.reportStatus(JSON.stringify(runtimeSnapshot())) ? '' : '状态回传失败'; }
+    if (context.fs?.write) void mirrorRuntime(context.fs, json);
+    try { heartbeatError = context.visualControl.reportStatus(json) ? '' : '状态回传失败'; }
     catch { heartbeatError = '状态回传失败'; }
     return;
   }
-  if (!context?.fs?.write) { heartbeatError = '当前 Loader 未提供状态回传接口，请在客户端确认插件显示'; return; }
   runtimeWrite = runtimeWrite.then(async () => {
     try {
-      const ok = await context.fs.write('runtime.json', JSON.stringify(runtimeSnapshot()));
+      const ok = await context.fs.write('runtime.json', json);
       heartbeatError = ok ? '' : '无法写入运行状态，请检查插件目录权限';
     } catch { heartbeatError = '无法写入运行状态，请检查插件目录权限'; }
   });
@@ -2083,6 +2095,8 @@ async function fetchTierData(mode, force = false) {
   const generation = ++tierGeneration;
   tierRequestMode = normalized;
   tierPending = null;
+  // Returning to ranked after another mode must not reuse a superseded request.
+  if (normalized !== 'ranked') counterIndexPending = null;
   if (!force && tierCacheMode === normalized && Date.now() - tierUpdatedAt < CACHE_TTL) return;
   if (tierCacheMode !== normalized) {
     tierCache = new Map();
@@ -2090,11 +2104,18 @@ async function fetchTierData(mode, force = false) {
     document.querySelectorAll(`[${BADGE_ATTR}]`).forEach((node) => node.remove());
   }
   const request = (async () => {
-    const tier = normalized === 'arena' ? 'all' : 'gold_plus';
-    const payload = await fetchJson(`https://lol-api-champion.op.gg/api/global/champions/${normalized}?tier=${tier}`);
-    if (!Array.isArray(payload?.data)) throw new Error('OP.GG 数据格式不兼容');
+    let champions;
+    if (normalized === 'ranked') {
+      champions = (await loadCounterIndex(force)).values();
+    } else {
+      const tier = normalized === 'arena' ? 'all' : 'gold_plus';
+      const payload = await fetchJson(`https://lol-api-champion.op.gg/api/global/champions/${normalized}?tier=${tier}`);
+      if (!Array.isArray(payload?.data)) throw new Error('OP.GG 数据格式不兼容');
+      champions = payload.data;
+    }
+    if (generation !== tierGeneration) return;
     const next = new Map();
-    for (const champion of payload?.data || []) {
+    for (const champion of champions) {
       const stats = normalized === 'ranked'
         ? [...(champion.positions || [])].filter((position) => Number.isFinite(position.stats?.tier_data?.tier)).sort((a, b) => a.stats.tier_data.tier - b.stats.tier_data.tier)[0]?.stats
         : champion.average_stats;
@@ -2103,14 +2124,9 @@ async function fetchTierData(mode, force = false) {
         next.set(Number(champion.id), Number(value) === 0 ? 'OP' : `T${Number(value)}`);
       }
     }
-    if (generation !== tierGeneration) return;
-    if (normalized === 'ranked') {
-      counterIndex = new Map(payload.data.map(item => [item.id, item]));
-      counterIndexAt = Date.now();
-    }
     tierCache = next;
     tierCacheMode = normalized;
-    tierUpdatedAt = Date.now();
+    tierUpdatedAt = normalized === 'ranked' ? counterIndexAt : Date.now();
     document.querySelectorAll(`[${BADGE_ATTR}]`).forEach((node) => node.remove());
   })();
   tierPending = request;
@@ -2633,7 +2649,11 @@ let counterShowTimer = 0;
 let counterPendingHost = null;
 
 function prepareCounterData() {
-  if (!active || !readConfig().showCounters || selectedMode() !== 'ranked') return;
+  const config = readConfig();
+  const mode = selectedMode(config);
+  // Close the previous mode's panel and invalidate any outstanding hover response.
+  if (counterRoot && counterRoot.dataset.mode !== mode) closeCounter();
+  if (!active || !config.showCounters || mode !== 'ranked') return;
   // Warm shared prerequisites, not every champion's matchup endpoint.
   void Promise.all([loadCounterCatalog(), loadCounterIndex()]).catch(() => {});
 }
@@ -2745,21 +2765,21 @@ async function loadCounterCatalog() {
   return counterCatalogPending;
 }
 
-async function loadCounterIndex() {
-  if (counterIndex && Date.now() - counterIndexAt < CACHE_TTL) return counterIndex;
-  // Tier badges already request this exact dataset; reuse their in-flight work.
-  if (!counterIndexPending && tierRequestMode === 'ranked' && tierPending) {
-    try { await tierPending; } catch { /* A separate hover request may retry. */ }
-    if (counterIndex && Date.now() - counterIndexAt < CACHE_TTL) return counterIndex;
-  }
-  if (!counterIndexPending) {
-    counterIndexPending = fetchJson('https://lol-api-champion.op.gg/api/global/champions/ranked?tier=gold_plus').then(payload => {
-      if (!Array.isArray(payload?.data)) throw new Error('对位数据格式不兼容');
+// Ranked badges and counters share one dataset regardless of which starts first.
+async function loadCounterIndex(force = false) {
+  if (!force && counterIndex && Date.now() - counterIndexAt < CACHE_TTL) return counterIndex;
+  if (counterIndexPending) return counterIndexPending;
+  const request = fetchJson('https://lol-api-champion.op.gg/api/global/champions/ranked?tier=gold_plus').then(payload => {
+    if (!Array.isArray(payload?.data)) throw new Error('对位数据格式不兼容');
+    const index = new Map(payload.data.map(item => [item.id, item]));
+    if (counterIndexPending === request) {
+      counterIndex = index;
       counterIndexAt = Date.now();
-      return counterIndex = new Map(payload.data.map(item => [item.id, item]));
-    }).finally(() => { counterIndexPending = null; });
-  }
-  return counterIndexPending;
+    }
+    return index;
+  }).finally(() => { if (counterIndexPending === request) counterIndexPending = null; });
+  counterIndexPending = request;
+  return request;
 }
 
 function normalizeCounters(entries, championId) {
@@ -2786,10 +2806,11 @@ async function loadCounters(championId, role) {
 async function renderCounter(championId, requestedRole = '') {
   const generation = ++counterGeneration, root = counterRoot;
   if (!root) return;
+  root.dataset.mode = selectedMode();
   const current = () => active && readConfig().showCounters && generation === counterGeneration && root === counterRoot;
   root.replaceChildren(counterText('strong', '英雄克制'), counterText('div', '加载对位数据…', 'lga-counter-note'));
   positionCounter();
-  if (selectedMode() !== 'ranked') {
+  if (root.dataset.mode !== 'ranked') {
     root.replaceChildren(counterText('strong', '英雄克制'), counterText('div', '当前模式暂无分路克制数据', 'lga-counter-note'));
     positionCounter(); return;
   }

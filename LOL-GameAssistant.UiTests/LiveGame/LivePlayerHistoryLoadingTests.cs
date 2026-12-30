@@ -572,17 +572,69 @@ public sealed partial class LivePlayerHistoryLoadingTests
         participants = [new() { participantId = 1, stats = new() { kills = 5, deaths = 2, assists = 8 } }]
     };
 
+    private static GameAsset IconAsset()
+    {
+        using var bmp = new Bitmap(8, 8);
+        using var bytes = new MemoryStream();
+        bmp.Save(bytes, System.Drawing.Imaging.ImageFormat.Png);
+        return new GameAsset(bytes.ToArray());
+    }
+
+    private static LivePlayerForm CreateArtworkCard(IGameAssetService assets, params int[] champions)
+    {
+        var batch = Page(DateTime.UtcNow.Ticks, champions.Length);
+        for (int i = 0; i < champions.Length; i++)
+            batch.Games!.Games[i].Participants = [new() { participantId = 1, championId = champions[i], stats = new() { kills = 5 } }];
+        return CreateCard((method, _) => method.Name == "GetPageAsync"
+            ? Task.FromResult<MatchHistoryResponse?>(batch) : Task.FromResult<MatchDetail?>(null), queueId: 420, assets: assets);
+    }
+
+    [Fact]
+    public void LiveIconRetriesOneEmptyResponseAndReusesTheSuccessfulImage() =>
+        MatchListScrollingTests.OnUiThread(() =>
+        {
+            var asset = IconAsset();
+            int reads = 0;
+            var source = Service<IGameAssetService>((_, _) => Task.FromResult<GameAsset?>(++reads == 1 ? null : asset));
+            var card = CreateArtworkCard(source, 103);
+            using var form = Mount(card);
+            SecondPhaseRegressionTests.PumpUntil(() => card.LayoutIcon(0) != null);
+            var first = card.LayoutIcon(0);
+            Assert.Same(first, card.LayoutRow(0)!.ChampionIcon);
+            Assert.Equal(2, reads);
+            card.EnsureHistoryArtwork(userReturned: true);
+            Assert.Same(first, card.LayoutIcon(0));
+            Assert.Equal(2, reads);
+        });
+
+    [Fact]
+    public void FastLiveIconNotifiesWhileAnUnrelatedIconIsStillPending() =>
+        MatchListScrollingTests.OnUiThread(() =>
+        {
+            var asset = IconAsset();
+            var blocked = new TaskCompletionSource<GameAsset?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var source = Service<IGameAssetService>((_, args) =>
+                (int)args[0]! == 103 ? Task.FromResult<GameAsset?>(asset) : blocked.Task);
+            var card = CreateArtworkCard(source, 103, 22);
+            bool notified = false;
+            card.OverviewChanged += (_, _) => notified |= card.LayoutIcon(0) != null;
+            using var form = Mount(card);
+            try
+            {
+                SecondPhaseRegressionTests.PumpUntil(() => notified);
+                Assert.Same(card.LayoutIcon(0), card.LayoutRow(0)!.ChampionIcon);
+                Assert.Null(card.LayoutIcon(1));
+            }
+            finally { blocked.TrySetResult(asset); }
+            SecondPhaseRegressionTests.PumpUntil(() => card.LayoutIcon(1) != null);
+            Assert.Same(card.LayoutIcon(1), card.LayoutRow(1)!.ChampionIcon);
+        });
+
     [Fact]
     public void PanoramicHistoryArtworkSurvivesClassicRowsBeingDisposedAndSharesChampionRead() =>
         MatchListScrollingTests.OnUiThread(() =>
         {
-            using var bmp = new Bitmap(8, 8);
-            using var bytes = new MemoryStream();
-            bmp.Save(bytes, System.Drawing.Imaging.ImageFormat.Png);
-            var asset = new GameAsset(bytes.ToArray());
-            var batch = Page(DateTime.UtcNow.Ticks, 2);
-            foreach (var game in batch.Games!.Games)
-                game.Participants = [new() { participantId = 1, championId = 103, stats = new() { kills = 5 } }];
+            var asset = IconAsset();
             int reads = 0;
             var assets = Service<IGameAssetService>((method, args) =>
             {
@@ -591,7 +643,7 @@ public sealed partial class LivePlayerHistoryLoadingTests
                 reads++;
                 return Task.FromResult<GameAsset?>(asset);
             });
-            var card = CreateCard((_, _) => Task.FromResult<MatchHistoryResponse?>(batch), assets: assets);
+            var card = CreateArtworkCard(assets, 103, 103);
             using var form = Mount(card);
             SecondPhaseRegressionTests.PumpUntil(() => card.LayoutIcon(0) != null);
 

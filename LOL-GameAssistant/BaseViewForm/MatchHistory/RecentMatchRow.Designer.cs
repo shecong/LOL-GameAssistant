@@ -20,7 +20,6 @@ namespace LOL_GameAssistant.BaseViewForm
             lblResult = new AntdUI.Label();
             lblChampion = new AntdUI.Label();
             lblMode = new AntdUI.Label();
-            lblDate = new AntdUI.Label();
             lblKda = new AntdUI.Label();
             lblDuration = new AntdUI.Label();
             SuspendLayout();
@@ -62,16 +61,6 @@ namespace LOL_GameAssistant.BaseViewForm
             lblMode.TabIndex = 3;
             lblMode.Text = "模式";
             // 
-            // lblDate
-            // 
-            lblDate.Font = new Font("Microsoft YaHei UI", 8.5F);
-            lblDate.ForeColor = SystemColors.GrayText;
-            lblDate.Location = new Point(279, 10);
-            lblDate.Name = "lblDate";
-            lblDate.Size = new Size(80, 20);
-            lblDate.TabIndex = 4;
-            lblDate.Text = "日期";
-            // 
             // lblKda
             // 
             lblKda.Font = new Font("Microsoft YaHei UI", 9F, FontStyle.Bold);
@@ -98,7 +87,6 @@ namespace LOL_GameAssistant.BaseViewForm
             BackColor = Color.FromArgb(250, 250, 250);
             Controls.Add(lblDuration);
             Controls.Add(lblKda);
-            Controls.Add(lblDate);
             Controls.Add(lblMode);
             Controls.Add(lblChampion);
             Controls.Add(lblResult);
@@ -113,7 +101,6 @@ namespace LOL_GameAssistant.BaseViewForm
         private AntdUI.Label lblResult;
         private AntdUI.Label lblChampion;
         private AntdUI.Label lblMode;
-        private AntdUI.Label lblDate;
         private AntdUI.Label lblKda;
         private AntdUI.Label lblDuration;
     }

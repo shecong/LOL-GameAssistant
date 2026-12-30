@@ -40,11 +40,6 @@ namespace LOL_GameAssistant.BaseViewForm
         private Image? _ownedProfileImage;
 
         /// <summary>
-        /// 首页单次获取摘要；本地分页，当前页才加载详情，评级复用同一批摘要。
-        /// </summary>
-        private const int RecentGamesLimit = RecentModePerformanceService.SummaryLimit;
-
-        /// <summary>
         /// 防止客户端后启动时重复刷新首页。
         /// </summary>
         private readonly UiRequestScope _loads = new();

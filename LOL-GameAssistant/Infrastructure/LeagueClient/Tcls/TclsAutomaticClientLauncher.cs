@@ -15,6 +15,8 @@ public sealed class TclsAutomaticClientLauncher(IGameClientLauncher inner, Func<
     private readonly object _sync = new();
     private CancellationTokenSource? _active;
 
+    public string? DetectInstallDirectory() => inner.DetectInstallDirectory();
+
     public string NormalizeConfiguredDirectory(string? path) => inner.NormalizeConfiguredDirectory(path);
 
     public GameClientLaunchResult Start(string? path) => inner.Start(path);

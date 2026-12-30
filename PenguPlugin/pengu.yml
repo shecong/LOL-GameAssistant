@@ -1,7 +1,7 @@
 id: lol-game-assistant-visuals
 name: LOL GameAssistant Visuals
 description: In-client draft controls, team history on hover, ARAM bench highlights, champion tiers, and appearance settings.
-version: 0.6.40
+version: 0.6.41
 
 author:
   name: LOL GameAssistant contributors

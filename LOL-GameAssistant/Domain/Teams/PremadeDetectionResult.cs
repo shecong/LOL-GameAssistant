@@ -52,16 +52,6 @@ public sealed class PremadeDetectionResult
 
     public IReadOnlyDictionary<string, PremadeGroup> GroupByPuuid { get; }
 
-    /// <summary>生成队伍组队情况的简要说明。</summary>
-    public string GetTeamSummary(int teamIndex)
-    {
-        var sizes = Groups.Where(group => group.TeamIndex == teamIndex)
-            .Select(group => group.Puuids.Count)
-            .OrderByDescending(size => size)
-            .ToList();
-        return sizes.Count == 0 ? "" : string.Join("+", sizes);
-    }
-
     /// <summary>生成队伍中单排、双排等组队状态文本。</summary>
     public string GetTeamQueueStatus(int teamIndex)
     {

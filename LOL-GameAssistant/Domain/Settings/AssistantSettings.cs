@@ -84,6 +84,8 @@ public sealed class AssistantSettings
     public string QuickShoutBuiltInHotkey { get; set; } = "F6";
     public string QuickShoutCustomHotkey { get; set; } = "F7";
     public string QuickShoutBatchHotkey { get; set; } = "F8";
+    /// <summary>仅用于旧版 settings.json 原值回写。当前多选由选中的短语列表决定。</summary>
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     public bool QuickShoutMultiSelectEnabled { get; set; }
     public List<string> QuickShoutSelectedPhrases { get; set; } = new();
 

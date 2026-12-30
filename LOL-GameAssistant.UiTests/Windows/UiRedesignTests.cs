@@ -6,15 +6,14 @@ using LOL_GameAssistant.Application.Players;
 using LOL_GameAssistant.Application.Profiles;
 using LOL_GameAssistant.Application.Ranked;
 using LOL_GameAssistant.Application.Settings;
-using LOL_GameAssistant.Application.Teams;
 using LOL_GameAssistant.BaseViewForm;
 using LOL_GameAssistant.Domain.GameData;
 using LOL_GameAssistant.Domain.Matches;
 using LOL_GameAssistant.Domain.Players;
 using LOL_GameAssistant.Domain.Ranked;
 using LOL_GameAssistant.Domain.Settings;
-using LOL_GameAssistant.Domain.Teams;
 using LOL_GameAssistant.Helper;
+using LOL_GameAssistant.Infrastructure.Settings;
 using System.Reflection;
 using Xunit;
 using static LOL_GameAssistant.UiTests.SecondPhaseRegressionTests;
@@ -80,9 +79,13 @@ public sealed class UiRedesignTests
                 Assert.Equal(cards[5].Top, cards[6].Top);
                 Assert.All(cards.Take(9), card => Assert.Equal(10, card.RecentSampleSize));
                 Assert.Equal(0, cards[9].RecentSampleSize);
-                Assert.Contains("103", LiveGameForm.DescribeTeam(cards.Take(5)));
-                Assert.Contains("100%", LiveGameForm.DescribeTeam(cards.Take(5)));
-                Assert.Contains("0%", LiveGameForm.DescribeTeam(cards.Skip(5)));
+                var blue = LiveGameForm.DescribeTeam(cards.Take(5));
+                var red = LiveGameForm.DescribeTeam(cards.Skip(5));
+                Assert.Equal(5, blue.Count);
+                Assert.Equal(5, red.Count);
+                Assert.Contains("103", blue.Text);
+                Assert.Contains("100%", blue.Text);
+                Assert.Contains("0%", red.Text);
                 var rows = Field<Control>(cards[0], "panelMatches").Controls.OfType<RecentMatchRow>().ToArray();
                 Assert.Equal(10, rows.Length);
                 Assert.True(Field<Control>(cards[0], "_rankLabel").Width > 0);
@@ -193,16 +196,15 @@ public sealed class UiRedesignTests
     [InlineData(1300)]
     public void MissingEnemyDoesNotReserveAnEmptyTeamPanel(int width) => MatchListScrollingTests.OnUiThread(() =>
             {
-                var match = SampleMatch(false);
-                using var card = CreateCard(match);
-                card.Width = width;
-                Assert.False(Field<Control>(card, "_redTeam").Visible);
-                Assert.Equal(Field<Control>(card, "_blueTeam").Width,
-                    Field<Control>(card, "_teamHost").Width - (width >= 1180 ? 24 : 0));
+                using var pane = CreateHistoryPane();
+                pane.SetDetail(SampleMatch(false), "player-1");
+                var headings = DrawTeamHeadings(pane, width);
+                Assert.Equal(pane.Statistics.ClientSize.Width, Assert.Single(headings).Width);
+                Assert.Single(pane.Statistics.Players);
             });
 
     [Fact]
-    public void MatchCardKeepsBothTeamsInsideAtWideAndNarrowWidths() => MatchListScrollingTests.OnUiThread(() =>
+    public void MatchDetailsKeepBothTeamsInsideAtWideAndNarrowWidths() => MatchListScrollingTests.OnUiThread(() =>
             {
                 string previous = UiTheme.Mode;
                 bool previousAntd = AntdUI.Config.IsDark;
@@ -210,15 +212,19 @@ public sealed class UiRedesignTests
                 AntdUI.Config.IsDark = true;
                 try
                 {
-                    using var card = CreateCard(SampleMatch(true));
+                    using var pane = CreateHistoryPane();
+                    pane.SetDetail(SampleMatch(true), "player-1");
                     foreach (int width in new[] { 650, 900, 1300 })
                     {
-                        card.Width = width;
-                        var host = Field<Control>(card, "_teamHost");
-                        Assert.True(host.ClientRectangle.Contains(Field<Control>(card, "_blueTeam").Bounds));
-                        Assert.True(host.ClientRectangle.Contains(Field<Control>(card, "_redTeam").Bounds));
+                        var headings = DrawTeamHeadings(pane, width);
+                        Assert.Equal(2, headings.Length);
+                        Assert.False(headings[0].IntersectsWith(headings[1]));
+                        if (pane.Statistics.Width >= 1000 * pane.DeviceDpi / 96)
+                            Assert.True(headings[0].Right <= headings[1].Left);
+                        else
+                            Assert.True(headings[0].Bottom <= headings[1].Top);
                     }
-                    Capture(card, "match-history");
+                    Capture(pane, "match-history");
                 }
                 finally { UiTheme.SetMode(previous); AntdUI.Config.IsDark = previousAntd; }
             });
@@ -287,9 +293,27 @@ public sealed class UiRedesignTests
                 }
             });
 
-    private static MatchHistoryCard CreateCard(MatchDetail match) => new(match, "player-1",
+    internal static MatchHistoryDetailPane CreateHistoryPane() => new(
         Service<IGameAssetService>((_, _) => Task.FromResult<GameAsset?>(null)),
-        Service<IPremadeDetectionService>((_, _) => Task.FromResult(new PremadeDetectionResult([]))));
+        Service<IChampionCatalog>((_, _) => "寒冰射手"),
+        new MatchDetailLayoutPreference(Path.GetRandomFileName()));
+
+    private static Rectangle[] DrawTeamHeadings(MatchHistoryDetailPane pane, int width)
+    {
+        pane.Width = width;
+        pane.PerformLayout();
+        var view = pane.Statistics;
+        using var image = new Bitmap(view.Width, view.Height);
+        view.DrawToBitmap(image, view.ClientRectangle);
+        var hits = Field<List<(Rectangle Bounds, string Text, string? Puuid)>>(view, "_hits");
+        var players = hits.Where(hit => hit.Puuid != null).ToArray();
+        Assert.Equal(view.Players.Count, players.Length);
+        Assert.All(players, player => Assert.True(view.ClientRectangle.Contains(player.Bounds)));
+        var headings = hits.Where(hit => hit.Text.StartsWith("我方 · ") || hit.Text.StartsWith("敌方 · "))
+            .Select(hit => hit.Bounds).ToArray();
+        Assert.All(headings, bounds => Assert.True(view.ClientRectangle.Contains(bounds)));
+        return headings;
+    }
 
     [Fact]
     public void HomeRecordRetainsSummaryWhenDetailEndpointReturnsNothing() => MatchListScrollingTests.OnUiThread(() =>

@@ -183,9 +183,10 @@ internal sealed partial class BattleOverlayController : IDisposable
         if (_layout == BattleOverlayLayout.Classic && _scores != null) RememberPositions(_scores);
         _layout = layout;
         if (OverlayVisible) ClientSize = CalculatePanelSize(_gameBounds, Screen.FromRectangle(_gameBounds).Bounds, layout);
-        if (layout == BattleOverlayLayout.Classic && _visibleReads != null && _scores != null)
+        if (layout == BattleOverlayLayout.Classic && _visibleReads != null)
         {
-            if (Environment.TickCount64 - _lastScoreAt >= _timer.Interval)
+            // 情报版阵容稳定后会停止读计分板，切回经典时不必等下一轮定时刷新。
+            if (_scores is not { Count: > 0 } || Environment.TickCount64 - _lastScoreAt >= _timer.Interval)
             {
                 _scores = null;
                 _ = RefreshScoresAsync(_visibleReads.Token);
@@ -313,32 +314,29 @@ internal sealed partial class BattleOverlayController : IDisposable
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(5));
         _refreshingScores = true;
-        var previous = _scores;
         try
         {
             var liveScores = await _live.GetScoreboardAsync(timeout.Token).WaitAsync(timeout.Token);
             if (token.IsCancellationRequested || !OverlayVisible || IsDisposed) return;
             _lastScoreAt = Environment.TickCount64;
-            if (SameDisplayedScores(previous, liveScores))
-            {
-                if (_layout == BattleOverlayLayout.Classic && previous != null && _loadoutIconRetryAt.Count > 0)
-                    EnsureLoadoutIcons(previous, token);
-                return;
-            }
+            // 即使情报版不重绘，也保留最新计分板供切换经典版时使用。
+            bool unchanged = SameDisplayedScores(_scores, liveScores, _layout);
             _scores = liveScores;
+            if (_layout == BattleOverlayLayout.Classic && _scores != null && (!unchanged || _loadoutIconRetryAt.Count > 0))
+                EnsureLoadoutIcons(_scores, token);
+            if (unchanged) return;
             if (_scores != null)
             {
-                if (_layout == BattleOverlayLayout.Classic) EnsureLoadoutIcons(_scores, token);
-                else RememberPositions(_scores);
+                if (_layout != BattleOverlayLayout.Classic) RememberPositions(_scores);
                 if (string.IsNullOrEmpty(_signature)) _session = CreateLiveRoster(_scores);
             }
         }
         catch (Exception ex)
         {
             if (token.IsCancellationRequested || IsDisposed) return;
-            _scores = null;
             RuntimeDiagnostics.Report("本局实时数据", "等待数据", ex.Message);
-            if (previous == null) return;
+            if (_scores == null) return;
+            _scores = null;
         }
         finally { if (!token.IsCancellationRequested) _refreshingScores = false; }
         if (token.IsCancellationRequested || IsDisposed) return;
@@ -353,28 +351,29 @@ internal sealed partial class BattleOverlayController : IDisposable
             null, null, null, null, null) { Position = p.Position, ChampionName = p.ChampionName }).ToArray();
     }
 
-    private static bool SameDisplayedScores(IReadOnlyList<LiveScoreboardPlayer>? previous, IReadOnlyList<LiveScoreboardPlayer>? current)
+    internal static bool SameDisplayedScores(IReadOnlyList<LiveScoreboardPlayer>? previous,
+        IReadOnlyList<LiveScoreboardPlayer>? current, BattleOverlayLayout layout)
     {
         if (ReferenceEquals(previous, current)) return true;
         if (previous == null || current == null || previous.Count != current.Count) return false;
-        bool visionChanged = false;
         for (int i = 0; i < previous.Count; i++)
         {
             var before = previous[i];
             var after = current[i];
-            if (before == after) continue;
-            // 视野得分只显示整数。小数变化未改变显示内容时，不重新绘制整张记分板。
-            if (before.VisionScore == after.VisionScore || before.VisionScore?.ToString("0") != after.VisionScore?.ToString("0") ||
-                (before with { VisionScore = after.VisionScore }) != after) return false;
-            visionChanged = true;
+            if (ReferenceEquals(before, after)) continue;
+            // 客户端名单缺失时，各布局都通过这些字段还原阵容。
+            if (before.RiotId != after.RiotId || before.SummonerName != after.SummonerName ||
+                before.Team != after.Team || before.IsBot != after.IsBot ||
+                before.ChampionName != after.ChampionName || before.Position != after.Position) return false;
+            if (layout != BattleOverlayLayout.Classic) continue;
+            if (before.Kills != after.Kills || before.Deaths != after.Deaths || before.Assists != after.Assists ||
+                before.CreepScore != after.CreepScore || before.Loadout != after.Loadout ||
+                before.VisionScore != after.VisionScore && VisionText(before) != VisionText(after)) return false;
         }
-        // 单人视野取整前的小数也可能改变全队合计。
-        return !visionChanged || (SameTeamVision("ORDER") && SameTeamVision("CHAOS"));
-
-        bool SameTeamVision(string side) =>
-            previous.Where(p => p.Team == side).Sum(p => p.VisionScore)?.ToString("0") ==
-            current.Where(p => p.Team == side).Sum(p => p.VisionScore)?.ToString("0");
+        return true;
     }
+
+    private static string VisionText(LiveScoreboardPlayer scores) => scores.VisionScore?.ToString("0") ?? "—";
 
     private async Task RefreshRosterAsync(CancellationToken token)
     {
@@ -674,7 +673,7 @@ internal sealed partial class BattleOverlayController : IDisposable
             var scores = FindScore(_scores, player?.Name ?? member.SummonerName, member.SummonerName, blue ? "ORDER" : "CHAOS");
             DrawText(g, LiveKdaText(scores),
                 new RectangleF(x + 422, y + 9, 103, 22), 10, Color.White);
-            DrawText(g, scores == null ? "—" : $"{(en ? "CS" : "补刀")} {scores.CreepScore?.ToString() ?? "—"} · {(en ? "VS" : "视野")} {scores.VisionScore?.ToString("0") ?? "—"}",
+            DrawText(g, scores == null ? "—" : $"{(en ? "CS" : "补刀")} {scores.CreepScore?.ToString() ?? "—"} · {(en ? "VS" : "视野")} {VisionText(scores)}",
                 new RectangleF(x + 422, y + 36, 103, 24), 8, Color.LightSlateGray);
             DrawLoadout(g, scores?.Loadout, x + 10, y + 76, en);
             g.Restore(rowState);

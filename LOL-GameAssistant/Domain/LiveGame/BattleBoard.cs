@@ -3,19 +3,11 @@ using LOL_GameAssistant.Domain.Matches;
 
 namespace LOL_GameAssistant.Domain.LiveGame;
 
-/// <summary>只为本帧已经成功匹配到的实时玩家计算队伍数据。缺一个字段只影响该列。</summary>
+/// <summary>按玩家身份关联资料，缺失的英雄与分路可由唯一匹配的实时玩家补充。</summary>
 internal sealed record BattleBoardRow(GameTeamMember Member, BattleOverlayPlayer? Player,
-    LiveScoreboardPlayer? Live, bool Self, string Lane)
-{
-    internal double? Participation(long? teamKills)
-    {
-        if (teamKills is not > 0 || Live is not { Kills: >= 0, Assists: >= 0 }) return null;
-        long involved = (long)Live.Kills.Value + Live.Assists.Value;
-        return involved <= teamKills ? involved * 100d / teamKills : null;
-    }
-}
+    LiveScoreboardPlayer? Live, bool Self, string Lane);
 
-internal sealed record BattleBoardTeam(BattleBoardRow[] Rows, long? Kills, long? Cs, double? Vision, int? Alive)
+internal sealed record BattleBoardTeam(BattleBoardRow[] Rows)
 {
     internal bool HasSelf => Rows.Any(row => row.Self);
 }
@@ -28,10 +20,16 @@ internal sealed record BattleBoard(BattleBoardTeam Blue, BattleBoardTeam Red, bo
         session.QueueId is 2 or 4 or 6 or 14 or 41 or 42 or 400 or 410 or 420 or 430 or 440 or 490 or 3110 &&
         (string.IsNullOrWhiteSpace(session.GameMode) || string.Equals(session.GameMode.Trim(), "CLASSIC", StringComparison.OrdinalIgnoreCase));
 
-    internal static bool NeedsSupplement(ActiveGameSnapshot session) =>
-        session.TeamOne.Concat(session.TeamTwo).Any(m => !m.IsBot &&
-            (BattleParties.PartyKey(m) == null || IsRift(session) &&
+    internal static bool NeedsSupplement(ActiveGameSnapshot session)
+    {
+        bool rift = IsRift(session);
+        // 名单刚好够排五路时，即使房间和分路已齐，也要给迟到的队伍人数一次确认机会。
+        if (rift && session.ExpectedPlayersPerTeam <= 0 &&
+            session.TeamOne.Count == Lanes.Length && session.TeamTwo.Count == Lanes.Length) return true;
+        return session.TeamOne.Concat(session.TeamTwo).Any(m => !m.IsBot &&
+            (BattleParties.PartyKey(m) == null || rift &&
                 MatchParticipant.ResolvePosition(m.Position, null, null, null, null, null).Length == 0));
+    }
 
     // 只补同一局、同一边、同一个账号的缺项。旧客户端偶尔在完整阵容之后返回空房间号或匿名成员。
     internal static ActiveGameSnapshot Supplement(ActiveGameSnapshot current, ActiveGameSnapshot? next)
@@ -43,11 +41,15 @@ internal sealed record BattleBoard(BattleBoardTeam Blue, BattleBoardTeam Red, bo
             !string.Equals(current.GameMode.Trim(), next.GameMode.Trim(), StringComparison.OrdinalIgnoreCase)) return next;
         var first = Merge(current.TeamOne, next.TeamOne);
         var second = Merge(current.TeamTwo, next.TeamTwo);
-        if (ReferenceEquals(first, current.TeamOne) && ReferenceEquals(second, current.TeamTwo)) return current;
+        // 旧客户端可能先返回五人名单，下一次才声明每队六人。此时不能继续按完整五人对位。
+        int expected = next.ExpectedPlayersPerTeam > 0 && next.ExpectedPlayersPerTeam >= Math.Max(first.Count, second.Count)
+            ? next.ExpectedPlayersPerTeam : current.ExpectedPlayersPerTeam;
+        if (expected == current.ExpectedPlayersPerTeam &&
+            ReferenceEquals(first, current.TeamOne) && ReferenceEquals(second, current.TeamTwo)) return current;
         return new()
         {
             GameId = current.GameId, QueueId = current.QueueId, GameMode = current.GameMode, Phase = current.Phase,
-            ExpectedPlayersPerTeam = current.ExpectedPlayersPerTeam, TeamOne = first, TeamTwo = second
+            ExpectedPlayersPerTeam = expected, TeamOne = first, TeamTwo = second
         };
 
         static IReadOnlyList<GameTeamMember> Merge(IReadOnlyList<GameTeamMember> previous, IReadOnlyList<GameTeamMember> updated)
@@ -85,8 +87,9 @@ internal sealed record BattleBoard(BattleBoardTeam Blue, BattleBoardTeam Red, bo
     internal static BattleBoard Build(ActiveGameSnapshot session, IReadOnlyList<LiveScoreboardPlayer>? scores,
         string? account, Func<GameTeamMember, BattleOverlayPlayer?> lookup)
     {
-        bool squads = SharedMatch.HasSeparateSquads(session.QueueId, session.GameMode) ||
-            string.Equals(session.GameMode, "ARENA", StringComparison.OrdinalIgnoreCase);
+        string? mode = session.GameMode?.Trim();
+        bool squads = SharedMatch.HasSeparateSquads(session.QueueId, mode) ||
+            string.Equals(mode, "ARENA", StringComparison.OrdinalIgnoreCase);
         bool rift = IsRift(session);
         bool knownSelf = !string.IsNullOrWhiteSpace(account) &&
             session.TeamOne.Concat(session.TeamTwo).Count(m => m.Puuid == account) == 1;
@@ -119,7 +122,7 @@ internal sealed record BattleBoard(BattleBoardTeam Blue, BattleBoardTeam Red, bo
                 var live = BattleScoreboardMatcher.Find(scores, player?.Name ?? name, name, side);
                 rows[i] = new(m, player, live, knownSelf && m.Puuid == account && !m.IsBot, "");
             }
-            // 两个旧名称可能指向同一个实时槽位。两行都留空，不能将同一人的击杀计入两遍。
+            // 两个旧名称可能指向同一个实时槽位。两行都不使用这个槽位的英雄或分路。
             var conflicts = rows.Where(row => row.Live != null).GroupBy(row => row.Live!, ReferenceEqualityComparer.Instance)
                 .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(ReferenceEqualityComparer.Instance);
             for (int i = 0; i < rows.Length; ++i)
@@ -137,16 +140,7 @@ internal sealed record BattleBoard(BattleBoardTeam Blue, BattleBoardTeam Red, bo
                 rows[i] = row with { Live = live, Lane = lane };
             }
 
-            // 旧接口没有预计人数时，仅认完整的标准五人队。斗魂竞技场的大队编号不能代表同一小队。
-            int expected = session.ExpectedPlayersPerTeam > 0 ? session.ExpectedPlayersPerTeam : 5;
-            if (squads || rows.Length != expected || scores?.Count(p => p.Team == side) != expected ||
-                rows.Any(row => row.Live == null)) return new(rows, null, null, null, null);
-            var liveRows = rows.Select(row => row.Live!).ToArray();
-            return new(rows,
-                liveRows.All(p => p.Kills >= 0) ? liveRows.Sum(p => (long)p.Kills!.Value) : null,
-                liveRows.All(p => p.CreepScore >= 0) ? liveRows.Sum(p => (long)p.CreepScore!.Value) : null,
-                liveRows.All(p => p.VisionScore is >= 0 and < double.PositiveInfinity) ? liveRows.Sum(p => p.VisionScore!.Value) : null,
-                liveRows.All(p => p.IsDead.HasValue) ? liveRows.Count(p => p.IsDead == false) : null);
+            return new(rows);
         }
     }
 }

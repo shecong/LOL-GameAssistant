@@ -24,7 +24,6 @@ namespace LOL_GameAssistant.BaseViewForm
         private IMatchHistoryService _matchHistoryService;
         private IRankedStatsService _rankedStatsService;
         private readonly IRegionalPlayerQueryFactory? _regionalQueries;
-        private LOL_GameAssistant.Application.Teams.IPremadeDetectionService? _queryPremades;
         private string _queryPlatform = "";
         private readonly AntdUI.Select _regionSelect = new() { Width = 185, Height = UiMetrics.ControlHeight };
         private readonly IFavoritePlayerStore _favoritePlayerStore;
@@ -294,6 +293,13 @@ namespace LOL_GameAssistant.BaseViewForm
             _searchSurface.BorderColor = _profileSurface.BorderColor = palette.Border;
             _profileSurface.BackColor = palette.SurfaceRaised;
             _playerPlaceholder.ForeColor = palette.TextSecondary;
+            // 工具栏由 AntdUI.Panel 绘制圆角背景，标题和两组筛选控件应透出同一层底色。
+            _recordsLabel.BackColor = _listFilters.BackColor = Color.Transparent;
+            if (_pageSizeArea != null)
+            {
+                _pageSizeArea.BackColor = Color.Transparent;
+                _pageSizeArea.Controls[0].BackColor = Color.Transparent;
+            }
             panelPlayer.BackColor = palette.SurfaceRaised;
             panelContent.BackColor = palette.Surface;
             panelHistory.BackColor = palette.Surface;
@@ -660,7 +666,7 @@ namespace LOL_GameAssistant.BaseViewForm
             _queryPlatform = platform;
             _recentSummary.Text = "";
             _playerProfileService = services.Profiles; _matchHistoryService = services.History;
-            _rankedStatsService = services.Ranked; _queryPremades = services.Premades;
+            _rankedStatsService = services.Ranked;
             _currentPlayer = null; _matchHistory = null; _filterHistory = null;
             UpdateSpectateButton();
             _currentPage = 1; _totalGameCount = 0; _historyTotalKnown = true;

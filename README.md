@@ -32,7 +32,7 @@
 **从旧版升级**时，在「下载中心 → 助手更新」选择服务器或 GitHub。遇到只有中文包名的历史版本，优先选择服务器。[查看更新说明](docs/玩家使用指南.md#update)
 
 1. 安装版按向导安装后从开始菜单打开「sc助手」。便携版完整解压后运行 `sc助手.exe`。[安装与登录说明](docs/玩家使用指南.md#start)
-2. 登录 LOL 客户端，等右上角显示游戏状态，在 **首页** 核对名称和大区。如果助手没找到游戏，在 **设置 → 助手端与数据** 选择安装文件夹。
+2. 打开助手时，若安装目录为空，助手会在后台查找并保存 LOL 安装目录。可在 **设置 → 助手端与数据** 查看或手动选择安装文件夹。登录 LOL 客户端后，等右上角显示游戏状态，在 **首页** 核对名称和大区。
 3. 只想看战绩时，打开 **战绩查询 → 我的战绩**。想减少自动操作，可以在 **设置 → 对局自动化** 选「纯净辅助」。
 
 > [Pengu 视觉插件](docs/玩家使用指南.md#pengu-updates)独立发布，助手 EXE、安装包和更新包均不含插件。首次启动时，两种性能模式都会从 [Gitee 正式版](https://gitee.com/sc_c/PenguLoader/releases) 下载组件，校验 SHA-256 后自动安装并尝试启用。安装失败时，下次启动会重试。
@@ -91,7 +91,7 @@
 | [游戏设置备份](docs/玩家使用指南.md#backup) | 在「回放与备份」给当前配置命名并保存。恢复前对照当前值和备份值，选择要恢复的类别。 | [备份入口](docs/screenshots/replay-backup.png) · [恢复预览](docs/screenshots/preview.png) |
 | [资料与外观](docs/玩家使用指南.md#profile) 和 [英雄数据](docs/玩家使用指南.md#heroes) | 在「客户端工具」选择相应分类，预览头像和生涯背景，或按模式查看英雄评级与平衡修正。 | [资料](docs/screenshots/profile.png) · [英雄数据](docs/screenshots/heroes.png) |
 | [助手外观与快捷键](docs/玩家使用指南.md#window) | 在「外观与窗口」换主题、语言、背景或置顶键。在「通用管理」按关键词查开关。 | [窗口](docs/screenshots/appearance.png) · [开关](docs/screenshots/switches.png) |
-| [LOL 客户端视觉插件](docs/玩家使用指南.md#pengu-settings) | 高性能模式启动时检查更新，节能模式按需检查。在「下载中心 → Pengu 视觉组件」确认更新后，完整重启 LOL 客户端。到「设置 → 客户端视觉插件」调整选人信息和壁纸。 | [组件管理](docs/screenshots/pengu.png) · [视觉选项](docs/screenshots/visual.png) |
+| [LOL 客户端视觉插件](docs/玩家使用指南.md#pengu-settings) | 高性能模式启动时检查更新，节能模式按需检查。在「下载中心 → Pengu 视觉组件」确认更新后，可在大厅点击「快速重启客户端」。到「设置 → 客户端视觉插件」调整选人信息和壁纸。 | [组件管理](docs/screenshots/pengu.png) · [视觉选项](docs/screenshots/visual.png) |
 | [高级功能](docs/玩家使用指南.md#skins) | 使用前先核对系统兼容性和风险。需要还原时，区分「恢复基础皮肤」与「恢复原皮并停用」。 | [游戏换肤](docs/screenshots/skins.png) · [其他设置](docs/screenshots/ranges.png) |
 | [更新与排查](docs/玩家使用指南.md#maintenance) | 在「下载中心 → 助手更新」检查新版。在「日志」查看失败原因、暂停自动化或检查[联网权限](docs/玩家使用指南.md#traffic)。 | [更新](docs/screenshots/update.png) · [诊断](docs/screenshots/diagnostics.png) · [流量](docs/screenshots/traffic.png) |
 

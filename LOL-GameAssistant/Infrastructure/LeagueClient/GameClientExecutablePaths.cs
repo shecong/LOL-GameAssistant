@@ -27,7 +27,23 @@ internal static class GameClientExecutablePaths
         }
 
         string league = Path.Combine(directory, "LeagueClient.exe");
-        return File.Exists(league) ? league : null;
+        if (File.Exists(league)) return league;
+
+        string nested = Path.Combine(directory, "LeagueClient", "LeagueClient.exe");
+        return File.Exists(nested) ? nested : null;
+    }
+
+    /// <summary>国服通常将启动器和客户端放在安装根下的两个子目录，外服则直接安装在根目录。</summary>
+    internal static string? InstallationRoot(string executable)
+    {
+        if (!Path.IsPathFullyQualified(executable) || !IsSupportedExecutable(executable) || !File.Exists(executable))
+            return null;
+
+        string directory = Path.GetDirectoryName(Path.GetFullPath(executable))!;
+        if (IsTencentLauncher(executable) ||
+            string.Equals(Path.GetFileName(directory), "LeagueClient", StringComparison.OrdinalIgnoreCase))
+            return Directory.GetParent(directory)?.FullName;
+        return directory;
     }
 
     /// <summary>在多个候选入口中优先选取腾讯启动器。</summary>

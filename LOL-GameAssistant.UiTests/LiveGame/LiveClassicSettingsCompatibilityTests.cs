@@ -72,6 +72,34 @@ public sealed class LiveClassicSettingsCompatibilityTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LayoutChangesKeepLegacyShoutFlagIndependentOfSelectedPhrases(bool enabled)
+    {
+        var legacy = JObject.Parse(Legacy);
+        legacy["QuickShoutMultiSelectEnabled"] = enabled;
+        string[] phrases = ["D|我去支援，请注意地图。", "C|先回城补给。"];
+        legacy["QuickShoutSelectedPhrases"] = JArray.FromObject(phrases);
+        File.WriteAllText(SettingsPath, legacy.ToString());
+
+        var store = Open();
+        store.Update(s =>
+        {
+            s.BattleOverlayLayout = BattleOverlayLayout.Compact;
+            s.LiveClassicHistoryRows = 7;
+        });
+        var saved = JObject.Parse(File.ReadAllText(SettingsPath));
+        Assert.Equal(enabled, saved.Value<bool?>("QuickShoutMultiSelectEnabled"));
+        Assert.Equal(phrases, saved["QuickShoutSelectedPhrases"]!.ToObject<string[]>());
+
+        var restored = Open().Load();
+        CheckSettings(restored, 7);
+        Assert.Equal(BattleOverlayLayout.Compact, restored.BattleOverlayLayout);
+        Assert.Equal(enabled, restored.QuickShoutMultiSelectEnabled);
+        Assert.Equal(phrases, restored.QuickShoutSelectedPhrases);
+    }
+
+    [Theory]
     [InlineData("\"7\"", 7)]
     [InlineData("\"5 条\"", 5)]
     [InlineData("{\"rows\":7}", 5)]

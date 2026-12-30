@@ -16,7 +16,6 @@ using LOL_GameAssistant.Infrastructure.LeagueClient;
 using LOL_GameAssistant.Infrastructure.LiveGame;
 using LOL_GameAssistant.Infrastructure.Pengu;
 using GameFlowPhase = LOL_GameAssistant.Domain.LeagueClient.GameFlowPhase;
-using Panel = AntdUI.Panel;
 using ToolTip = LOL_GameAssistant.Helper.UiToolTip;
 
 namespace LOL_GameAssistant.BaseViewForm
@@ -339,9 +338,26 @@ namespace LOL_GameAssistant.BaseViewForm
             UiTheme.Apply(this);
         }
 
-        internal void AttachLayoutSelector(Control selector, Control settingsButton)
+        // 只负责排版，直接透出 infoBar 的渐变。主题切换时通用输入框样式会重设填充色。
+        private sealed class LayoutToolbar(AntdUI.Select selector, AntdUI.Button settingsButton)
+            : System.Windows.Forms.Panel, IThemeAware
         {
-            var holder = new Panel
+            public void ApplyTheme(ThemePalette palette)
+            {
+                selector.BackColor = Color.Transparent;
+                selector.ForeColor = palette.TextPrimary;
+                selector.BorderColor = palette.Border;
+                selector.BorderHover = palette.Accent;
+                settingsButton.Ghost = true;
+                settingsButton.BorderWidth = 1f;
+                settingsButton.DefaultBorderColor = palette.Border;
+                settingsButton.ForeColor = palette.TextPrimary;
+            }
+        }
+
+        internal void AttachLayoutSelector(AntdUI.Select selector, AntdUI.Button settingsButton)
+        {
+            var holder = new LayoutToolbar(selector, settingsButton)
             {
                 Name = "liveLayoutToolbar",
                 Dock = DockStyle.Right,
@@ -429,7 +445,6 @@ namespace LOL_GameAssistant.BaseViewForm
                 : Color.FromArgb(148, 96, 0);
             _layoutWorkspace?.ApplyTheme(palette);
             _teamOverview1.ForeColor = _teamOverview2.ForeColor = Color.FromArgb(190, 215, 232);
-            _gameSubtitle.ForeColor = palette.TextSecondary;
             column1.BorderWidth = column2.BorderWidth = 1;
             column1.Radius = column2.Radius = 12;
             column1.BorderColor = palette.Accent;

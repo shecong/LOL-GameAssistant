@@ -24,8 +24,6 @@ public sealed record PlayerHistorySnapshot
     public bool IsPermanentFailure { get; init; }
     public bool ShouldRetry => State != HistoryDataState.Ready && !IsPermanentFailure;
     public bool IsCompleteHistory => false;
-    public DateTimeOffset? OldestGame { get; }
-    public DateTimeOffset? LatestGame { get; }
     public string ScopeText => $"{(IsStale ? "缓存" : "已获取")} {ReturnedCount} 场 · {AcquiredAt.ToLocalTime():MM-dd HH:mm} · 有限样本" +
         (DataWarning.Length > 0 ? $" · {DataWarning}" : "");
     public PlayerHistorySnapshot(string puuid, MatchHistoryResponse? data, DateTimeOffset acquiredAt,
@@ -36,10 +34,6 @@ public sealed record PlayerHistorySnapshot
         ReturnedCount = data?.Games?.Games.Count ?? 0;
         DataWarning = data?.Games?.DataWarning ?? "";
         _payload = data == null ? null : JsonSerializer.SerializeToUtf8Bytes(data);
-        var dates = data?.Games?.Games.Select(game => game.GameCreation)
-            .Where(value => value > 0 && value <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds()).ToArray() ?? [];
-        OldestGame = dates.Length == 0 ? null : DateTimeOffset.FromUnixTimeMilliseconds(dates.Min());
-        LatestGame = dates.Length == 0 ? null : DateTimeOffset.FromUnixTimeMilliseconds(dates.Max());
     }
 
     internal static bool IsPermanent(Exception error) => error switch

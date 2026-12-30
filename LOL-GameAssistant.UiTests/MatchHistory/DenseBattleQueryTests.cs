@@ -309,6 +309,9 @@ public sealed class DenseBattleQueryTests
                     var toolbar = Field<Control>(query, "_viewBar");
                     var records = Field<AntdUI.Label>(query, "_recordsLabel");
                     var filters = Field<FlowLayoutPanel>(query, "_listFilters");
+                    var pageSize = Field<FlowLayoutPanel>(query, "_pageSizeArea");
+                    Assert.All(new Control[] { records, filters, pageSize, pageSize.Controls[0] },
+                        control => Assert.Equal(Color.Transparent, control.BackColor));
                     Assert.DoesNotContain(toolbar.Controls.Cast<Control>(), control => control is AntdUI.Segmented);
                     Assert.True(records.Visible && filters.Visible);
                     Assert.All(toolbar.Controls.Cast<Control>().Where(control => control.Visible),

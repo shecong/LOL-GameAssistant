@@ -9,7 +9,7 @@ namespace LOL_GameAssistant.LoLApi
     /// <summary>
     /// LCU（League Client Update）数据访问门面。
     /// 按领域拆分为多个 partial 文件：
-    ///  - Game_Api.cs          核心：版本号、装备/技能缓存、英雄头像缓存
+    ///  - Game_Api.cs          核心：版本号、装备/技能缓存
     ///  - Game_Api.Ranked.cs   排位数据
     ///  - Game_Api.MatchHistory.cs 战绩与对局详情
     ///  - Game_Api.Lobby.cs    大厅 / 匹配 / 对局流程
@@ -55,11 +55,6 @@ namespace LOL_GameAssistant.LoLApi
         /// 对局详情缓存上限，超过后整体清空防止内存膨胀。
         /// </summary>
         private const int DetailCacheMax = 600;
-
-        /// <summary>
-        /// 英雄头像内存缓存（多个控件共享，避免重复下载）。
-        /// </summary>
-        private static readonly ConcurrentDictionary<int, Image> ChampionIconCache = new();
 
         /// <summary>
         /// 获取游戏最新版本（6 小时内不重复拉取）。

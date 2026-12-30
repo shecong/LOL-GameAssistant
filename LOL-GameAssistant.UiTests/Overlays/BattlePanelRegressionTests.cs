@@ -62,6 +62,20 @@ public sealed class BattlePanelRegressionTests
     }
 
     [Theory]
+    [InlineData(0, true)]
+    [InlineData(5, false)]
+    public void CompletePositionsAndRoomsCanStillBeMissingTheTeamSize(int expected, bool confirm)
+    {
+        var roster = new ActiveGameSnapshot
+        {
+            GameId = 8, QueueId = 420, GameMode = "CLASSIC", ExpectedPlayersPerTeam = expected,
+            TeamOne = Enumerable.Range(0, 5).Select(i => Member(i, $"room-{i}")).ToArray(),
+            TeamTwo = Enumerable.Range(5, 5).Select(i => Member(i, $"room-{i}")).ToArray()
+        };
+        Assert.Equal(confirm, BattleBoard.NeedsSupplement(roster));
+    }
+
+    [Theory]
     [InlineData("NONE", true)]
     [InlineData("FILL", true)]
     [InlineData("TOP", false)]

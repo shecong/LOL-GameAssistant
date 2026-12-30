@@ -21,9 +21,9 @@
                      BaseViewForm\Downloads\DownloadLocationControl.cs;BaseViewForm\Downloads\FileSkinDownloadControl.cs;
                      BaseViewForm\Downloads\ReplayDownloadControl.cs;BaseViewForm\Downloads\ReplayDownloadsPage.cs;
                      BaseViewForm\Home\HomeForm.cs;BaseViewForm\LiveGame\LiveGameForm.cs;BaseViewForm\LiveGame\Layout\LiveGameWorkspace.cs;
-                     BaseViewForm\LiveGame\Players\LivePlayerForm.cs;BaseViewForm\MatchHistory\MatchHistoryCard.cs;
+                     BaseViewForm\LiveGame\Players\LivePlayerForm.cs;
                      BaseViewForm\MatchHistory\MatchHistoryDetailPane.cs;BaseViewForm\MatchHistory\MatchHistoryListRow.cs;
-                     BaseViewForm\MatchHistory\MatchHistoryPreviewCard.cs;BaseViewForm\MatchHistory\MatchReplayActions.cs;
+                     BaseViewForm\MatchHistory\MatchReplayActions.cs;
                      BaseViewForm\MatchHistory\Query\BattleQueryForm.cs;BaseViewForm\MatchHistory\RecentMatchRow.cs;
                      BaseViewForm\MatchHistory\recordForm.cs;BaseViewForm\Settings\FeatureSwitchboard.cs;
                      BaseViewForm\Settings\QuickShoutForm.cs;BaseViewForm\Settings\SettingForm.cs;

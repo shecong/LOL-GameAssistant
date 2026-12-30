@@ -7,7 +7,6 @@ public static class MatchDataPolicy
     public const int LiveSummaryLimit = Domain.MatchAnalysis.MatchStatisticsCalculator.SummaryWindow;
     public const int SummaryConcurrency = 6;
     public const int DetailConcurrency = 6;
-    public const int VisibleRecentGames = 10;
     public static readonly TimeSpan SummaryTimeout = TimeSpan.FromSeconds(90);
     public static readonly TimeSpan SmallRequestTimeout = TimeSpan.FromSeconds(12);
     public static readonly TimeSpan DetailTimeout = TimeSpan.FromSeconds(45);

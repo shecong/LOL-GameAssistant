@@ -16,7 +16,7 @@ namespace LOL_GameAssistant.BaseViewForm
     {
         public const int RowHeight = 60;
         private readonly MatchHonorBadges _honorBadges = new();
-        private int ContentHeight => Math.Max(1, Height - (_referenceLayout && !_workspaceLayout ? 0 : _honorBadges.Height));
+        private int ContentHeight => Math.Max(1, Height - _honorBadges.Height);
         internal MatchHonors Honors => _honorBadges.Honors;
         private static readonly SemaphoreSlim HonorDetailGate = new(2);
         private bool _automaticHonors, _needsHonorDetail, _honorLoadStarted;
@@ -34,14 +34,9 @@ namespace LOL_GameAssistant.BaseViewForm
         private Image? _ownedChampionImage, _borrowedHistoryIcon;
         internal bool BorrowHistoryIcons;
         internal int BorrowedHistoryChampion { get; private set; }
-        private int _iconChampion, _iconAttempts;
+        private int _iconChampion;
         private long _iconRevision;
         private Task? _iconLoad;
-        internal Func<bool>? LiveIconPageActive;
-        internal CancellationToken LiveIconLifetime;
-        internal event EventHandler? ChampionIconReady;
-
-        private bool _championAndModeOnly;
 
         private Color _baseBack = Color.FromArgb(250, 250, 250);
         private Color _hoverBack = Color.FromArgb(235, 242, 252);
@@ -113,7 +108,7 @@ namespace LOL_GameAssistant.BaseViewForm
         {
             // Classic columns depend only on client size. Child invalidations
             // and parent layout passes do not change these bounds.
-            if (_referenceLayout && !_workspaceLayout && _lastClassicGeometry == ClientSize) return;
+            if (_referenceLayout && _lastClassicGeometry == ClientSize) return;
             LayoutRow();
         }
 
@@ -124,15 +119,16 @@ namespace LOL_GameAssistant.BaseViewForm
             SuspendLayout();
             try
             {
-                if (_referenceLayout && !_workspaceLayout) _lastClassicGeometry = ClientSize;
-                LayoutMainRow();
-                if (_referenceLayout && !_workspaceLayout)
+                if (_referenceLayout)
                 {
+                    _lastClassicGeometry = ClientSize;
+                    LayoutReferenceRow();
                     // 荣誉与模式并排，无荣誉时不显示占位文字。
                     _honorBadges.Visible = Honors.Labels.Count > 0;
                 }
                 else
                 {
+                    LayoutStandaloneRow();
                     _honorBadges.Visible = true;
                     _honorBadges.SetBounds(48, ContentHeight, Math.Max(0, ClientSize.Width - 64), _honorBadges.Height);
                 }
@@ -140,68 +136,24 @@ namespace LOL_GameAssistant.BaseViewForm
             finally { ResumeLayout(false); }
         }
 
-        private void LayoutMainRow()
+        private void LayoutStandaloneRow()
         {
-            if (_workspaceLayout) { LayoutWorkspaceRow(); return; }
-            if (_referenceLayout) { LayoutReferenceRow(); return; }
-            int w = Math.Max(1, ClientSize.Width);
-            int x = 10;
-            int iconY = Math.Max(3, (ContentHeight - 34) / 2);
+            static int TextWidth(AntdUI.Label label) => TextRenderer.MeasureText(
+                label.Text, label.Font, Size.Empty, TextFormatFlags.NoPadding).Width;
             int labelY = Math.Max(6, (ContentHeight - 20) / 2);
+            picChampion.Location = new Point(10, Math.Max(3, (ContentHeight - 34) / 2));
+            lblResult.Location = new Point(50, labelY);
+            lblResult.Width = Math.Max(30, TextWidth(lblResult) + 2);
+            int x = lblResult.Right + 4;
 
-            picChampion.Location = new Point(x, iconY);
-            x += 34 + (_championAndModeOnly ? 6 : 8);
-
-            lblResult.Location = new Point(x, labelY);
-            lblResult.Width = _championAndModeOnly
-                ? Math.Max(30, TextRenderer.MeasureText(lblResult.Text, lblResult.Font,
-                    Size.Empty, TextFormatFlags.NoPadding).Width + 2) : 44;
-            x += lblResult.Width + 4;
-
-            int right = Math.Max(x, w - (_championAndModeOnly ? 8 : 12));
             // 按实际文字保留必要宽度，长 KDA/时长仍能完整显示。
-            int durationWidth = _championAndModeOnly
-                ? Math.Max(42, TextRenderer.MeasureText(lblDuration.Text, lblDuration.Font,
-                    Size.Empty, TextFormatFlags.NoPadding).Width + 4) : w >= 520 ? 82 : 62;
-            int kdaWidth = _championAndModeOnly
-                ? Math.Max(64, TextRenderer.MeasureText(lblKda.Text, lblKda.Font,
-                    Size.Empty, TextFormatFlags.NoPadding).Width + 4) : w >= 520 ? 90 : 82;
-            int columnGap = _championAndModeOnly ? 4 : 6;
-            int durationLeft = right - durationWidth;
-            int kdaLeft = durationLeft - columnGap - kdaWidth;
-            bool showDate = !_championAndModeOnly && w >= 440;
-            int dateWidth = showDate ? 78 : 0;
-            int dateLeft = kdaLeft - 6 - dateWidth;
-            int detailsRight = showDate ? dateLeft - 6 : kdaLeft - columnGap;
-            int detailsWidth = Math.Max(0, detailsRight - x);
-
-            // 对局玩家卡片在同一列分两行展示英雄、模式，窄卡片也保留模式。
-            bool showMode = !_championAndModeOnly && detailsWidth >= 200;
-            int championWidth = showMode
-                ? Math.Min(150, Math.Max(92, detailsWidth / 2 - 3))
-                : detailsWidth;
-            lblChampion.Location = new Point(x, _championAndModeOnly ? Math.Max(2, (ContentHeight - 34) / 2) : labelY);
-            lblChampion.Width = championWidth;
-            lblChampion.Height = _championAndModeOnly ? 34 : 20;
-
-            lblMode.Visible = showMode;
-            if (showMode)
-            {
-                lblMode.Location = new Point(x + championWidth + 6, labelY);
-                lblMode.Width = Math.Max(0, detailsRight - lblMode.Left);
-            }
-
-            lblDate.Visible = showDate;
-            if (showDate)
-            {
-                lblDate.Location = new Point(dateLeft, labelY);
-                lblDate.Width = dateWidth;
-            }
-
-            lblKda.Location = new Point(kdaLeft, labelY);
-            lblKda.Width = kdaWidth;
-            lblDuration.Location = new Point(durationLeft, labelY);
-            lblDuration.Width = durationWidth;
+            lblDuration.Width = Math.Max(42, TextWidth(lblDuration) + 4);
+            lblDuration.Location = new Point(Math.Max(x, ClientSize.Width - 8) - lblDuration.Width, labelY);
+            lblKda.Width = Math.Max(64, TextWidth(lblKda) + 4);
+            lblKda.Location = new Point(lblDuration.Left - 4 - lblKda.Width, labelY);
+            // 英雄和模式共用两行文字。
+            lblMode.Visible = false;
+            lblChampion.SetBounds(x, Math.Max(2, (ContentHeight - 34) / 2), Math.Max(0, lblKda.Left - 4 - x), 34);
         }
 
         /// <summary>窗口或控件尺寸变化时重新计算内容布局。</summary>
@@ -229,7 +181,7 @@ namespace LOL_GameAssistant.BaseViewForm
         }
 
         private sealed record SummaryVisual(long Id, string Player, int Champion, int Duration, string Mode,
-            string Kda, bool? Win, string Honors, bool MvpEvaluated, long Created, bool FullParticipants);
+            string Kda, bool? Win, string Honors, bool MvpEvaluated, bool FullParticipants);
         private SummaryVisual? _summaryVisual;
         internal long SummaryGameId => _summaryGameId;
 
@@ -240,7 +192,7 @@ namespace LOL_GameAssistant.BaseViewForm
             var visual = new SummaryVisual(summary.GameId, puuid, player?.championId ?? 0, summary.GameDuration,
                 summary.GetModeText(), player?.stats?.HasKdaResult == true ? player.GetKdaText() : "",
                 player?.stats?.HasWinResult == true ? player.IsWin() : null, honors.Text, honors.MvpEvaluated,
-                summary.GameCreation, summary.HasFullParticipants);
+                summary.HasFullParticipants);
             if (_summaryVisual == visual) return BorrowHistoryIcons ? Task.CompletedTask : EnsureChampionIconAsync(visual.Champion);
             var update = SetSummaryAsync(summary, puuid);
             _summaryVisual = visual;
@@ -255,7 +207,6 @@ namespace LOL_GameAssistant.BaseViewForm
             _detail = null;
             _summaryGameId = summary.GameId;
             _puuid = puuid;
-            _championAndModeOnly = true;
             var participant = summary.GetParticipant(puuid);
             _needsHonorDetail = !summary.HasFullParticipants && summary.IsCompletedGame() &&
                 participant?.stats is { HasWinResult: true, HasKdaResult: true };
@@ -270,8 +221,6 @@ namespace LOL_GameAssistant.BaseViewForm
             lblMode.Text = mode;
             lblKda.Text = participant?.stats?.HasKdaResult == true ? participant.GetKdaText() : "—/—/—";
             lblDuration.Text = summary.GameDuration > 0 ? $"{summary.GameDuration / 60}:{summary.GameDuration % 60:D2}" : "—";
-            lblDate.Text = _workspaceLayout && summary.GameCreation > 0
-                ? DateTimeOffset.FromUnixTimeMilliseconds(summary.GameCreation).ToLocalTime().ToString("MM-dd HH:mm") : "";
             _championTip.SetToolTip(picChampion, $"{name} · {mode}\n{lblKda.Text} · {lblDuration.Text}\n双击获取完整对局详情");
             _championTip.SetToolTip(lblChampion, "双击获取完整对局详情");
             ApplyTheme(UiTheme.Palette);
@@ -286,13 +235,7 @@ namespace LOL_GameAssistant.BaseViewForm
             return Task.CompletedTask;
         }
 
-        internal void ResumeChampionIcon()
-        {
-            if (_ownedChampionImage != null || _iconLoad is { IsCompleted: false }) return;
-            if (_iconAttempts >= 2) _iconAttempts = 1; // one more try on a real return to the page
-            _ = EnsureChampionIconAsync(_iconChampion);
-        }
-
+        // 独立使用时只加载一次。对局页面的图标由 LivePlayerForm 统一复用和重试。
         private Task EnsureChampionIconAsync(int champion)
         {
             if (IsDisposed) return Task.CompletedTask;
@@ -300,49 +243,31 @@ namespace LOL_GameAssistant.BaseViewForm
             {
                 ++_iconRevision;
                 _iconChampion = champion;
-                _iconAttempts = 0;
                 _iconLoad = null;
                 picChampion.Image = null;
                 _ownedChampionImage?.Dispose();
                 _ownedChampionImage = null;
                 picChampion.Invalidate();
             }
-            if (champion <= 0 || _ownedChampionImage != null) return Task.CompletedTask;
-            if (_iconLoad is { IsCompleted: false }) return _iconLoad;
-            if (LiveIconLifetime.IsCancellationRequested || LiveIconPageActive?.Invoke() == false ||
-                _iconAttempts >= (LiveIconPageActive == null ? 1 : 2)) return Task.CompletedTask;
-            return _iconLoad = LoadChampionIconAsync(champion, _iconRevision);
+            if (champion <= 0) return Task.CompletedTask;
+            return _iconLoad ??= LoadChampionIconAsync(champion, _iconRevision);
         }
 
         private async Task LoadChampionIconAsync(int champion, long revision)
         {
-            using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, LiveIconLifetime);
-            var token = lifetime.Token;
+            var token = _lifetime.Token;
             bool Current() => !token.IsCancellationRequested && !IsDisposed && revision == _iconRevision;
-            int limit = LiveIconPageActive == null ? 1 : 2;
-            while (Current() && _iconAttempts < limit && LiveIconPageActive?.Invoke() != false)
+            try
             {
-                _iconAttempts++;
-                try
-                {
-                    using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token);
-                    attempt.CancelAfter(TimeSpan.FromSeconds(5));
-                    var asset = await _gameAssetService.GetChampionIconAsync(champion, attempt.Token).WaitAsync(attempt.Token);
-                    var icon = asset == null ? null : await Task.Run(() => ToImage(asset), token);
-                    if (!Current()) { icon?.Dispose(); return; }
-                    if (icon != null)
-                    {
-                        picChampion.Image = _ownedChampionImage = icon;
-                        ChampionIconReady?.Invoke(this, EventArgs.Empty);
-                        return;
-                    }
-                }
-                catch (OperationCanceledException) when (!Current()) { return; }
-                catch (Exception error) { RuntimeDiagnostics.Report("近期战绩图标", "暂不可用", error.GetType().Name); }
-                if (!Current() || _iconAttempts >= limit || LiveIconPageActive?.Invoke() == false) return;
-                try { await Task.Delay(500, token); }
-                catch (OperationCanceledException) { return; }
+                using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token);
+                attempt.CancelAfter(TimeSpan.FromSeconds(5));
+                var asset = await _gameAssetService.GetChampionIconAsync(champion, attempt.Token).WaitAsync(attempt.Token);
+                var icon = asset == null ? null : await Task.Run(() => ToImage(asset), token);
+                if (!Current()) { icon?.Dispose(); return; }
+                if (icon != null) picChampion.Image = _ownedChampionImage = icon;
             }
+            catch (OperationCanceledException) when (!Current()) { }
+            catch (Exception error) { RuntimeDiagnostics.Report("近期战绩图标", "暂不可用", error.GetType().Name); }
         }
 
         private void SetHonors(MatchHonors honors)
@@ -451,7 +376,7 @@ namespace LOL_GameAssistant.BaseViewForm
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
 
-            if (_referenceLayout && !_workspaceLayout)
+            if (_referenceLayout)
             {
                 using var separator = new Pen(Color.FromArgb(70, UiTheme.Palette.Border));
                 using var stripe = new SolidBrush(_accent);
@@ -472,7 +397,7 @@ namespace LOL_GameAssistant.BaseViewForm
             using var accentBrush = new SolidBrush(_accent);
             g.FillRectangle(accentBrush, 3, 9, 4, Height - 18);
 
-            using var borderPen = new Pen(_referenceLayout ? UiTheme.Palette.Border : Color.FromArgb(28, 0, 0, 0), 1);
+            using var borderPen = new Pen(Color.FromArgb(28, 0, 0, 0), 1);
             g.DrawPath(borderPen, path);
         }
 

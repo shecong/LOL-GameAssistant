@@ -5,6 +5,9 @@ namespace LOL_GameAssistant.Application.LeagueClient;
 /// <summary>启动本地 LOL 客户端的应用端口。</summary>
 public interface IGameClientLauncher
 {
+    /// <summary>仅探测本机安装根目录，不启动客户端。没有可靠结果时返回空。</summary>
+    string? DetectInstallDirectory() => null;
+
     /// <summary>启动当前服务或组件的运行流程。</summary>
     GameClientLaunchResult Start(string? configuredDirectory);
 

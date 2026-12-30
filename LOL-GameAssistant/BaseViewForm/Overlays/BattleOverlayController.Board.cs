@@ -34,9 +34,8 @@ internal sealed partial class BattleOverlayController
         int top = compact ? 84 : 102;
         int bottom = height - (compact ? 24 : 28);
         var session = _session ?? new ActiveGameSnapshot();
-        var now = DateTimeOffset.Now;
         var brief = _brief ??= BattleBrief.Build(session, _positionHints ?? _scores, _account,
-            member => _players.GetValueOrDefault(MemberKey(member)), now);
+            member => _players.GetValueOrDefault(MemberKey(member)), DateTimeOffset.Now);
         var board = brief.Board;
         int rows = Math.Max(5, Math.Max(board.Blue.Rows.Length, board.Red.Rows.Length));
         bool quick = compact || rows > 6;
@@ -123,7 +122,7 @@ internal sealed partial class BattleOverlayController
                     var party = brief.Parties.Find(row.Member.Puuid);
                     var encounter = brief.Encounters.GetValueOrDefault(row.Member.Puuid ?? "");
                     if (quick) DrawQuickRow(canvas, row, party, encounter, accent, teamWidth);
-                    else DrawDetailedRow(canvas, row, party, encounter, accent, now);
+                    else DrawDetailedRow(canvas, row, party, encounter, accent);
                     g.Restore(state);
                 }
             }

@@ -8,7 +8,6 @@ public partial class LiveGameForm
 {
     private readonly AntdUI.Label _teamOverview1 = CreateOverviewLabel();
     private readonly AntdUI.Label _teamOverview2 = CreateOverviewLabel();
-    private readonly AntdUI.Label _gameSubtitle = CreateOverviewLabel();
     private string _modeDescription = "双方阵容";
     private string? _encounterSelfPuuid;
     private string? _encounterHistoryOwner;
@@ -118,9 +117,7 @@ public partial class LiveGameForm
 
     private void ConfigureReferenceOverview()
     {
-        infoBar.Controls.Add(_gameSubtitle);
-        _gameSubtitle.Visible = false;
-        lblGameInfo.Padding = new Padding(8, 0, 0, 0);
+        lblGameInfo.Padding = new Padding(UiMetrics.SpaceSmall, 0, 0, 0);
         lblGameInfo.AutoEllipsis = true;
         lblGameInfo.TextMultiLine = false;
         void Configure(GradientPanel header, AntdUI.Label title, AntdUI.Label tag, AntdUI.Label overview, Color color)
@@ -155,14 +152,24 @@ public partial class LiveGameForm
         UpdateTeamOverview();
     }
 
-    internal static string DescribeTeam(IEnumerable<LivePlayerForm> players)
+    internal static (string Text, int Count) DescribeTeam(IEnumerable<LivePlayerForm> players)
     {
-        var cards = players.ToArray();
-        var levels = cards.Where(c => c.PlayerLevel.HasValue).Select(c => c.PlayerLevel!.Value).ToArray();
-        int samples = cards.Sum(c => c.RecentSampleSize);
-        string level = levels.Length == 0 ? "—" : $"{levels.Average():0}";
-        string rate = samples == 0 ? "—" : $"{100.0 * cards.Sum(c => c.RecentWins) / samples:0}%";
-        return $"平均等级  {level}   |   近期胜率  {rate}";
+        int count = 0, levels = 0, samples = 0, wins = 0;
+        long levelSum = 0;
+        foreach (var player in players)
+        {
+            count++;
+            if (player.PlayerLevel is int value)
+            {
+                levelSum += value;
+                levels++;
+            }
+            samples += player.RecentSampleSize;
+            wins += player.RecentWins;
+        }
+        string level = levels == 0 ? "—" : $"{(double)levelSum / levels:0}";
+        string rate = samples == 0 ? "—" : $"{100.0 * wins / samples:0}%";
+        return ($"平均等级  {level}   |   近期胜率  {rate}", count);
     }
 
     private void UpdateTeamOverview()
@@ -173,12 +180,16 @@ public partial class LiveGameForm
 
     private void UpdateOverviewLabels()
     {
-        _teamOverview1.Text = DescribeTeam(panelTeam1.Controls.OfType<LivePlayerForm>());
-        _teamOverview2.Text = DescribeTeam(panelTeam2.Controls.OfType<LivePlayerForm>());
-        int count = panelTeam1.Controls.OfType<LivePlayerForm>().Count() + panelTeam2.Controls.OfType<LivePlayerForm>().Count();
-        _gameSubtitle.Text = count == 0 ? "等待进入大厅、选人或对局" : $"{_modeDescription}  |  {panelTeam1.Controls.OfType<LivePlayerForm>().Count()}v{panelTeam2.Controls.OfType<LivePlayerForm>().Count()}  |  {count} 名玩家  |  {(_historyFilter == LOL_GameAssistant.Domain.Matches.LiveHistoryFilter.CurrentMode ? "每人当前模式最近 10 场" : "每人最近 10 场战绩")}";
-        _teamQueueTip.SetToolTip(lblGameInfo, _gameSubtitle.Text);
-        _gameSubtitle.ForeColor = UiTheme.Palette.TextSecondary;
+        var first = DescribeTeam(panelTeam1.Controls.OfType<LivePlayerForm>());
+        var second = DescribeTeam(panelTeam2.Controls.OfType<LivePlayerForm>());
+        _teamOverview1.Text = first.Text;
+        _teamOverview2.Text = second.Text;
+        int count = first.Count + second.Count;
+        string history = _historyFilter == LiveHistoryFilter.CurrentMode
+            ? $"每人当前模式最近 {LiveHistorySelection.Limit} 场" : $"每人最近 {LiveHistorySelection.Limit} 场战绩";
+        string subtitle = count == 0 ? "等待进入大厅、选人或对局"
+            : $"{_modeDescription}  |  {first.Count}v{second.Count}  |  {count} 名玩家  |  {history}";
+        _teamQueueTip.SetToolTip(lblGameInfo, subtitle);
     }
 
     private sealed class TeamCrest : Control

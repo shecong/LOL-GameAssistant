@@ -83,12 +83,6 @@ public sealed partial class LoungeForm
         _unread.Text = $"未读 {_client.UnreadCount} · @我 {_client.MentionCount}" + (_client.NotificationsMuted ? " · 已静音" : "");
     }
 
-    private void WithMember(Action<LoungeMember> action)
-    {
-        int index = _members.SelectedIndex;
-        if (index >= 0 && index < _visibleMembers.Length) action(_visibleMembers[index]);
-    }
-
     private void TryCopyText(string text)
     {
         try { Clipboard.SetText(text); _feedback.Text = "已复制游戏 ID"; }

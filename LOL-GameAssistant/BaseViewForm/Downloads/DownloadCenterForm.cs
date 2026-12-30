@@ -237,6 +237,14 @@ internal sealed partial class DownloadCenterForm : UserControl, IThemeAware
         var install = new AntdUI.Button { Name = "PenguDownloadInstall", Text = "从 Gitee 安装 / 更新", AutoSize = true, Height = 38, Enabled = false, Type = AntdUI.TTypeMini.Primary };
         var release = new AntdUI.Button { Text = "Gitee 发布页", AutoSize = true, Height = 38 };
         var refresh = new AntdUI.Button { Name = "PenguDownloadCheck", Text = "检查 Gitee 更新", AutoSize = true, Height = 38 };
+        var restart = PenguClientRestart.CreateButton((message, success) =>
+        {
+            if (page.FindForm() is not { } host) status.Text = message;
+            else if (success) UiMessage.success(host, message);
+            else UiMessage.warn(host, message);
+        });
+        restart.Name = "PenguDownloadRestartClient";
+        restart.Height = 38;
         var source = new DownloadLocationControl("PenguDownloadLocation", "Gitee Loader 安装包地址");
         var pluginSource = new DownloadLocationControl("PenguPluginDownloadLocation", "Gitee 视觉插件地址") { Visible = false };
         source.SetLocation(null, "检查 Gitee 发行版后显示");
@@ -249,7 +257,7 @@ internal sealed partial class DownloadCenterForm : UserControl, IThemeAware
         var uninstall = new AntdUI.Button { Name = "PenguUninstall", Text = "卸载视觉插件", AutoSize = true, Height = 38, Enabled = false, Type = AntdUI.TTypeMini.Error };
         var viewport = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
         var content = new Panel { Dock = DockStyle.Top, AutoSize = true };
-        content.Controls.AddRange([Actions(uninstall), pluginDirectory, directory, pluginSource, source, status, Actions(install, refresh, release), version]);
+        content.Controls.AddRange([Actions(uninstall), pluginDirectory, directory, pluginSource, source, status, Actions(install, refresh, restart, release), version]);
         viewport.Controls.Add(content);
         page.Controls.Add(viewport);
         uninstall.Click += (_, _) =>
@@ -269,11 +277,11 @@ internal sealed partial class DownloadCenterForm : UserControl, IThemeAware
             if (initialization is { IsCompleted: false })
             {
                 status.Text = "首次安装正在后台进行…";
-                install.Enabled = refresh.Enabled = false;
+                install.Enabled = refresh.Enabled = restart.Enabled = false;
                 try { await initialization; }
                 catch (Exception ex) { if (!page.IsDisposed) status.Text = "首次安装未完成：" + ex.Message; }
                 if (page.IsDisposed) return;
-                refresh.Enabled = true;
+                refresh.Enabled = restart.Enabled = true;
             }
             await CheckReleaseAsync(startupCheck);
         };
@@ -285,9 +293,9 @@ internal sealed partial class DownloadCenterForm : UserControl, IThemeAware
         };
         install.Click += async (_, _) =>
         {
-            if (available is not { } selected || install.Loading) return;
+            if (available is not { } selected || install.Loading || restart.Loading) return;
             RefreshVersion();
-            install.Enabled = refresh.Enabled = uninstall.Enabled = false;
+            install.Enabled = refresh.Enabled = uninstall.Enabled = restart.Enabled = false;
             install.Loading = true;
             status.Text = "正在从 Gitee 下载并校验视觉组件…";
             try
@@ -314,7 +322,7 @@ internal sealed partial class DownloadCenterForm : UserControl, IThemeAware
                 {
                     install.Loading = false;
                     install.Enabled = CanInstall();
-                    refresh.Enabled = true;
+                    refresh.Enabled = restart.Enabled = true;
                 }
             }
         };

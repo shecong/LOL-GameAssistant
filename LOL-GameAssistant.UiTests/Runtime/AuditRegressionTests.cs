@@ -106,6 +106,22 @@ public sealed class AuditRegressionTests
         Game_Api.EnsureLobbyCommandSucceeded(new(null, HttpStatusCode.NoContent, LcuHttpFailure.None));
 
     [Fact]
+    public async Task LegacyPartyCommandsReturnFaultedTasksForInvalidIdsAndRespectCancellation()
+    {
+        Task join = Game_Api.JoinPartyAsync("not-a-party");
+        Task leave = Game_Api.LeavePartyAsync("");
+        Assert.Equal("partyId", (await Assert.ThrowsAsync<ArgumentException>(() => join)).ParamName);
+        Assert.Equal("partyId", (await Assert.ThrowsAsync<ArgumentException>(() => leave)).ParamName);
+
+        var cancelled = new CancellationToken(canceled: true);
+        string party = Guid.NewGuid().ToString();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Game_Api.JoinPartyAsync(party, cancelled));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Game_Api.LeavePartyAsync(party, cancelled));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Game_Api.KickPartyMemberAsync(1, cancelled));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Game_Api.GetCurrentPartyJsonAsync(cancelled));
+    }
+
+    [Fact]
     public async Task CancelledLobbyOperationsStopBeforeCredentialDiscovery()
     {
         using var cancellation = new CancellationTokenSource();

@@ -2,6 +2,7 @@ using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.Application.LiveGame;
 using LOL_GameAssistant.Application.Lobby;
 using LOL_GameAssistant.BaseViewForm;
+using LOL_GameAssistant.Domain.GameData;
 using LOL_GameAssistant.Domain.LeagueClient;
 using LOL_GameAssistant.Domain.LiveGame;
 using LOL_GameAssistant.Domain.Settings;
@@ -90,6 +91,61 @@ public sealed class BattleOverlayLayoutsTests
             }
             Assert.Single(reads.Rosters);
             Assert.Single(reads.Scores);
+        });
+
+    [Theory]
+    [InlineData(BattleOverlayLayout.Standard, false)]
+    [InlineData(BattleOverlayLayout.Compact, true)]
+    public void SwitchingToClassicImmediatelyRequestsMissingOrEmptyScores(BattleOverlayLayout layout, bool empty) =>
+        MatchListScrollingTests.OnUiThread(() =>
+        {
+            int reads = 0;
+            var lobby = Proxy<ILobbyService>((_, _) => Task.FromResult<ActiveGameSnapshot?>(null));
+            var live = Proxy<ILiveClientGameStateService>((_, _) =>
+                Task.FromResult<IReadOnlyList<LiveScoreboardPlayer>?>(++reads > 1 ? [Dead] : empty ? [] : null));
+            using var overlay = new BattleOverlayController(lobby, null!, live, null!, null!);
+            overlay.ConfigureLayout(layout);
+            overlay.StartTracking();
+            overlay.ShowForGame(Game, "F10");
+            Assert.Equal(1, reads);
+            overlay.ConfigureLayout(BattleOverlayLayout.Classic);
+            Assert.Equal(2, reads);
+            Assert.Same(Dead, Assert.Single(CurrentScores(overlay)!));
+        });
+
+    [Theory]
+    [InlineData(BattleOverlayLayout.Standard)]
+    [InlineData(BattleOverlayLayout.Compact)]
+    public void UnpaintedScoreChangesAreReadyWhenSwitchingToClassic(BattleOverlayLayout layout) =>
+        MatchListScrollingTests.OnUiThread(() =>
+        {
+            var latest = Dead;
+            int reads = 0, icons = 0;
+            var lobby = Proxy<ILobbyService>((_, _) => Task.FromResult<ActiveGameSnapshot?>(null));
+            var live = Proxy<ILiveClientGameStateService>((_, _) =>
+            {
+                reads++;
+                return Task.FromResult<IReadOnlyList<LiveScoreboardPlayer>?>([latest]);
+            });
+            var assets = Proxy<IGameAssetService>((_, _) => { icons++; return Task.FromResult<GameAsset?>(null); });
+            using var overlay = new BattleOverlayController(lobby, null!, live, assets, null!);
+            overlay.ConfigureLayout(layout);
+            overlay.StartTracking();
+            overlay.ShowForGame(Game, "F10");
+            using var image = new Bitmap(overlay.ClientSize.Width, overlay.ClientSize.Height);
+            overlay.DrawToBitmap(image, new Rectangle(Point.Empty, overlay.ClientSize));
+            const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+            var field = typeof(BattleOverlayController).GetField("_brief", flags)!;
+            var original = Assert.IsType<BattleBrief>(field.GetValue(overlay));
+            latest = Dead with { Kills = 12, Loadout = new(null, null, null, new(4, "闪现"), null) };
+            var refresh = typeof(BattleOverlayController).GetMethod("RefreshScoresAsync", flags)!;
+            Assert.True(((Task)refresh.Invoke(overlay, [CancellationToken.None])!).IsCompletedSuccessfully);
+            Assert.Same(original, field.GetValue(overlay));
+            Assert.Equal(0, icons);
+            overlay.ConfigureLayout(BattleOverlayLayout.Classic);
+            Assert.Same(latest, Assert.Single(CurrentScores(overlay)!));
+            Assert.Equal(2, reads);
+            Assert.Equal(1, icons);
         });
 
     [Theory]

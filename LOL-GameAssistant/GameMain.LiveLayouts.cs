@@ -72,8 +72,6 @@ public partial class GameMain
                 UiMessage.error(this, $"布局切换失败：{error.Message}");
             }
         };
-        _liveLayoutSelector.BackColor = UiTheme.Palette.SurfaceRaised;
-        _liveLayoutSelector.ForeColor = UiTheme.Palette.TextPrimary;
         _liveLayoutSelector.Visible = IsLiveGameTabActive;
         tabs1.SelectedIndexChanged += (_, _) => _liveLayoutSelector.Visible = IsLiveGameTabActive;
     }

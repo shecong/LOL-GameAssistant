@@ -1,5 +1,7 @@
+using LOL_GameAssistant.BaseViewForm;
 using LOL_GameAssistant.Domain.LeagueClient;
 using LOL_GameAssistant.Domain.LiveGame;
+using LOL_GameAssistant.Domain.Settings;
 using Xunit;
 
 namespace LOL_GameAssistant.UiTests;
@@ -76,7 +78,7 @@ public sealed class BattleBoardTests
         Assert.False(board.Aligned);
         Assert.Equal(_blue, board.Blue.Rows.Select(row => row.Member));
         Assert.Equal(_red, board.Red.Rows.Select(row => row.Member));
-        Assert.Equal(40L, board.Red.Kills);
+        Assert.Same(_scores[5], board.Red.Rows[0].Live);
     }
 
     [Fact]
@@ -84,79 +86,116 @@ public sealed class BattleBoardTests
     {
         var partial = Build(expected: 6);
         Assert.False(partial.Aligned);
-        AssertNoTotals(partial.Blue);
-        AssertNoTotals(partial.Red);
+        Assert.Equal(_blue, partial.Blue.Rows.Select(row => row.Member));
+        Assert.Equal(_red, partial.Red.Rows.Select(row => row.Member));
         _scores[0] = _scores[0] with { Position = "TOP" };
         var conflict = Build();
         Assert.False(conflict.Aligned);
         Assert.Empty(conflict.Blue.Rows[0].Lane);
-        Assert.Equal(15L, conflict.Blue.Kills);
+        Assert.Same(_scores[0], conflict.Blue.Rows[0].Live);
         Assert.Equal(_red, conflict.Red.Rows.Select(row => row.Member));
     }
 
     [Fact]
-    public void TwoLegacyNamesMatchingOneLiveSlotCannotDuplicateAPlayersScore()
+    public void LateTeamSizePreventsAligningTwoIncompleteRostersAndSurvivesMissingMetadata()
     {
-        _blue[0] = Member(1, "MID", "player1");
-        _blue[1] = Member(2, "TOP", "player1");
-        _scores[0] = _scores[0] with { RiotId = "" };
+        ActiveGameSnapshot Roster(int expected) => new()
+        {
+            GameId = 7, QueueId = 420, ExpectedPlayersPerTeam = expected,
+            TeamOne = _blue, TeamTwo = _red
+        };
+        var initial = Roster(0);
+        Assert.True(BattleBoard.Build(initial, null, null, _ => null).Aligned);
+        var updated = BattleBoard.Supplement(initial, Roster(6));
+        Assert.Equal(6, updated.ExpectedPlayersPerTeam);
+        var board = BattleBoard.Build(updated, null, null, _ => null);
+        Assert.False(board.Aligned);
+        // 补读会把 mid、ADC 等别名标准化。按账号验证两边的行序，并校验标准化后的分路。
+        Assert.Equal(_blue.Select(m => m.Puuid), board.Blue.Rows.Select(row => row.Member.Puuid));
+        Assert.Equal(_red.Select(m => m.Puuid), board.Red.Rows.Select(row => row.Member.Puuid));
+        Assert.Equal(new[] { "MIDDLE", "TOP", "UTILITY", "JUNGLE", "BOTTOM" }, board.Blue.Rows.Select(row => row.Lane));
+        Assert.Equal(6, BattleBoard.Supplement(updated, Roster(0)).ExpectedPlayersPerTeam);
+    }
+
+    [Fact]
+    public void TwoLegacyNamesMatchingOneLiveSlotCannotBorrowItsLane()
+    {
+        _blue[0] = Member(1, "", "player1");
+        _blue[1] = Member(2, "", "player1");
+        _scores[0] = _scores[0] with { RiotId = "", Position = "MID" };
         var board = Build();
-        Assert.All(board.Blue.Rows.Where(row => row.Member.Puuid is "p1" or "p2"), row => Assert.Null(row.Live));
+        Assert.False(board.Aligned);
+        Assert.All(board.Blue.Rows.Where(row => row.Member.Puuid is "p1" or "p2"), row =>
+        {
+            Assert.Null(row.Live);
+            Assert.Empty(row.Lane);
+        });
         Assert.Equal(new[] { "p3", "p4", "p5" },
             board.Blue.Rows.Where(row => row.Live != null).Select(row => row.Member.Puuid).Order());
-        AssertNoTotals(board.Blue);
-        Assert.Equal(40L, board.Red.Kills);
+        Assert.All(board.Red.Rows, row => Assert.Equal(row.Member.SummonerName, row.Live?.RiotId));
     }
 
     [Fact]
-    public void PartialLiveFieldsSuppressOnlyTheirOwnTeamTotals()
+    public void MissingCombatFieldsDoNotLoseTheMatchedHeroOrLane()
     {
-        _scores[0] = _scores[0] with { IsDead = null, VisionScore = null };
-        _scores[5] = _scores[5] with { Kills = null, CreepScore = null };
+        _blue[0] = Member(1, "");
+        _red[0] = Member(6, "");
+        _scores[0] = _scores[0] with { IsDead = null, VisionScore = null, Position = "MID", ChampionName = "Ahri" };
+        _scores[5] = _scores[5] with { Kills = null, CreepScore = null, Position = "ADC", ChampionName = "Jinx" };
         var board = Build();
-        Assert.Equal(15L, board.Blue.Kills);
-        Assert.Equal(65L, board.Blue.Cs);
-        Assert.Null(board.Blue.Vision);
-        Assert.Null(board.Blue.Alive);
-        Assert.Null(board.Red.Kills);
-        Assert.Null(board.Red.Cs);
-        Assert.Equal(20d, board.Red.Vision);
-        Assert.Equal(4, board.Red.Alive);
-        Assert.All(board.Red.Rows, row => Assert.Null(row.Participation(board.Red.Kills)));
+        Assert.True(board.Aligned);
+        Assert.Equal("Ahri", Assert.Single(board.Blue.Rows, r => r.Lane == "MIDDLE").Live?.ChampionName);
+        Assert.Equal("Jinx", Assert.Single(board.Red.Rows, r => r.Lane == "BOTTOM").Live?.ChampionName);
     }
 
     [Fact]
-    public void ParticipationNeedsConfirmedTeamKillsAndPlausibleKillsAndAssists()
+    public void ClassicRepaintsOnlyWhenAnIndividualDisplayedVisionValueChanges()
     {
-        _scores[1] = _scores[1] with { Assists = null };
-        _scores[2] = _scores[2] with { Assists = 13 };
-        _scores[3] = _scores[3] with { Assists = 11 };
-        var team = Build().Blue;
-        Assert.Equal(15L, team.Kills);
-        Assert.Equal(3, team.Alive);
-        Assert.Equal(7.5, team.Vision);
-        double? Participation(string id) => team.Rows.Single(row => row.Member.Puuid == id).Participation(team.Kills);
-        Assert.Equal(20d, Participation("p1"));
-        Assert.Null(Participation("p2"));
-        Assert.Null(Participation("p3"));
-        Assert.Equal(100d, Participation("p4"));
-        for (int i = 0; i < 5; i++) _scores[i] = _scores[i] with { Kills = 0, Assists = 0, IsDead = true };
-        var zero = Build().Blue;
-        Assert.Equal(0L, zero.Kills);
-        Assert.Equal(0, zero.Alive);
-        Assert.All(zero.Rows, row => Assert.Null(row.Participation(zero.Kills)));
+        var before = _scores[..2].Select(s => s with { VisionScore = 1.1 }).ToArray();
+        var after = before.Select(s => s with { VisionScore = 1.4 }).ToArray();
+        // 全队合计取整从 2 变为 3，但两个玩家显示的都是 1。
+        Assert.True(BattleOverlayController.SameDisplayedScores(before, after, BattleOverlayLayout.Classic));
+        after[1] = after[1] with { VisionScore = 1.6 };
+        Assert.False(BattleOverlayController.SameDisplayedScores(before, after, BattleOverlayLayout.Classic));
+        after[1] = after[1] with { VisionScore = null };
+        Assert.False(BattleOverlayController.SameDisplayedScores(before, after, BattleOverlayLayout.Classic));
+    }
+
+    [Theory]
+    [InlineData(BattleOverlayLayout.Classic)]
+    [InlineData(BattleOverlayLayout.Compact)]
+    [InlineData(BattleOverlayLayout.Standard)]
+    public void RefreshFollowsOnlyTheFieldsUsedByTheLayout(BattleOverlayLayout layout)
+    {
+        var player = _scores[0];
+        bool Unchanged(LiveScoreboardPlayer next) =>
+            BattleOverlayController.SameDisplayedScores([player], [next], layout);
+        Assert.True(Unchanged(player with { IsDead = false, Level = 12, RespawnSeconds = 0 }));
+        Assert.False(Unchanged(player with { ChampionName = "Ahri" }));
+        Assert.False(Unchanged(player with { Position = "TOP" }));
+        Assert.False(Unchanged(player with { Team = "CHAOS" }));
+        Assert.False(Unchanged(player with { RiotId = "other#CN" }));
+        bool intel = layout != BattleOverlayLayout.Classic;
+        Assert.Equal(intel, Unchanged(player with { Kills = 0 }));
+        Assert.Equal(intel, Unchanged(player with { Deaths = null }));
+        Assert.Equal(intel, Unchanged(player with { Assists = null }));
+        Assert.Equal(intel, Unchanged(player with { CreepScore = null }));
+        Assert.Equal(intel, Unchanged(player with { VisionScore = 8 }));
+        Assert.Equal(intel, Unchanged(player with { Loadout = new(null, null, null, new(4, "Flash"), null) }));
     }
 
     [Theory]
     [InlineData(1700, "")]
     [InlineData(0, "CHERRY")]
     [InlineData(0, "ARENA")]
-    public void SeparateSquadsKeepIndividualDataAndNeverShareLargeTeamTotals(int queue, string mode)
+    [InlineData(0, " cherry ")]
+    [InlineData(0, " ARENA ")]
+    public void SeparateSquadsKeepIndividualDataAndDoNotAlignByLane(int queue, string mode)
     {
         var board = Build(queue, mode);
         Assert.True(board.SeparateSquads);
-        AssertNoTotals(board.Blue);
-        AssertNoTotals(board.Red);
+        Assert.False(board.Aligned);
+        Assert.Same(_red[2], Assert.Single(board.Red.Rows, row => row.Self).Member);
         Assert.All(board.Blue.Rows.Concat(board.Red.Rows), row =>
         {
             Assert.NotNull(row.Live);
@@ -174,8 +213,11 @@ public sealed class BattleBoardTests
         var board = Build(queue, mode);
         Assert.False(board.Aligned);
         Assert.Equal(_blue, board.Blue.Rows.Select(row => row.Member));
-        Assert.All(board.Blue.Rows.Concat(board.Red.Rows), row => Assert.Empty(row.Lane));
-        Assert.Equal(15L, board.Blue.Kills);
+        Assert.All(board.Blue.Rows.Concat(board.Red.Rows), row =>
+        {
+            Assert.Empty(row.Lane);
+            Assert.Equal(row.Member.SummonerName, row.Live?.RiotId);
+        });
     }
 
     [Fact]
@@ -187,27 +229,17 @@ public sealed class BattleBoardTests
         Assert.Same(_blue[0], Assert.Single(board.Blue.Rows, row => row.Self).Member);
         Assert.Equal(_red, board.Red.Rows.Select(row => row.Member));
         Assert.All(board.Blue.Rows.Concat(board.Red.Rows), row => Assert.Null(row.Live));
-        AssertNoTotals(board.Blue);
-        AssertNoTotals(board.Red);
     }
 
-    [Fact]
-    public void OldSessionsCannotTurnPartialRostersIntoConfirmedSmallTeams()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    public void SmallAndPartialTeamsKeepClientOrderAndMatchedPlayers(int expected)
     {
-        var partial = Build(count: 3);
-        AssertNoTotals(partial.Blue);
-        AssertNoTotals(partial.Red);
-        var known = Build(count: 3, expected: 3);
-        Assert.False(known.Aligned);
-        Assert.Equal(6L, known.Blue.Kills);
-        Assert.Equal(21L, known.Red.Kills);
-    }
-
-    private static void AssertNoTotals(BattleBoardTeam team)
-    {
-        Assert.Null(team.Kills);
-        Assert.Null(team.Cs);
-        Assert.Null(team.Vision);
-        Assert.Null(team.Alive);
+        var board = Build(count: 3, expected: expected);
+        Assert.False(board.Aligned);
+        Assert.Equal(_blue[..3], board.Blue.Rows.Select(row => row.Member));
+        Assert.Equal(_red[..3], board.Red.Rows.Select(row => row.Member));
+        Assert.All(board.Blue.Rows.Concat(board.Red.Rows), row => Assert.Equal(row.Member.SummonerName, row.Live?.RiotId));
     }
 }

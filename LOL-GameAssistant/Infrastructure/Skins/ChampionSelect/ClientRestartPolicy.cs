@@ -1,5 +1,6 @@
 using System.Net.Http;
 using LOL_GameAssistant.Application.LeagueClient;
+using LOL_GameAssistant.Domain.LeagueClient;
 
 namespace LOL_GameAssistant.Infrastructure.Skins;
 
@@ -14,17 +15,33 @@ internal static class ClientRestartPolicy
     {
         try
         {
-            if (gameRunning()) return false;
-            if (!IsClientRunning()) return false;
-            string? phase = await lcu.GetStringAsync("/lol-gameflow/v1/gameflow-phase").ConfigureAwait(false);
-            string value = (phase ?? "").Trim().Trim('"');
-            if (value.Length > 0 && value is not ("None" or "Lobby" or "EndOfGame")) return false;
-            return await lcu.PostAsync("/riotclient/kill-and-restart-ux", "{}").ConfigureAwait(false);
+            // 保留既有自动加载流程对旧版空阶段响应的处理。
+            return await RequestAsync(lcu, gameRunning, IsClientRunning, CancellationToken.None,
+                requireKnownPhase: false).ConfigureAwait(false) == ClientRestartResult.Requested;
         }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException or InvalidOperationException)
         {
             return false;
         }
+    }
+
+    internal static async Task<ClientRestartResult> RequestAsync(ILcuRequestSender lcu,
+        Func<bool> gameRunning, Func<bool> clientRunning, CancellationToken token, bool requireKnownPhase = true)
+    {
+        token.ThrowIfCancellationRequested();
+        if (gameRunning()) return ClientRestartResult.Busy;
+        if (!clientRunning()) return ClientRestartResult.NotRunning;
+        string? phase = await lcu.GetStringAsync("/lol-gameflow/v1/gameflow-phase", token).ConfigureAwait(false);
+        string value = (phase ?? "").Trim().Trim('"');
+        if (requireKnownPhase && value is "" or "null" or "Closed") return ClientRestartResult.PhaseUnavailable;
+        if (value.Length > 0 && value is not ("None" or "Lobby" or "EndOfGame")) return ClientRestartResult.Busy;
+
+        // 查询期间可能进入游戏或关闭了设置页。只发一次请求，断连时不能重试。
+        token.ThrowIfCancellationRequested();
+        if (gameRunning()) return ClientRestartResult.Busy;
+        if (!clientRunning()) return ClientRestartResult.NotRunning;
+        return await lcu.PostAsync("/riotclient/kill-and-restart-ux", "{}", token).ConfigureAwait(false)
+            ? ClientRestartResult.Requested : ClientRestartResult.Unconfirmed;
     }
 
     internal static bool IsClientRunning()

@@ -20,7 +20,7 @@ namespace LOL_GameAssistant.BaseViewForm
             _launchClientButton.Click += async (_, _) => await StartLeagueClientFromSettingsAsync();
 
             AddSegmentRow(layout, 0, "安装文件夹：", pathPanel,
-                "LOL 安装目录。助手会查找 TCLS/client.exe 或 LeagueClient.exe，用于“立即启动”和启动助手时的自动启动；留空则尝试常见安装位置。");
+                "留空时，打开助手会自动检测并保存 LOL 安装目录。未找到或需要切换安装时，可手动选择文件夹。");
             AddSegmentRow(layout, 1, "自动启动：", _autoLaunchClient,
                 "开启后，每次启动助手时尝试启动 LOL 客户端；国服可能需要先在 Riot/WeGame 启动器登录。只在助手启动时执行一次，保存设置不会重复拉起客户端。");
             AddSegmentRow(layout, 2, "操作：", _launchClientButton,
@@ -34,6 +34,14 @@ namespace LOL_GameAssistant.BaseViewForm
             AddSegmentRow(layout, 8, "本地缓存：", label_cache_status);
             layout.ResumeLayout(true);
             return panel;
+        }
+
+        internal void SyncDetectedClientDirectory(string original, string directory)
+        {
+            // 输入框离开焦点才保存，异步探测不能覆盖正在编辑的路径。
+            if (_clientPath.ContainsFocus || _clientPath.Text != original.Trim()) return;
+            _config.GameClientPath = directory;
+            _clientPath.Text = directory;
         }
 
         /// <summary>打开文件选择器，选取客户端启动程序。</summary>

@@ -11,20 +11,19 @@ namespace LOL_GameAssistant.LoLApi
         /// <summary>
         /// 开始自动匹配对局。
         /// </summary>
-        public static async Task OpenGameServer(CancellationToken cancellationToken = default)
-        {
-            using var client = new HttpClientHelper();
-            LcuHttpResult result = await client.SendRequestResultAsync("POST", "/lol-lobby/v2/lobby/matchmaking/search", cancellationToken: cancellationToken).ConfigureAwait(false);
-            EnsureLobbyCommandSucceeded(result);
-        }
+        public static Task OpenGameServer(CancellationToken cancellationToken = default) =>
+            SendLobbyCommandAsync("POST", "/lol-lobby/v2/lobby/matchmaking/search", cancellationToken);
 
         /// <summary>
         /// 接受当前匹配确认。
         /// </summary>
-        public static async Task GameTrueServer(CancellationToken cancellationToken = default)
+        public static Task GameTrueServer(CancellationToken cancellationToken = default) =>
+            SendLobbyCommandAsync("POST", "/lol-matchmaking/v1/ready-check/accept", cancellationToken);
+
+        private static async Task SendLobbyCommandAsync(string method, string endpoint, CancellationToken cancellationToken)
         {
             using var client = new HttpClientHelper();
-            LcuHttpResult result = await client.SendRequestResultAsync("POST", "/lol-matchmaking/v1/ready-check/accept", cancellationToken: cancellationToken).ConfigureAwait(false);
+            var result = await client.SendRequestResultAsync(method, endpoint, cancellationToken: cancellationToken).ConfigureAwait(false);
             EnsureLobbyCommandSucceeded(result);
         }
 

@@ -6,7 +6,6 @@ public partial class RecentMatchRow
 {
     internal const int ClassicRowHeight = 42;
     private bool _referenceLayout;
-    private bool _workspaceLayout;
     private AntdUI.Label? _detailArrow;
 
     internal void UseReferenceLayout()
@@ -39,30 +38,6 @@ public partial class RecentMatchRow
         LayoutRow();
     }
 
-    internal void UseWorkspaceLayout()
-    {
-        UseReferenceLayout();
-        _workspaceLayout = true;
-        Height = 72;
-        LayoutRow();
-    }
-
-    private void LayoutWorkspaceRow()
-    {
-        int w = ClientSize.Width, y = (ContentHeight - 30) / 2;
-        bool date = w >= 600;
-        picChampion.SetBounds(10, y, 30, 30);
-        lblChampion.SetBounds(48, y, Math.Max(25, (int)(w * .27) - 52), 30);
-        lblResult.SetBounds((int)(w * .27), y, (int)(w * .10), 30);
-        lblKda.SetBounds((int)(w * .38), y, (int)(w * .18), 30);
-        lblMode.Visible = true;
-        lblMode.SetBounds((int)(w * .57), y, (int)(w * (date ? .17 : .22)), 30);
-        lblDuration.SetBounds((int)(w * (date ? .75 : .81)), y, (int)(w * .10), 30);
-        lblDate.Visible = date;
-        lblDate.SetBounds((int)(w * .85), y, Math.Max(1, (int)(w * .15) - 20), 30);
-        _detailArrow?.SetBounds(w - 18, y, 16, 30);
-    }
-
     private void LayoutReferenceRow()
     {
         int Px(int value) => WindowLayout.Px(this, value);
@@ -77,7 +52,6 @@ public partial class RecentMatchRow
         lblMode.SetBounds(Px(78), Px(21), Math.Max(1, modeRight - Px(78)), Px(19));
         lblKda.SetBounds(kdaLeft, Px(1), Px(narrow ? 62 : 78), Px(20));
         lblDuration.SetBounds(right - Px(44), Px(1), Px(34), Px(20));
-        lblDate.Visible = false;
         _detailArrow?.SetBounds(right - Px(10), Px(9), Px(16), Px(24));
         _honorBadges.SetBounds(ClientSize.Width - Px(132), Px(21), Px(112), Px(20));
     }

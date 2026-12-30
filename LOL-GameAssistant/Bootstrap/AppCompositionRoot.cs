@@ -164,9 +164,13 @@ public static class AppCompositionRoot
         Infrastructure.Skins.FileSkinSlotSelection.ReadStableSlotAsync(championId,
             ct => LcuRequestSender.GetStringAsync(Infrastructure.Skins.FileSkinSlotSelection.SessionEndpoint, ct), token);
 
-    /// <summary>按 Rose 的做法，通过 LCU 重启 League 客户端（加载/卸载 Pengu 插件后需要）。</summary>
-    public static Task<bool> RestartLeagueClientAsync() =>
-        LcuRequestSender.PostAsync("/riotclient/kill-and-restart-ux", "{}");
+    /// <summary>保留旧调用方的布尔返回值，手动重启统一检查客户端和对局阶段。</summary>
+    public static async Task<bool> RestartLeagueClientAsync() =>
+        await RequestPenguRestartAsync(CancellationToken.None).ConfigureAwait(false) == Domain.LeagueClient.ClientRestartResult.Requested;
+
+    internal static Task<Domain.LeagueClient.ClientRestartResult> RequestPenguRestartAsync(CancellationToken token) =>
+        Infrastructure.Skins.ClientRestartPolicy.RequestAsync(LcuRequestSender,
+            Infrastructure.Skins.CslolSkinService.IsGameRunning, Infrastructure.Skins.ClientRestartPolicy.IsClientRunning, token);
 
     /// <summary>外服换肤：与国服共用落盘引擎，目录单独指向外服安装。</summary>
     public static IForeignSkinService ForeignSkins { get; } =
@@ -392,8 +396,7 @@ public static class AppCompositionRoot
         new(PlayerProfileService, RankedStatsService, MatchHistoryService);
 
     public static ILocalCacheManagementService LocalCacheManagementService { get; } = new LocalCacheManagementService(matchCaches:
-        [(BaseViewForm.MatchHistoryCard.MeasureSharedCache, BaseViewForm.MatchHistoryCard.ClearSharedCache),
-         (PlayerHistoryRepository.MeasureAll, PlayerHistoryRepository.ClearAll)]);
+        [(PlayerHistoryRepository.MeasureAll, PlayerHistoryRepository.ClearAll)]);
 
     private static readonly ILaneKnowledgeService LaneKnowledgeService = new FileLaneKnowledgeService();
 

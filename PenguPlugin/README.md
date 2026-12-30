@@ -49,9 +49,9 @@ sc助手原子写入 `bin/plugins/lol-game-assistant-visuals/settings.json`（�
 
 ## 发布独立插件
 
-1. 同步更新 `pengu.yml` 的 `version` 和 `index.js` 的 `VERSION`，使用三段数字版本号。保留插件 ID `lol-game-assistant-visuals`。
+1. 同步更新 `pengu.yml` 的 `version` 和 `index.js` 的 `VERSION`，使用三段数字版本号。保留插件 ID `lol-game-assistant-visuals`。在插件目录内使用 `npm version <版本号> --no-git-tag-version` 可同步本地测试项目的 `package.json` 和 `package-lock.json`。
 2. 在仓库根目录使用 PowerShell 7 运行 `pwsh -NoProfile -File ./PenguPlugin/build-release.ps1`。脚本仅在本地打包，同版本目录已存在时会停止，避免覆盖已有产物。
-3. 以 `0.6.40` 为例，产物位于 `.artifacts/pengu-release/visuals-v0.6.40/`。压缩包 `lol-game-assistant-visuals-v0.6.40.zip` 内的 `lol-game-assistant-visuals/` 目录只含 `index.js`、`pengu.yml`、`README.md` 和 `LICENSE`。同级的 `SHA256SUMS.txt` 记录整个 ZIP 的 SHA-256。
+3. 以 `0.6.41` 为例，产物位于 `.artifacts/pengu-release/visuals-v0.6.41/`。压缩包 `lol-game-assistant-visuals-v0.6.41.zip` 内的 `lol-game-assistant-visuals/` 目录只含 `index.js`、`pengu.yml`、`README.md` 和 `LICENSE`。同级的 `SHA256SUMS.txt` 记录整个 ZIP 的 SHA-256。
 4. 在 [sc_c/PenguLoader](https://gitee.com/sc_c/PenguLoader/releases) 发布标签为 `visuals-vX.Y.Z` 的正式版，将 ZIP 和 `SHA256SUMS.txt` 作为发行附件上传，保留文件名。若与 Loader 共用标签，先将插件校验行合并到该标签的原清单中，保留 Loader 和其他附件的校验行。最终仅上传一份清单，每个文件名只对应一行校验值。
 
 ## 验证

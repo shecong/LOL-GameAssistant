@@ -534,6 +534,8 @@ namespace LOL_GameAssistant
         /// <summary>后台完成首次视觉安装，再按设置启动客户端，使加载入口提前生效。</summary>
         private async Task InitializeClientVisualsAsync(AssistantSettings settings)
         {
+            // 安装目录探测不依赖设置页、自动启动开关或视觉组件的下载结果。
+            var detection = DetectClientDirectoryAsync(settings.GameClientPath, _windowLifetime.Token);
             try
             {
                 bool installed = await Task.Run(() => _shell.PenguFirstRun.EnsureInitializedAsync(_windowLifetime.Token));
@@ -546,7 +548,37 @@ namespace LOL_GameAssistant
                 RuntimeDiagnostics.WriteException(error);
                 if (!IsDisposed) infoMsg.AddMsg("客户端视觉自动安装失败，下次启动会重试。可在下载中心 → Pengu 视觉组件中从 Gitee 安装：" + error.Message);
             }
-            if (!IsDisposed) TryAutoLaunchLeagueClient(settings);
+            await detection;
+            if (!IsDisposed && !_windowLifetime.IsCancellationRequested && settings.AutoLaunchGameClient)
+                TryAutoLaunchLeagueClient(_settingsStore.Load());
+        }
+
+        private async Task DetectClientDirectoryAsync(string original, CancellationToken token)
+        {
+            // 明确配置的目录（含旧版 exe）即使暂时不可访问，也不能改为启动或登录别的客户端。
+            if (!string.IsNullOrWhiteSpace(original)) return;
+            try
+            {
+                string? detected = await Task.Run(() =>
+                {
+                    string? directory = _gameClientLauncher.DetectInstallDirectory();
+                    if (string.IsNullOrWhiteSpace(directory) || token.IsCancellationRequested) return null;
+                    var saved = _settingsStore.Update(current =>
+                    {
+                        // 探测期间用户可能刚选过目录，仅更新仍与启动时相同的字段。
+                        if (current.GameClientPath == original) current.GameClientPath = directory;
+                    });
+                    return saved.GameClientPath == directory ? directory : null;
+                }, token);
+                if (detected != null && !token.IsCancellationRequested && !IsDisposed &&
+                    _settingForm is { IsDisposed: false } editor)
+                    editor.SyncDetectedClientDirectory(original, detected);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception error)
+            {
+                RuntimeDiagnostics.Report("LOL 客户端", "自动检测安装目录失败", error.GetType().Name);
+            }
         }
 
         private void TryAutoLaunchLeagueClient(AssistantSettings settings)

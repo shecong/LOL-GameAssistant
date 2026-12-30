@@ -193,6 +193,16 @@ internal sealed class PenguSettingsPage : UserControl, IThemeAware
         };
         body.Controls.Add(uninstall);
         body.SetFlowBreak(body.Controls[^1], true);
+        body.Controls.Add(Button("检查加载状态", (_, _) => Run(() =>
+        {
+            if (checkWindow is { IsDisposed: false }) { checkWindow.Activate(); return; }
+            checkWindow = new PenguPluginStatusForm(plugin, message => { if (!status.IsDisposed) status.Text = message; });
+            checkWindow.Show(FindForm());
+        }, "正在检查视觉组件加载状态。")));
+        var restart = PenguClientRestart.CreateButton(SetStatus);
+        _tip.SetToolTip(restart, UiLanguage.T("通过 LOL 客户端重启界面。匹配、选人或对局期间不可用。"));
+        body.Controls.Add(restart);
+        body.SetFlowBreak(restart, true);
         body.Controls.Add(enabled); body.Controls.Add(badges); body.Controls.Add(players); body.Controls.Add(counters);
         body.Controls.Add(unlock);
         body.SetFlowBreak(body.Controls[^1], true);
@@ -243,13 +253,6 @@ internal sealed class PenguSettingsPage : UserControl, IThemeAware
         body.Controls.Add(reset); visualControls.Add(reset);
         body.SetFlowBreak(body.Controls[^1], true);
         body.Controls.Add(imageName);
-        body.SetFlowBreak(body.Controls[^1], true);
-        body.Controls.Add(Button("检查加载状态", (_, _) => Run(() =>
-        {
-            if (checkWindow is { IsDisposed: false }) { checkWindow.Activate(); return; }
-            checkWindow = new PenguPluginStatusForm(plugin, message => { if (!status.IsDisposed) status.Text = message; });
-            checkWindow.Show(FindForm());
-        }, "正在检查视觉组件加载状态。")));
         body.SetFlowBreak(body.Controls[^1], true);
         body.Controls.Add(status);
         // Reflow the four wide rows and let the outer viewport scroll vertically.

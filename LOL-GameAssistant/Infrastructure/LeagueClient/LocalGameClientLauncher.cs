@@ -16,6 +16,37 @@ public sealed class LocalGameClientLauncher : IGameClientLauncher
     private static readonly TimeSpan LaunchVerificationPollInterval = TimeSpan.FromMilliseconds(750);
 
     /// <inheritdoc />
+    public string? DetectInstallDirectory()
+    {
+        // 多个安装并存时，优先当前客户端。只用它定位目录，保存前核对真实的启动入口。
+        foreach (string name in new[] { "LeagueClient", "LeagueClientUx" })
+        {
+            var clients = Process.GetProcessesByName(name);
+            try
+            {
+                foreach (var client in clients)
+                {
+                    try
+                    {
+                        if (Path.GetDirectoryName(client.MainModule?.FileName) is { } directory &&
+                            GameClientExecutablePaths.FindDirectlyIn(directory) is { } executable &&
+                            GameClientExecutablePaths.InstallationRoot(executable) is { } root)
+                            return root;
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException
+                        or System.ComponentModel.Win32Exception or NotSupportedException)
+                    {
+                        // 客户端刚退出、权限不同等情况下继续用安装清单和固定盘常见位置探测。
+                    }
+                }
+            }
+            finally { foreach (var client in clients) client.Dispose(); }
+        }
+
+        return ResolveExecutable(null) is { } found ? GameClientExecutablePaths.InstallationRoot(found) : null;
+    }
+
+    /// <inheritdoc />
     public string NormalizeConfiguredDirectory(string? configuredDirectory)
     {
         if (string.IsNullOrWhiteSpace(configuredDirectory)) return "";
@@ -321,32 +352,34 @@ public sealed class LocalGameClientLauncher : IGameClientLauncher
     /// <summary>枚举可用于探测客户端入口的已知安装位置。</summary>
     private static IEnumerable<string> GetKnownClientLocations()
     {
+        foreach (string candidate in GetRiotInstallManifestLocations())
+            yield return candidate;
+
         string programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         string programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-        var candidates = new List<string>();
-        candidates.AddRange(GetRiotInstallManifestLocations());
-        candidates.AddRange(new[]
-        {
-            Path.Combine(programFiles, "Riot Games", "League of Legends", "LeagueClient.exe"),
-            Path.Combine(programFilesX86, "Riot Games", "League of Legends", "LeagueClient.exe"),
-            Path.Combine(programFiles, "Tencent Games", "League of Legends", "LeagueClient.exe"),
-            Path.Combine(programFilesX86, "Tencent Games", "League of Legends", "LeagueClient.exe")
-        });
+        yield return Path.Combine(programFiles, "Riot Games", "League of Legends", "LeagueClient.exe");
+        yield return Path.Combine(programFilesX86, "Riot Games", "League of Legends", "LeagueClient.exe");
+        yield return Path.Combine(programFiles, "Tencent Games", "League of Legends", "LeagueClient.exe");
+        yield return Path.Combine(programFilesX86, "Tencent Games", "League of Legends", "LeagueClient.exe");
 
         // 国服常见于 WeGame 或非系统盘。只检查确定的安装相对路径，
         // 不递归扫描整块磁盘，避免启动助手时造成长时间卡顿。
-        foreach (DriveInfo drive in DriveInfo.GetDrives().Where(drive => drive.IsReady && drive.DriveType == DriveType.Fixed))
+        foreach (DriveInfo drive in DriveInfo.GetDrives().Where(drive => drive.DriveType == DriveType.Fixed && drive.IsReady))
         {
             string root = drive.RootDirectory.FullName;
-            candidates.Add(Path.Combine(root, "Riot Games", "League of Legends", "LeagueClient.exe"));
-            candidates.Add(Path.Combine(root, "Tencent Games", "League of Legends", "LeagueClient.exe"));
-            candidates.Add(Path.Combine(root, "WeGameApps", "rail_apps", "LOL", "LeagueClient.exe"));
-            candidates.Add(Path.Combine(root, "WeGameApps", "英雄联盟（含经典模式）", "LeagueClient", "LeagueClient.exe"));
-            candidates.Add(Path.Combine(root, "WeGameApps", "英雄联盟", "LeagueClient", "LeagueClient.exe"));
-            candidates.Add(Path.Combine(root, "Program Files", "Riot Games", "League of Legends", "LeagueClient.exe"));
+            yield return Path.Combine(root, "Riot Games", "League of Legends", "LeagueClient.exe");
+            yield return Path.Combine(root, "Tencent Games", "League of Legends", "LeagueClient.exe");
+            foreach (string relative in new[]
+            {
+                @"WeGameApps\rail_apps\LOL", @"WeGameApps\英雄联盟（含经典模式）", @"WeGameApps\英雄联盟",
+                @"WeGameApps\LOL", @"Tencent Games\英雄联盟", @"腾讯游戏\英雄联盟", "英雄联盟"
+            })
+            {
+                if (GameClientExecutablePaths.FindDirectlyIn(Path.Combine(root, relative)) is { } executable)
+                    yield return executable;
+            }
+            yield return Path.Combine(root, "Program Files", "Riot Games", "League of Legends", "LeagueClient.exe");
         }
-
-        return candidates.Distinct(StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -363,7 +396,8 @@ public sealed class LocalGameClientLauncher : IGameClientLauncher
         {
             using JsonDocument document = JsonDocument.Parse(File.ReadAllText(manifest));
             // associated_client 的安装目录在 JSON 属性名中，旧实现只读属性值会漏掉国服。
-            if (document.RootElement.TryGetProperty("associated_client", out JsonElement associations) &&
+            if (document.RootElement.ValueKind == JsonValueKind.Object &&
+                document.RootElement.TryGetProperty("associated_client", out JsonElement associations) &&
                 associations.ValueKind == JsonValueKind.Object)
             {
                 string? defaultService = document.RootElement.TryGetProperty("rc_default", out JsonElement defaultElement) &&
@@ -377,7 +411,7 @@ public sealed class LocalGameClientLauncher : IGameClientLauncher
                     try
                     {
                         string directory = Path.GetFullPath(association.Name.Replace('/', Path.DirectorySeparatorChar));
-                        string executable = Path.Combine(directory, "LeagueClient.exe");
+                        if (GameClientExecutablePaths.FindDirectlyIn(directory) is not { } executable) continue;
                         string? service = association.Value.ValueKind == JsonValueKind.String
                             ? association.Value.GetString()
                             : null;

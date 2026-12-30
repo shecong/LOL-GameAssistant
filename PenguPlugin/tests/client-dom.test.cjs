@@ -64,7 +64,7 @@ async function fixture(t, options = {}) {
     return route.fulfill({ contentType: 'text/html', body: html });
   });
   await page.goto('http://client.test');
-  await page.evaluate(async ({ url, managed }) => {
+  await page.evaluate(async ({ url, managed, probeTimers }) => {
     window.runtimeWrites = [];
     window.plugin = await import(url);
     window.controlText = managed ? JSON.stringify(managed) : '';
@@ -72,9 +72,19 @@ async function fixture(t, options = {}) {
       readConfig: () => window.controlText,
       reportStatus: content => { window.runtimeWrites.push(JSON.parse(content)); return true; },
     } : undefined;
-    window.plugin.init({ visualControl, fs: { write: async (name, content) => { window.runtimeWrites.push(JSON.parse(content)); return true; } } });
+    const loader = { visualControl, fs: { write: async (name, content) => { window.runtimeWrites.push(JSON.parse(content)); return true; } } };
+    if (probeTimers) {
+      window.loader = loader;
+      const interval = window.setInterval.bind(window);
+      window.setInterval = (callback, delay, ...args) => {
+        if (delay === 10000) window.heartbeat = callback;
+        if (delay === 1000) window.pollConfig = callback;
+        return interval(callback, delay, ...args);
+      };
+    }
+    window.plugin.init(loader);
     window.plugin.load();
-  }, { url: moduleUrl, managed: options.managed });
+  }, { url: moduleUrl, managed: options.managed, probeTimers: options.probeTimers });
   return { page, errors, requests: () => requests };
 }
 
@@ -421,6 +431,54 @@ test('assistant controls visuals without client panel, survives malformed config
 });
 
 
+for (const managed of [false, true]) {
+  test(`one heartbeat captures one snapshot with ${managed ? 'managed' : 'legacy'} Loader`, async t => {
+    const { page, errors } = await fixture(t, { probeTimers: true, managed: managed ? { revision: 'one' } : null });
+    await page.waitForSelector(badge);
+    const result = await page.evaluate(async () => {
+      const counts = {};
+      const original = document.querySelectorAll;
+      document.querySelectorAll = function (selector) {
+        counts[selector] = (counts[selector] || 0) + 1;
+        return original.call(this, selector);
+      };
+      const writes = [];
+      window.loader.fs.write = async (file, body) => { writes.push([file, body]); return true; };
+      if (window.loader.visualControl) window.loader.visualControl.reportStatus = body => {
+        writes.push(['control', body]); return true;
+      };
+      try { window.heartbeat(); }
+      finally { document.querySelectorAll = original; }
+      await Promise.resolve();
+      return { writes, counts: Object.values(counts) };
+    });
+    assert.deepEqual(result.counts, [1, 1, 1, 1]);
+    assert.deepEqual(result.writes.map(([name]) => name), managed ? ['runtime.json', 'control'] : ['runtime.json']);
+    const packet = JSON.parse(result.writes[0][1]);
+    assert.equal(packet.managed, managed);
+    assert.equal(packet.panelMounted, !managed);
+    assert.equal(packet.badges, 2);
+    if (managed) assert.equal(result.writes[1][1], result.writes[0][1]);
+    assert.deepEqual(errors, []);
+  });
+}
+
+test('managed heartbeat survives an asynchronous failure of the optional file mirror', async t => {
+  const { page, errors } = await fixture(t, { probeTimers: true, managed: { revision: 'active' } });
+  await page.waitForSelector(badge);
+  const result = await page.evaluate(async () => {
+    const rejected = [];
+    window.addEventListener('unhandledrejection', event => { rejected.push(event.reason.message); event.preventDefault(); });
+    window.loader.fs.write = async () => { throw new Error('disk unavailable'); };
+    window.runtimeWrites.length = 0;
+    window.heartbeat();
+    await new Promise(resolve => setTimeout(resolve, 50));
+    return { rejected, revision: window.runtimeWrites.at(-1)?.revision };
+  });
+  assert.deepEqual(result, { rejected: [], revision: 'active' });
+  assert.deepEqual(errors, []);
+});
+
 test('assistant refresh command bypasses successful tier cache', async t => {
   const state = await fixture(t, { managed: { revision: 'one', showBadges: true } });
   await state.page.waitForSelector(badge);
@@ -596,5 +654,44 @@ test('unsupported counter modes show no ranked matchup recommendations', async t
   await page.waitForSelector(counterPanel);
   assert.match(await page.locator(counterPanel).textContent(), /当前模式暂无分路克制数据/);
   assert.equal(options.counterRequests || 0, 0);
+  assert.deepEqual(errors, []);
+});
+
+test('ranked cold start and managed refresh each make one shared request', async t => {
+  const managed = { showCounters: true, showBadges: true, tierMode: 'ranked' };
+  const { page, requests, errors } = await counterFixture(t, { managed, probeTimers: true });
+  await page.waitForSelector(badge);
+  assert.equal(requests(), 1);
+  const refreshed = page.waitForResponse(response => response.url().includes('/champions/ranked?'));
+  await page.evaluate(() => {
+    window.controlText = JSON.stringify({ ...JSON.parse(window.controlText), refreshNonce: 'refresh-once' });
+    window.pollConfig();
+    window.pollConfig();
+  });
+  await refreshed;
+  await page.waitForSelector(badge);
+  assert.equal(requests(), 2);
+  assert.deepEqual(errors, []);
+});
+
+test('switching away from ranked dismisses pending matchup recommendations', async t => {
+  let release;
+  const options = { probeTimers: true, managed: { tierMode: 'ranked' }, counterGate: new Promise(resolve => { release = resolve; }) };
+  const { page, errors } = await counterFixture(t, options);
+  const loading = page.waitForRequest(request => request.url().includes('/counters?'));
+  await page.locator('#hero').hover();
+  await loading;
+  try {
+    await page.evaluate(() => {
+      window.controlText = JSON.stringify({ ...JSON.parse(window.controlText), tierMode: 'aram' });
+      window.pollConfig();
+    });
+    assert.equal(await page.locator(counterPanel).count(), 0);
+  } finally { release(); }
+  await page.mouse.move(0, 0);
+  await page.locator('#hero').hover();
+  await page.waitForSelector(counterPanel);
+  assert.match(await page.locator(counterPanel).textContent(), /当前模式暂无分路克制数据/);
+  assert.equal(options.counterRequests, 1);
   assert.deepEqual(errors, []);
 });

@@ -109,7 +109,9 @@ namespace LOL_GameAssistant.BaseViewForm
         {
             SetStyle(
                 ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
-                ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+                ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw |
+                ControlStyles.SupportsTransparentBackColor, true);
+            BackColor = Color.Transparent;
             Size = new Size(18, 18);
             _timer = new System.Windows.Forms.Timer { Interval = 40 };
             _timer.Tick += (_, _) =>

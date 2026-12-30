@@ -61,30 +61,7 @@ public sealed class MatchHonorsUiTests
     };
 
     [Fact]
-    public void LiveIconRetriesOneEmptyResponseAndReusesTheSuccessfulImage() =>
-        MatchListScrollingTests.OnUiThread(() =>
-        {
-            using var bmp = new Bitmap(8, 8);
-            using var bytes = new MemoryStream();
-            bmp.Save(bytes, System.Drawing.Imaging.ImageFormat.Png);
-            var asset = new GameAsset(bytes.ToArray());
-            int reads = 0, updates = 0;
-            var source = Service<IGameAssetService>((_, _) => Task.FromResult<GameAsset?>(++reads == 1 ? null : asset));
-            using var row = new RecentMatchRow(source) { LiveIconPageActive = () => true };
-            row.ChampionIconReady += (_, _) => updates++;
-            var game = Game();
-            Pump(row.SetSummaryIfChangedAsync(game, "honor-player-1"));
-            var first = row.ChampionIcon;
-            Assert.NotNull(first);
-            Assert.Equal(2, reads);
-            Assert.Equal(1, updates);
-            Pump(row.SetSummaryIfChangedAsync(game, "honor-player-1"));
-            Assert.Same(first, row.ChampionIcon);
-            Assert.Equal(2, reads);
-        });
-
-    [Fact]
-    public void FastLiveIconNotifiesWhileAnUnrelatedIconIsStillPending() =>
+    public void StandaloneRowReusesCurrentIconAndIgnoresAnOlderResponse() =>
         MatchListScrollingTests.OnUiThread(() =>
         {
             using var bmp = new Bitmap(8, 8);
@@ -92,22 +69,24 @@ public sealed class MatchHonorsUiTests
             bmp.Save(bytes, System.Drawing.Imaging.ImageFormat.Png);
             var asset = new GameAsset(bytes.ToArray());
             var blocked = new TaskCompletionSource<GameAsset?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            int reads = 0;
             var source = Service<IGameAssetService>((_, args) =>
-                (int)args[0]! == 1 ? Task.FromResult<GameAsset?>(asset) : blocked.Task);
-            using var fast = new RecentMatchRow(source) { LiveIconPageActive = () => true };
-            using var slow = new RecentMatchRow(source) { LiveIconPageActive = () => true };
-            var game = Game();
-            var delayed = slow.SetSummaryIfChangedAsync(game, "honor-player-2");
-            bool notified = false;
-            fast.ChampionIconReady += (_, _) => notified = true;
-            try
             {
-                Pump(fast.SetSummaryIfChangedAsync(game, "honor-player-1"));
-                Assert.True(notified);
-                Assert.NotNull(fast.ChampionIcon);
-                Assert.False(delayed.IsCompleted);
-            }
-            finally { blocked.TrySetResult(asset); Pump(delayed); }
+                reads++;
+                return (int)args[0]! == 1 ? Task.FromResult<GameAsset?>(asset) : blocked.Task;
+            });
+            using var row = new RecentMatchRow(source);
+            var game = Game();
+            var delayed = row.SetSummaryIfChangedAsync(game, "honor-player-2");
+            Pump(row.SetSummaryIfChangedAsync(game, "honor-player-1"));
+            var current = row.ChampionIcon;
+            Assert.NotNull(current);
+            Assert.False(delayed.IsCompleted);
+            blocked.SetResult(asset);
+            Pump(delayed);
+            Pump(row.SetSummaryIfChangedAsync(game, "honor-player-1"));
+            Assert.Same(current, row.ChampionIcon);
+            Assert.Equal(2, reads);
         });
 
     [Theory]
@@ -124,7 +103,7 @@ public sealed class MatchHonorsUiTests
                     var game = Game();
                     var queryRow = new MatchHistoryListRow(game, "honor-player-1", Assets, new Champions()) { Width = 1100 };
                     var liveRow = new RecentMatchRow(Assets, service) { Width = 600 };
-                    liveRow.UseWorkspaceLayout();
+                    liveRow.UseReferenceLayout();
                     Pump(liveRow.SetSummaryAsync(game, "honor-player-1"));
                     Assert.Equal("胜方 MVP · 超神 · 五杀", liveRow.Honors.Text);
                     Assert.Equal(queryRow.Honors.Text, liveRow.Honors.Text);
@@ -134,8 +113,10 @@ public sealed class MatchHonorsUiTests
                     queryRow.Location = new Point(10, 15); liveRow.Location = new Point(10, 90);
                     host.Controls.Add(queryRow); host.Controls.Add(liveRow); host.Show(); UiTheme.Apply(host);
                     var badges = liveRow.Controls.OfType<MatchHonorBadges>().Single();
-                    Assert.True(badges.Bottom <= liveRow.ClientSize.Height);
-                    Assert.All(liveRow.Controls.Cast<Control>().Where(c => c.Visible && c != badges), c => Assert.True(c.Bottom <= badges.Top));
+                    Assert.True(badges.Visible);
+                    Assert.True(liveRow.ClientRectangle.Contains(badges.Bounds));
+                    Assert.All(liveRow.Controls.Cast<Control>().Where(c => c.Visible && c != badges),
+                        c => Assert.False(c.Bounds.IntersectsWith(badges.Bounds)));
                     Save(host, dark ? "honors-dark" : "honors-light");
                 }
                 finally { UiTheme.SetMode(mode); }
