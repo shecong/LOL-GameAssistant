@@ -81,6 +81,10 @@ namespace LOL_GameAssistant.BaseViewForm
         private readonly AntdUI.Input _hotkey = new() { ReadOnly = true, Width = 160, TabStop = true };
         private readonly AntdUI.Checkbox _battleOverlayEnabled = new() { Text = "启用局内双方对局信息面板", AutoSize = true };
         private readonly AntdUI.Input _battleOverlayHotkey = new() { ReadOnly = true, Width = 200, TabStop = true };
+        private readonly AntdUI.Segmented _battleOverlayLayout = new()
+        {
+            Name = "battleOverlayLayout", Full = true, Margin = Padding.Empty
+        };
         private readonly AntdUI.Checkbox _onlyLeagueFocused = new() { Text = "仅在 LOL 位于前台时响应", AutoSize = true };
         private QuickShoutForm? _quickShoutForm;
         private readonly AntdUI.Checkbox _recommendationEnabled = new() { Text = "启用 AI 时间线建议", AutoSize = true };
@@ -180,6 +184,9 @@ namespace LOL_GameAssistant.BaseViewForm
             _languageMode.Items.AddRange(new object[] { "简体中文", "English", "繁體中文" });
             _provider.Items.AddRange(Enum.GetValues<LOL_GameAssistant.Domain.Settings.AiProvider>().Cast<object>().ToArray());
             _overlayPosition.Items.AddRange(new object[] { "左下", "左上", "右下", "右上", "屏幕中央" });
+            foreach (var caption in BattleLayoutCaptions)
+                _battleOverlayLayout.Items.Add(new AntdUI.SegmentedItem { Text = UiLanguage.T(caption) });
+            _battleOverlayLayout.AccessibleName = UiLanguage.T("显示样式：");
             RefreshBenchDockOptions();
             _featureTip.Popup += (_, e) => _activeFeatureTipControl = e.AssociatedControl;
             toolTip1.Popup += (_, e) => _activeDesignerTipControl = e.AssociatedControl;
@@ -291,6 +298,7 @@ namespace LOL_GameAssistant.BaseViewForm
             _hotkey.Tag = holdKey;
             _hotkey.Text = WindowHoldController.DescribeKey(holdKey);
             _battleOverlayEnabled.Checked = _config.BattleOverlayEnabled;
+            _battleOverlayLayout.SelectIndex = (int)_config.BattleOverlayLayout;
             Keys overlayKey = WindowHoldController.TryParseGameHotkey(_config.BattleOverlayHotkey, out Keys parsedOverlay) ? parsedOverlay : Keys.Oem3;
             _battleOverlayHotkey.Tag = overlayKey;
             _battleOverlayHotkey.Text = overlayKey == Keys.Oem3 ? "·" : WindowHoldController.FormatGameHotkey(overlayKey);

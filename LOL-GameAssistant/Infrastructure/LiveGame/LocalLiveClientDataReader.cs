@@ -1,5 +1,8 @@
+using LOL_GameAssistant.Domain.LiveGame;
+using LOL_GameAssistant.Domain.Matches;
 using LOL_GameAssistant.Helper;
 using Newtonsoft.Json.Linq;
+using System.Globalization;
 using System.Net.Security;
 
 namespace LOL_GameAssistant.Infrastructure.LiveGame;
@@ -10,7 +13,7 @@ namespace LOL_GameAssistant.Infrastructure.LiveGame;
 /// </summary>
 internal static class LocalLiveClientDataReader
 {
-    public static async Task<IReadOnlyList<LOL_GameAssistant.Domain.LiveGame.LiveScoreboardPlayer>?> GetScoreboardAsync(
+    public static async Task<IReadOnlyList<LiveScoreboardPlayer>?> GetScoreboardAsync(
         CancellationToken cancellationToken = default)
     {
         try
@@ -24,42 +27,72 @@ internal static class LocalLiveClientDataReader
         catch { return null; }
     }
 
-    internal static IReadOnlyList<LOL_GameAssistant.Domain.LiveGame.LiveScoreboardPlayer> ParseScoreboard(string content) =>
-        JArray.Parse(content).OfType<JObject>().Select(player =>
-            new LOL_GameAssistant.Domain.LiveGame.LiveScoreboardPlayer(
-                (!string.IsNullOrWhiteSpace(player["riotId"]?.Value<string>()) ? player["riotId"]!.Value<string>() : null) ??
-                    (player["riotIdGameName"]?.Value<string>() is { Length: > 0 } name
-                        ? name + (player["riotIdTagLine"]?.Value<string>() is { Length: > 0 } tag ? "#" + tag : "") : ""),
-                player["summonerName"]?.Value<string>() ?? "", player["team"]?.Value<string>() ?? "",
-                player["scores"]?["kills"]?.Value<int?>(),
-                player["scores"]?["deaths"]?.Value<int?>(),
-                player["scores"]?["assists"]?.Value<int?>(),
-                player["scores"]?["creepScore"]?.Value<int?>(),
-                player["scores"]?["wardScore"]?.Value<double>())
-            {
-                ChampionName = player["championName"]?.Value<string>() ?? "",
-                IsBot = player["isBot"]?.Value<bool>() ?? false,
-                Loadout = new(
-                    ParseRune((player["runes"] as JObject)?["keystone"]),
-                    ParseRune((player["runes"] as JObject)?["primaryRuneTree"]),
-                    ParseRune((player["runes"] as JObject)?["secondaryRuneTree"]),
-                    ParseSpell((player["summonerSpells"] as JObject)?["summonerSpellOne"]),
-                    ParseSpell((player["summonerSpells"] as JObject)?["summonerSpellTwo"]))
-            }).ToArray();
+    internal static IReadOnlyList<LiveScoreboardPlayer> ParseScoreboard(string content) =>
+        JArray.Parse(content).OfType<JObject>().Select(ParsePlayer).ToArray();
 
-    private static LOL_GameAssistant.Domain.LiveGame.LiveGameAbility? ParseRune(JToken? value) =>
-        value is JObject rune ? new(rune["id"]?.Value<int>() ?? 0, rune["displayName"]?.Value<string>() ?? "") : null;
+    private static LiveScoreboardPlayer ParsePlayer(JObject player)
+    {
+        // 旧客户端可能把整个 scores、符文槽或单项数值写成 null。只忽略受影响的字段。
+        var scores = player["scores"] as JObject;
+        var runes = player["runes"] as JObject;
+        var spells = player["summonerSpells"] as JObject;
+        string identity = Text(player["riotId"]);
+        if (string.IsNullOrWhiteSpace(identity))
+        {
+            string name = Text(player["riotIdGameName"]);
+            string tag = player["riotIdTagLine"] is JValue { Value: long suffix }
+                ? suffix.ToString(CultureInfo.InvariantCulture) : Text(player["riotIdTagLine"]);
+            identity = name.Length > 0 && tag.Length > 0 ? name + "#" + tag : name;
+        }
+        bool? dead = player["isDead"] is JValue { Value: bool value } ? value : null;
+        return new LiveScoreboardPlayer(identity, Text(player["summonerName"]), Text(player["team"]),
+            Integer(scores?["kills"]), Integer(scores?["deaths"]), Integer(scores?["assists"]),
+            Integer(scores?["creepScore"]), Number(scores?["wardScore"]))
+        {
+            ChampionName = Text(player["championName"]),
+            IsBot = player["isBot"] is JValue { Value: true or 1L } ||
+                bool.TryParse(Text(player["isBot"]), out bool bot) && bot,
+            Level = Integer(player["level"]) is int level && level > 0 ? level : null,
+            IsDead = dead,
+            RespawnSeconds = dead == true && Number(player["respawnTimer"]) is double seconds && seconds <= int.MaxValue
+                ? (int)Math.Ceiling(seconds) : null,
+            Position = MatchParticipant.ResolvePosition(Text(player["position"]), null, null, null, null, null),
+            Loadout = new(ParseRune(runes?["keystone"]), ParseRune(runes?["primaryRuneTree"]),
+                ParseRune(runes?["secondaryRuneTree"]), ParseSpell(spells?["summonerSpellOne"]),
+                ParseSpell(spells?["summonerSpellTwo"]))
+        };
+    }
 
-    private static LOL_GameAssistant.Domain.LiveGame.LiveGameAbility? ParseSpell(JToken? value)
+    private static string Text(JToken? token) => token is JValue { Value: string text } ? text : "";
+
+    private static double? Number(JToken? token)
+    {
+        double number = (token as JValue)?.Value switch
+        {
+            long n => n,
+            double n => n,
+            string text when double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double n) => n,
+            _ => double.NaN
+        };
+        return double.IsFinite(number) && number >= 0 ? number : null;
+    }
+
+    private static int? Integer(JToken? token) =>
+        Number(token) is double number && number <= int.MaxValue && number == Math.Truncate(number) ? (int)number : null;
+
+    private static LiveGameAbility? ParseRune(JToken? value) =>
+        value is JObject rune ? new(Integer(rune["id"]) ?? 0, Text(rune["displayName"])) : null;
+
+    private static LiveGameAbility? ParseSpell(JToken? value)
     {
         if (value is not JObject spell) return null;
-        string raw = spell["rawDisplayName"]?.Value<string>() ?? "";
+        string raw = Text(spell["rawDisplayName"]);
         const string prefix = "GeneratedTip_SummonerSpell_";
         const string suffix = "_DisplayName";
         string key = raw.StartsWith(prefix, StringComparison.Ordinal) && raw.EndsWith(suffix, StringComparison.Ordinal)
             ? raw[prefix.Length..^suffix.Length] : raw;
         // Match stable internal identifiers, not translated names or broad substring guesses.
-        int id = spell["id"]?.Value<int>() ?? key switch
+        int id = Integer(spell["id"]) ?? key switch
         {
             "SummonerBoost" => 1,
             "SummonerExhaust" => 3,
@@ -75,7 +108,7 @@ internal static class LocalLiveClientDataReader
             "SummonerSnowURFSnowball_Mark" => 39,
             _ => 0
         };
-        return new(id, spell["displayName"]?.Value<string>() ?? "");
+        return new(id, Text(spell["displayName"]));
     }
 
     private static readonly HttpClient Client;

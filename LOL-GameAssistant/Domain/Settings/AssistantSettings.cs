@@ -70,6 +70,7 @@ public sealed class AssistantSettings
     public int WindowOpacityPercent { get; set; } = 100;
     public string HoldToTopHotkey { get; set; } = "Oem3";
     public bool BattleOverlayEnabled { get; set; } = true;
+    public BattleOverlayLayout BattleOverlayLayout { get; set; } = BattleOverlayLayout.Standard;
     public string BattleOverlayHotkey { get; set; } = "Oem3";
     public bool HoldToTopOnlyWhenLeagueFocused { get; set; } = true;
     public int QuickMessageSendIntervalSeconds { get; set; } = 3;
@@ -214,6 +215,7 @@ public sealed class AssistantSettings
         SkinPickerHotkey = string.IsNullOrWhiteSpace(SkinPickerHotkey) ? "Home" : SkinPickerHotkey;
         WindowOpacityPercent = Math.Clamp(WindowOpacityPercent, 40, 100);
         HoldToTopHotkey = string.IsNullOrWhiteSpace(HoldToTopHotkey) ? "Oem3" : HoldToTopHotkey;
+        if (!Enum.IsDefined(BattleOverlayLayout)) BattleOverlayLayout = BattleOverlayLayout.Standard;
         BattleOverlayHotkey = string.IsNullOrWhiteSpace(BattleOverlayHotkey) ? "Oem3" : BattleOverlayHotkey;
         QuickMessageCustomPhrases ??= "";
         QuickShoutBuiltInHotkey = string.IsNullOrWhiteSpace(QuickShoutBuiltInHotkey) ? "F6" : QuickShoutBuiltInHotkey;

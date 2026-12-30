@@ -84,6 +84,15 @@ public partial class SettingForm
         _overlayOffsetY.ValueChanged += (_, _) => PersistValue(s => s.Ai.RecommendationOverlayOffsetY = (int)_overlayOffsetY.Value);
         _overlayPosition.SelectedIndexChanged += (_, _) => PersistValue(s => s.Ai.RecommendationOverlayPosition = IndexToOverlayPosition(_overlayPosition.SelectedIndex));
         _champSelectBenchDock.SelectedIndexChanged += (_, _) => SaveBenchDockSelection();
+        _battleOverlayLayout.SelectIndexChanged += (_, _) =>
+        {
+            int index = _battleOverlayLayout.SelectIndex;
+            if (_isLoading || index < 0 || index >= BattleLayoutCaptions.Length) return;
+            var layout = (BattleOverlayLayout)index;
+            if (_config.BattleOverlayLayout == layout) return;
+            if (!PersistValue(s => s.BattleOverlayLayout = layout, validateHotkeys: false))
+                _battleOverlayLayout.SelectIndex = (int)_config.BattleOverlayLayout;
+        };
     }
 
     private static void SaveRecommendationReminder(AssistantSettings settings, bool enabled) =>

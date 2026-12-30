@@ -66,7 +66,7 @@
 
 | 想做什么 | 操作方法 | 界面截图 |
 | --- | --- | --- |
-| [临时查看局内面板](docs/玩家使用指南.md#battle) | 在「设置 → AI 与推荐」开启局内对局信息面板。游戏在前台时按住反引号键（通常与 <kbd>~</kbd> 同键），松开收起。 | [局内面板](docs/screenshots/battle.png) |
+| [临时查看局内面板](docs/玩家使用指南.md#battle) | 在「设置 → AI 与推荐 → 局内对局信息面板」开启面板并选择「显示样式」。默认「标准」可对照英雄战绩、玩家标签、六维能力和开黑队伍，「速览」减少遮挡，「经典」保留原版计分板。游戏在前台时按住面板快捷键（默认与 <kbd>~</kbd> 同键），松开或切出游戏即收起。面板不抢焦点，鼠标点击可穿透。 | [局内面板 · 经典样式](docs/screenshots/battle.png) |
 | [看打野历史路线](docs/玩家使用指南.md#jungle) | 在适用的峡谷对局中按 <kbd>F10</kbd>，再按一次收起。路线由历史样本推算，无法显示对手的实时位置。 | [路线与样本](docs/screenshots/route.png) |
 | [看海克斯增幅](docs/玩家使用指南.md#augments) | 用窗口或无边框模式，三张卡片完整出现后扫描。识别不准时按卡位校正，最后在游戏中自行选择。 | [增幅设置](docs/screenshots/augments.png) · [识别校正](docs/screenshots/augment-review.png) |
 | [快捷喊话](docs/玩家使用指南.md#shout) 与 [KDA 评估](docs/玩家使用指南.md#kda) | 在「设置 → 喊话」确认频道与热键。启用后，<kbd>F6</kbd> 至 <kbd>F8</kbd> 分别发送默认、自定义或多选短句，<kbd>F9</kbd> 发送 KDA。 | [词库与按键](docs/screenshots/shout.png) · [评估与发送](docs/screenshots/kda.png) |

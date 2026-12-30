@@ -14,6 +14,7 @@ namespace LOL_GameAssistant.BaseViewForm
         private const string DraftPriorityTip = "按“对局自动化”中的大乱斗备战席优先级标记英雄，无需开启自动交换。";
         private const string DraftFallbackTip = "Pengu 不可用时，保留原伴随窗的符文装备、队友战绩和备战席功能。上方的客户端选项只对 Pengu 生效。";
         private const string DraftDockTip = "默认在兼容伴随窗内换人。选择客户端的一边后，普通和海克斯大乱斗选人时会显示独立换人栏。拖动后松开即可吸附并记住相对位置。";
+        private static readonly string[] BattleLayoutCaptions = ["标准", "速览", "经典"];
         private static readonly (string Side, string Caption)[] BenchDockOptions =
         [
             (BenchDock.Embedded, "伴随窗内"),
@@ -122,6 +123,9 @@ namespace LOL_GameAssistant.BaseViewForm
             AddSegmentRow(battle, 1, "对局信息：", _battleOverlayEnabled);
             AddSegmentRow(battle, 2, "面板快捷键：", _battleOverlayHotkey,
                 "默认 · 键，可设置单键或 Ctrl / Alt / Shift 组合键。按住显示，松开或切出游戏后隐藏。");
+            AddSegmentRow(battle, 3, "显示样式：", _battleOverlayLayout,
+                "标准显示英雄战绩、标签、六维能力和开黑队伍。速览减少遮挡。经典保留原版计分板。");
+            _battleOverlayLayout.Anchor = AnchorStyles.Left;
             battle.ResumeLayout(false);
 
             var jungle = CreateAiSettingsCard(content, "aiJungleRouteCard", "敌方打野路线分析");

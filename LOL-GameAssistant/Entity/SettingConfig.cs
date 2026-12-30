@@ -1,4 +1,5 @@
 using Newtonsoft.Json;
+using BattleLayout = LOL_GameAssistant.Domain.Settings.BattleOverlayLayout;
 using BenchDock = LOL_GameAssistant.Domain.Settings.BenchDock;
 using ClassicHistoryRows = LOL_GameAssistant.Domain.Settings.ClassicHistoryRows;
 
@@ -99,6 +100,28 @@ namespace LOL_GameAssistant.Entity
 
         [JsonProperty("battleOverlayEnabled")]
         public bool BattleOverlayEnabled { get; set; } = true;
+
+        [JsonProperty("battleOverlayLayout", NullValueHandling = NullValueHandling.Ignore)]
+        [JsonConverter(typeof(BattleLayoutConverter))]
+        public BattleLayout BattleOverlayLayout { get; set; } = BattleLayout.Standard;
+
+        // 兼容数字、数字字符串和枚举名。未知值或结构异常只恢复本项，保留旧配置的快捷键和其他设置。
+        private sealed class BattleLayoutConverter : JsonConverter<BattleLayout>
+        {
+            public override BattleLayout ReadJson(JsonReader reader, Type objectType, BattleLayout existingValue,
+                bool hasExistingValue, JsonSerializer serializer)
+            {
+                if (reader.TokenType is JsonToken.Integer or JsonToken.String &&
+                    reader.Value?.ToString()?.Trim() is { } raw && !raw.Contains(',') &&
+                    Enum.TryParse<BattleLayout>(raw, ignoreCase: true, out var value) && Enum.IsDefined(value))
+                    return value;
+                reader.Skip();
+                return BattleLayout.Standard;
+            }
+
+            public override void WriteJson(JsonWriter writer, BattleLayout value, JsonSerializer serializer) =>
+                writer.WriteValue((int)(Enum.IsDefined(value) ? value : BattleLayout.Standard));
+        }
 
         [JsonProperty("battleOverlayHotkey")]
         public string BattleOverlayHotkey { get; set; } = "Oem3";
@@ -335,6 +358,7 @@ namespace LOL_GameAssistant.Entity
             LanguageMode = LanguageMode is "en-US" or "zh-TW" ? LanguageMode : "zh-CN";
             WindowOpacityPercent = Math.Clamp(WindowOpacityPercent, 40, 100);
             HoldToTopHotkey = string.IsNullOrWhiteSpace(HoldToTopHotkey) ? "Oem3" : HoldToTopHotkey;
+            if (!Enum.IsDefined(BattleOverlayLayout)) BattleOverlayLayout = BattleLayout.Standard;
             BattleOverlayHotkey = string.IsNullOrWhiteSpace(BattleOverlayHotkey) ? "Oem3" : BattleOverlayHotkey;
             QuickMessageCustomPhrases ??= "";
             QuickShoutBuiltInHotkey = string.IsNullOrWhiteSpace(QuickShoutBuiltInHotkey) ? "F6" : QuickShoutBuiltInHotkey;

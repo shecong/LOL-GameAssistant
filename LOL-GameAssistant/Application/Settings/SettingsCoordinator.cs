@@ -40,7 +40,7 @@ internal sealed class SettingsCoordinator
     private static object Appearance(AssistantSettings s) =>
         (s.LanguageMode, s.ThemeMode, s.WallpaperEnabled, s.WallpaperStrength, s.WallpaperId);
     private static object Overlays(AssistantSettings s) =>
-        (s.BattleOverlayEnabled, s.ChampSelectCompanionEnabled, s.MayhemOverlayEnabled, s.MayhemAutoScanEnabled,
+        (s.BattleOverlayEnabled, s.BattleOverlayLayout, s.ChampSelectCompanionEnabled, s.MayhemOverlayEnabled, s.MayhemAutoScanEnabled,
             s.ChampSelectRuneButtonEnabled, s.ChampSelectTeamHoverEnabled, s.ChampSelectBenchEnhanced,
             s.ChampSelectBenchPriorityHighlight, s.ChampSelectCompanionFallbackEnabled,
             s.ChampSelectBenchDock, s.ChampSelectBenchDockOffset);

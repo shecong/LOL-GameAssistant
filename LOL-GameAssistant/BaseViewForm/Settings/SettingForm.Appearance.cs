@@ -11,7 +11,7 @@ namespace LOL_GameAssistant.BaseViewForm
             _settingsSegmented.ForeColor = palette.TextPrimary;
             _settingsSegmented.ForeActive = palette.Accent;
             _settingsSegmented.BackActive = palette.SurfaceMuted;
-            foreach (var mode in new[] { _performanceMode, _ratingMode })
+            foreach (var mode in new[] { _performanceMode, _ratingMode, _battleOverlayLayout })
             {
                 mode.BackColor = palette.Surface;
                 mode.ForeColor = palette.TextPrimary;
@@ -47,6 +47,9 @@ namespace LOL_GameAssistant.BaseViewForm
                 _compactSections.Text = UiLanguage.T(SettingsSections[_settingsSegmented.SelectIndex]);
             RefreshPerformanceText();
             RefreshRatingText();
+            _battleOverlayLayout.AccessibleName = UiLanguage.T("显示样式：");
+            for (int i = 0; i < BattleLayoutCaptions.Length; i++)
+                _battleOverlayLayout.Items[i].Text = UiLanguage.T(BattleLayoutCaptions[i]);
             RefreshBenchDockOptions();
             LayoutSettingsNavigation();
             _settingsSegments[0].PerformLayout();

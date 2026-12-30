@@ -17,24 +17,34 @@ public sealed record BattleOverlayPlayer(GameTeamMember Member, string Name, Ran
     public bool HistoryComplete { get; init; }
     public DateTimeOffset? HistoryAcquiredAt { get; init; }
     public bool HistoryFromCache { get; init; }
-    public bool NeedsRetry => !ProfileLoaded || !RankLoaded || !HistoryLoaded || !HistoryComplete;
+    // null 表示本次战绩请求尚未返回，姓名或段位先到时保留已有战绩状态。
+    internal bool? RetryHistory { get; init; }
+    public bool NeedsRetry => !ProfileLoaded || !RankLoaded || (RetryHistory ?? (!HistoryLoaded || !HistoryComplete));
 
     /// <summary>Only merge independent sources for the same player and champion context.</summary>
     public BattleOverlayPlayer Merge(BattleOverlayPlayer previous)
     {
-        if (Member.Puuid != previous.Member.Puuid || Member.ChampionId != previous.Member.ChampionId) return this;
-        bool keepHistory = !HistoryLoaded || (!HistoryComplete && previous.HistoryComplete);
+        if (Member.Puuid != previous.Member.Puuid || Member.ChampionId != previous.Member.ChampionId ||
+            !History.MatchesMode(previous.History.QueueId, previous.History.Mode)) return this;
+        // 多个独立数据源会重复发布同一批摘要。保留过的完整快照不能在下一次段位回调时又被残缺结果覆盖。
+        bool weaker = !HistoryComplete && (previous.HistoryComplete ||
+            previous.HistoryFromCache && !previous.History.HasGaps && History.HasGaps);
+        bool olderCache = HistoryFromCache && (HistoryAcquiredAt == null || HistoryAcquiredAt <= previous.HistoryAcquiredAt);
+        bool keepHistory = previous.HistoryLoaded && (!HistoryLoaded || weaker || olderCache);
+        bool pending = !HistoryLoaded && RetryHistory == null;
+        bool fallback = keepHistory && !pending;
         return this with
         {
             Name = ProfileLoaded ? Name : previous.Name,
             Rank = RankLoaded ? Rank : previous.Rank,
-            History = keepHistory ? previous.History : History,
+            History = fallback ? previous.History.AsCached() : keepHistory ? previous.History : History,
             ProfileLoaded = ProfileLoaded || previous.ProfileLoaded,
             RankLoaded = RankLoaded || previous.RankLoaded,
             HistoryLoaded = keepHistory ? previous.HistoryLoaded : HistoryLoaded,
-            HistoryComplete = keepHistory ? previous.HistoryComplete : HistoryComplete,
+            HistoryComplete = !fallback && (keepHistory ? previous.HistoryComplete : HistoryComplete),
             HistoryAcquiredAt = keepHistory ? previous.HistoryAcquiredAt : HistoryAcquiredAt,
-            HistoryFromCache = keepHistory ? previous.HistoryFromCache : HistoryFromCache
+            HistoryFromCache = fallback || (keepHistory ? previous.HistoryFromCache : HistoryFromCache),
+            RetryHistory = pending ? previous.RetryHistory : RetryHistory
         };
     }
     public int ChampionWins => History.ChampionWins;
@@ -56,6 +66,10 @@ public sealed record LiveScoreboardPlayer(string RiotId, string SummonerName, st
     public LiveGameLoadout? Loadout { get; init; }
     public string ChampionName { get; init; } = "";
     public bool IsBot { get; init; }
+    public int? Level { get; init; }
+    public bool? IsDead { get; init; }
+    public int? RespawnSeconds { get; init; }
+    public string Position { get; init; } = "";
 }
 
 /// <summary>Only the current game's reported runes and spells; never inferred from match history.</summary>

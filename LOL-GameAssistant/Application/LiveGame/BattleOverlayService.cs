@@ -18,10 +18,33 @@ public sealed class BattleOverlayService(IPlayerProfileService profiles, IRanked
     {
         var member = player.Member;
         if (!player.HistoryLoaded || string.IsNullOrWhiteSpace(member.Puuid)) return player;
-        var snapshot = PlayerHistoryRepository.For(history).Peek(member.Puuid, MatchDataPolicy.LiveSummaryLimit);
-        if (snapshot?.Data?.Games?.Games is not { } games) return player;
-        return player with { History = BattleHistoryStatistics.Analyze(games, member.Puuid, member.ChampionId,
-            session.QueueId, session.GameMode, MatchAnalysisSettings.Policy()) };
+        var batch = _history.Peek(member.Puuid);
+        if (batch == null && player.History.MatchesMode(session.QueueId, session.GameMode)) return player;
+        batch ??= new([], false, null, false, 0, false);
+        // 仓库在刷新失败时会返回缓存副本，Peek 仍可能看到同一时间戳的原始成功快照。
+        if (player.HistoryFromCache && (batch.AcquiredAt == null || batch.AcquiredAt <= player.HistoryAcquiredAt))
+            batch = batch with { FromCache = true, ShouldRetry = player.RetryHistory == true };
+        var recalculated = WithHistory(player, session, batch);
+        if (player.HistoryFromCache && batch.FromCache && player.HistoryAcquiredAt == batch.AcquiredAt &&
+            (player.History.HasGaps || !recalculated.History.HasGaps))
+            return recalculated;
+        return recalculated.Merge(player);
+    }
+
+    private static BattleOverlayPlayer WithHistory(BattleOverlayPlayer player, ActiveGameSnapshot session, BattleHistoryBatch batch)
+    {
+        var member = player.Member;
+        var stats = BattleHistoryStatistics.AnalyzeWindow(batch.Games, member.Puuid, member.ChampionId,
+            session.QueueId, session.GameMode, MatchAnalysisSettings.Policy(), batch.FromCache, batch.MissingSummaries);
+        return player with
+        {
+            History = stats,
+            HistoryLoaded = batch.Loaded,
+            HistoryComplete = batch.Complete && stats.UnknownResults == 0,
+            HistoryAcquiredAt = batch.AcquiredAt,
+            HistoryFromCache = batch.FromCache,
+            RetryHistory = batch.ShouldRetry
+        };
     }
 
     public async Task<BattleOverlayPlayer> GetPlayerAsync(GameTeamMember member, ActiveGameSnapshot session,
@@ -61,20 +84,9 @@ public sealed class BattleOverlayService(IPlayerProfileService profiles, IRanked
         async Task LoadHistoryAsync()
         {
             var recent = await _history.LoadAsync(member, session, cancellationToken);
-            var stats = BattleHistoryStatistics.Analyze(recent.Games, member.Puuid, member.ChampionId, session.QueueId, session.GameMode,
-                MatchAnalysisSettings.Policy())
-                with
-            { WindowGames = recent.WindowGames };
             lock (sync)
             {
-                current = current with
-                {
-                    History = stats,
-                    HistoryLoaded = recent.Loaded,
-                    HistoryComplete = recent.Complete && stats.UnknownResults == 0,
-                    HistoryAcquiredAt = recent.AcquiredAt,
-                    HistoryFromCache = recent.FromCache
-                };
+                current = WithHistory(current, session, recent);
                 Publish();
             }
         }

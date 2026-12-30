@@ -9,7 +9,7 @@ namespace LOL_GameAssistant.BaseViewForm
         {
             foreach (Control child in root.Controls)
             {
-                if (child == _performanceMode || child == _ratingMode)
+                if (child == _performanceMode || child == _ratingMode || child == _battleOverlayLayout)
                     child.Size = new Size(WindowLayout.Px(this, 280), WindowLayout.Px(this, UiMetrics.ControlHeight + 4));
                 if (child is AntdUI.Input or AntdUI.InputNumber or AntdUI.Select or AntdUI.SelectMultiple or AntdUI.Button)
                     child.Height = Math.Max(child.Height, (child is AntdUI.SelectMultiple ? 48 : UiMetrics.ControlHeight) * DeviceDpi / 96);

@@ -30,6 +30,8 @@ internal sealed class OverlayManager : IDisposable
                  BenchDock.IsDetached(settings.ChampSelectBenchDock)),
             HighPerformance: settings.HighPerformanceEnabled);
         if (next.Draft) ConfigureDraft(settings);
+        // 显示样式独立于开关。在按住快捷键时调整也不重载玩家资料。
+        if (next.Battle) (_battle ??= new()).ConfigureLayout(settings.BattleOverlayLayout);
         if (next == _active) return;
         if (!next.Battle && _active.Battle) _battle?.StopTracking();
         if (!next.Mayhem && _active.Mayhem) _mayhem?.StopTracking();
@@ -41,7 +43,7 @@ internal sealed class OverlayManager : IDisposable
         // 运行时切换只调整当前控制器，保留已取到的阵容、悬浮窗状态和用户选择。
         if (next.Battle)
         {
-            (_battle ??= new()).ConfigurePerformance(next.HighPerformance);
+            _battle!.ConfigurePerformance(next.HighPerformance);
             if (!_active.Battle) _battle.StartTracking();
         }
         if (next.Mayhem)

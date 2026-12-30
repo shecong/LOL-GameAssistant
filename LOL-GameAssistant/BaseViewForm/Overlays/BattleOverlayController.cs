@@ -1,11 +1,13 @@
 using LOL_GameAssistant.Application.GameData;
 using LOL_GameAssistant.Application.LiveGame;
 using LOL_GameAssistant.Application.Lobby;
+using LOL_GameAssistant.Application.Matches;
 using LOL_GameAssistant.Bootstrap;
 using LOL_GameAssistant.Domain.LeagueClient;
 using LOL_GameAssistant.Domain.LiveGame;
 using LOL_GameAssistant.Domain.MatchAnalysis;
 using LOL_GameAssistant.Domain.Ranked;
+using LOL_GameAssistant.Domain.Settings;
 using LOL_GameAssistant.Helper;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -13,7 +15,7 @@ using System.Drawing.Imaging;
 namespace LOL_GameAssistant.BaseViewForm;
 
 /// <summary>A read-only, non-activating scoreboard which lets mouse input pass through to the game.</summary>
-internal sealed class BattleOverlayController : IDisposable
+internal sealed partial class BattleOverlayController : IDisposable
 {
     private const int DesignWidth = 1120;
     private const int DesignHeight = 680;
@@ -35,6 +37,10 @@ internal sealed class BattleOverlayController : IDisposable
     private readonly Dictionary<string, DateTimeOffset> _loadoutIconRetryAt = new();
     private readonly Dictionary<string, DateTimeOffset> _retryAt = new();
     private CancellationTokenSource? _tracking;
+    private CancellationTokenSource? _visibleReads;
+    private BattleOverlayLayout _layout;
+    private Rectangle _gameBounds;
+    private string? _clientKey, _account;
     private IReadOnlyList<LiveScoreboardPlayer>? _scores;
     private ActiveGameSnapshot? _session;
     private string _signature = "";
@@ -44,6 +50,11 @@ internal sealed class BattleOverlayController : IDisposable
     private bool _refreshing;
     private bool _refreshingScores;
     private int _scoreTicks;
+    private int _rosterConfirmations;
+    private int _laneReads;
+    private long _lastScoreAt;
+    private IReadOnlyList<LiveScoreboardPlayer>? _positionHints;
+    private BattleBrief? _brief;
     internal bool OverlayVisible { get; private set; }
     private int _generation;
 
@@ -59,9 +70,12 @@ internal sealed class BattleOverlayController : IDisposable
         _timer.Tick += (_, _) =>
         {
             if (!OverlayVisible || _tracking == null || IsDisposed) return;
-            // 高频采样只读取本局实时计分板，阵容、段位和历史的重试频率保持不变。
+            ObserveClient();
+            // 只有经典版需要高频计分板。情报版仅在缺少阵容或分路时取数。
             if (++_scoreTicks * _timer.Interval < RosterInterval)
-                _ = RefreshScoresAsync(_tracking.Token);
+            {
+                if (_layout == BattleOverlayLayout.Classic) _ = RefreshScoresAsync(_visibleReads!.Token);
+            }
             else
                 _ = RefreshAsync();
         };
@@ -94,25 +108,99 @@ internal sealed class BattleOverlayController : IDisposable
     {
         if (_tracking != null || IsDisposed) return;
         _tracking = new CancellationTokenSource();
-        if (OverlayVisible) { _timer.Start(); _ = RefreshAsync(); }
+        if (OverlayVisible) BeginVisibleReads();
     }
 
     public void StopTracking()
     {
         Hide();
-        _timer.Stop();
+        ResetMatch();
+        _clientKey = _account = null;
+        _surface?.Dispose(); _surface = null;
+    }
+
+    private void ResetMatch()
+    {
         _generation++;
         _tracking?.Cancel();
         _tracking?.Dispose();
         _tracking = null;
-        _surface?.Dispose(); _surface = null;
         _session = null;
         _signature = "";
+        _rosterConfirmations = 0;
+        _laneReads = 0;
+        _positionHints = null;
         _scores = null;
         _players.Clear();
         _loading.Clear();
         _retryAt.Clear();
         RefreshOverlay();
+    }
+
+    private void ObserveClient()
+    {
+        var current = PlayerHistorySession.Current.Capture();
+        if (_clientKey != null && _clientKey != current.Key)
+        {
+            bool active = _tracking != null;
+            EndVisibleReads();
+            ResetMatch();
+            if (active)
+            {
+                _tracking = new CancellationTokenSource();
+                if (OverlayVisible) BeginVisibleReads();
+            }
+        }
+        _clientKey = current.Key;
+        if (_account == current.Account) return;
+        _account = current.Account;
+        RefreshOverlay();
+    }
+
+    private void BeginVisibleReads()
+    {
+        if (_tracking == null || _visibleReads != null) return;
+        _visibleReads = CancellationTokenSource.CreateLinkedTokenSource(_tracking.Token);
+        _timer.Start();
+        _ = RefreshAsync();
+    }
+
+    private void EndVisibleReads()
+    {
+        _timer.Stop();
+        _visibleReads?.Cancel();
+        _visibleReads?.Dispose();
+        _visibleReads = null;
+        _refreshing = _refreshingScores = false;
+    }
+
+    internal void ConfigureLayout(BattleOverlayLayout layout)
+    {
+        if (IsDisposed) return;
+        if (!Enum.IsDefined(layout)) layout = BattleOverlayLayout.Standard;
+        if (_layout == layout) return;
+        // 经典版可能已收到修正后的分路。退出时仅保留身份、英雄名和分路。
+        if (_layout == BattleOverlayLayout.Classic && _scores != null) RememberPositions(_scores);
+        _layout = layout;
+        if (OverlayVisible) ClientSize = CalculatePanelSize(_gameBounds, Screen.FromRectangle(_gameBounds).Bounds, layout);
+        if (layout == BattleOverlayLayout.Classic && _visibleReads != null && _scores != null)
+        {
+            if (Environment.TickCount64 - _lastScoreAt >= _timer.Interval)
+            {
+                _scores = null;
+                _ = RefreshScoresAsync(_visibleReads.Token);
+            }
+            else EnsureLoadoutIcons(_scores, _visibleReads.Token);
+        }
+        RefreshOverlay();
+    }
+
+    internal static Size CalculatePanelSize(Rectangle game, Rectangle screen, BattleOverlayLayout layout)
+    {
+        var full = CalculateSize(game, screen);
+        return layout == BattleOverlayLayout.Compact
+            ? new(Math.Max(1, full.Width * CompactWidth / DesignWidth), Math.Max(1, full.Height * CompactHeight / DesignHeight))
+            : full;
     }
 
     internal static Size CalculateSize(Rectangle gameBounds, Rectangle screen)
@@ -125,25 +213,34 @@ internal sealed class BattleOverlayController : IDisposable
 
     public void ShowForGame(Rectangle gameBounds, string hotkey)
     {
+        if (IsDisposed) return;
+        ObserveClient();
+        _gameBounds = gameBounds;
         var previousSize = ClientSize;
         bool changed = _hotkeyText != hotkey;
         _hotkeyText = hotkey;
-        ClientSize = CalculateSize(gameBounds, Screen.FromRectangle(gameBounds).Bounds);
+        ClientSize = CalculatePanelSize(gameBounds, Screen.FromRectangle(gameBounds).Bounds, _layout);
         bool firstFrame = !OverlayVisible;
         OverlayVisible = true;
         if (changed || previousSize != ClientSize) _dirty = true;
         if (firstFrame || changed || previousSize != ClientSize) PublishFrame();
-        if (firstFrame && _tracking != null)
-        {
-            _timer.Start();
-            _ = RefreshAsync();
-        }
+        if (firstFrame) BeginVisibleReads();
     }
 
     public void Hide()
     {
-        _timer.Stop();
         OverlayVisible = false;
+        EndVisibleReads();
+        // 同局复用段位和战绩，但下次按下必须等新的实时计分板，尤其不能重放上一次的复活秒数。
+        _scores = null;
+        if (_signature.Length == 0)
+        {
+            _session = null;
+            _positionHints = null;
+            _brief = null;
+        }
+        // 情报位图不包含本局动态数值；资料未变时再次按下可以直接复用。
+        if (_layout == BattleOverlayLayout.Classic || _session == null) _dirty = true;
         _frameTimer.Stop();
         _overlay?.HidePanel(GameOverlayPanelKind.Battle);
     }
@@ -160,6 +257,7 @@ internal sealed class BattleOverlayController : IDisposable
 
     private void RefreshOverlay()
     {
+        _brief = null;
         _dirty = true;
         if (OverlayVisible && !IsDisposed && _overlay != null && !_frameTimer.Enabled)
             _frameTimer.Start();
@@ -169,6 +267,8 @@ internal sealed class BattleOverlayController : IDisposable
     {
         _frameTimer.Stop();
         if (!OverlayVisible || IsDisposed || _overlay == null) return;
+        // 账号切换可能发生在读取完成和帧合并之间，避免旧账号资料出现在下一帧。
+        if (_clientKey != PlayerHistorySession.Key) ObserveClient();
         if (_surface?.Size != ClientSize)
         {
             _surface?.Dispose();
@@ -183,13 +283,20 @@ internal sealed class BattleOverlayController : IDisposable
     private async Task RefreshAsync()
     {
         _scoreTicks = 0;
-        if (!OverlayVisible || _refreshing || _tracking == null || IsDisposed) return;
+        if (!OverlayVisible || _refreshing || _visibleReads == null || IsDisposed) return;
         _refreshing = true;
-        CancellationToken token = _tracking.Token;
+        CancellationToken token = _visibleReads.Token;
         try
         {
-            // Read local loadouts independently: a slow LCU roster must not block live spells/runes.
-            await Task.WhenAll(RefreshRosterAsync(token), OverlayVisible ? RefreshScoresAsync(token) : Task.CompletedTask);
+            // 初次打开并行兜底。阵容稳定后保留已有分路，停止读取不展示的实时数据。
+            bool needsLive = _layout == BattleOverlayLayout.Classic || _signature.Length == 0;
+            if (!needsLive && _session != null && _laneReads < 2 && _brief?.Board.Aligned != true &&
+                (BattleBoard.IsRift(_session) || _session.TeamOne.Concat(_session.TeamTwo).Any(m => m.ChampionId <= 0)))
+            {
+                _laneReads++;
+                needsLive = true;
+            }
+            await Task.WhenAll(RefreshRosterAsync(token), needsLive ? RefreshScoresAsync(token) : Task.CompletedTask);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
@@ -197,7 +304,7 @@ internal sealed class BattleOverlayController : IDisposable
             if (!token.IsCancellationRequested && !IsDisposed)
                 RuntimeDiagnostics.Report("对局信息面板", "等待数据", ex.Message);
         }
-        finally { _refreshing = false; }
+        finally { if (!token.IsCancellationRequested) _refreshing = false; }
     }
 
     private async Task RefreshScoresAsync(CancellationToken token)
@@ -211,15 +318,18 @@ internal sealed class BattleOverlayController : IDisposable
         {
             var liveScores = await _live.GetScoreboardAsync(timeout.Token).WaitAsync(timeout.Token);
             if (token.IsCancellationRequested || !OverlayVisible || IsDisposed) return;
+            _lastScoreAt = Environment.TickCount64;
             if (SameDisplayedScores(previous, liveScores))
             {
-                if (previous != null && _loadoutIconRetryAt.Count > 0) EnsureLoadoutIcons(previous, token);
+                if (_layout == BattleOverlayLayout.Classic && previous != null && _loadoutIconRetryAt.Count > 0)
+                    EnsureLoadoutIcons(previous, token);
                 return;
             }
             _scores = liveScores;
             if (_scores != null)
             {
-                EnsureLoadoutIcons(_scores, token);
+                if (_layout == BattleOverlayLayout.Classic) EnsureLoadoutIcons(_scores, token);
+                else RememberPositions(_scores);
                 if (string.IsNullOrEmpty(_signature)) _session = CreateLiveRoster(_scores);
             }
         }
@@ -230,14 +340,24 @@ internal sealed class BattleOverlayController : IDisposable
             RuntimeDiagnostics.Report("本局实时数据", "等待数据", ex.Message);
             if (previous == null) return;
         }
-        finally { _refreshingScores = false; }
-        if (!token.IsCancellationRequested && !IsDisposed) RefreshOverlay();
+        finally { if (!token.IsCancellationRequested) _refreshingScores = false; }
+        if (token.IsCancellationRequested || IsDisposed) return;
+        if (_scores == null && _signature.Length == 0) _session = null;
+        RefreshOverlay();
+    }
+
+    private void RememberPositions(IReadOnlyList<LiveScoreboardPlayer> scores)
+    {
+        if (scores.Count == 0 || _positionHints != null && scores.Count < _positionHints.Count) return;
+        _positionHints = scores.Select(p => new LiveScoreboardPlayer(p.RiotId, p.SummonerName, p.Team,
+            null, null, null, null, null) { Position = p.Position, ChampionName = p.ChampionName }).ToArray();
     }
 
     private static bool SameDisplayedScores(IReadOnlyList<LiveScoreboardPlayer>? previous, IReadOnlyList<LiveScoreboardPlayer>? current)
     {
         if (ReferenceEquals(previous, current)) return true;
         if (previous == null || current == null || previous.Count != current.Count) return false;
+        bool visionChanged = false;
         for (int i = 0; i < previous.Count; i++)
         {
             var before = previous[i];
@@ -246,29 +366,54 @@ internal sealed class BattleOverlayController : IDisposable
             // 视野得分只显示整数。小数变化未改变显示内容时，不重新绘制整张记分板。
             if (before.VisionScore == after.VisionScore || before.VisionScore?.ToString("0") != after.VisionScore?.ToString("0") ||
                 (before with { VisionScore = after.VisionScore }) != after) return false;
+            visionChanged = true;
         }
-        return true;
+        // 单人视野取整前的小数也可能改变全队合计。
+        return !visionChanged || (SameTeamVision("ORDER") && SameTeamVision("CHAOS"));
+
+        bool SameTeamVision(string side) =>
+            previous.Where(p => p.Team == side).Sum(p => p.VisionScore)?.ToString("0") ==
+            current.Where(p => p.Team == side).Sum(p => p.VisionScore)?.ToString("0");
     }
 
     private async Task RefreshRosterAsync(CancellationToken token)
     {
-        // Only freeze a complete standard roster; partial and nonstandard games may still fill in.
-        var session = _signature.Length > 0 && _session is { TeamOne.Count: 5, TeamTwo.Count: 5 } stable &&
-            stable.TeamOne.Concat(stable.TeamTwo).All(m => m.ChampionId > 0 && (m.IsBot || !string.IsNullOrEmpty(m.Puuid)))
-            ? stable : await ReadSessionAsync(token);
+        // 部分客户端的房间号、分路晚于名单到达。仅补读两轮，不因这些变化清空战绩。
+        bool stable = _signature.Length > 0 && _session is { TeamOne.Count: 5, TeamTwo.Count: 5, ExpectedPlayersPerTeam: 0 or 5 } old &&
+            old.TeamOne.Concat(old.TeamTwo).All(m => m.ChampionId > 0 && (m.IsBot || !string.IsNullOrEmpty(m.Puuid)));
+        bool confirm = stable && _layout != BattleOverlayLayout.Classic && _rosterConfirmations < 2 &&
+            BattleBoard.NeedsSupplement(_session!);
+        var session = stable && !confirm ? _session : await ReadSessionAsync(token);
         if (token.IsCancellationRequested || !OverlayVisible || IsDisposed) return;
+        if (confirm)
+        {
+            _rosterConfirmations++;
+            session = BattleBoard.Supplement(_session!, session);
+        }
         if (session != null && session.TeamOne.Count + session.TeamTwo.Count > 0)
         {
             string signature = $"{session.GameId}:{session.QueueId}:{session.GameMode}:{session.TeamOne.Count}:" +
                 string.Join("|", session.TeamOne.Concat(session.TeamTwo).Select(m => $"{MemberKey(m)}:{m.IsBot}"));
             if (signature != _signature)
             {
+                if (_signature.Length > 0 && _session?.GameId != session.GameId)
+                {
+                    _positionHints = null;
+                    _scores = null;
+                }
                 _generation++;
                 _signature = signature;
+                _rosterConfirmations = 0;
+                _laneReads = 0;
                 _players.Clear(); _loading.Clear(); _retryAt.Clear();
                 RefreshOverlay();
             }
+            if (!ReferenceEquals(session, _session) && (_session == null || _session.ExpectedPlayersPerTeam != session.ExpectedPlayersPerTeam ||
+                !_session.TeamOne.Concat(_session.TeamTwo).Select(p => (p.Position, p.PartyId))
+                    .SequenceEqual(session.TeamOne.Concat(session.TeamTwo).Select(p => (p.Position, p.PartyId)))))
+                RefreshOverlay();
             _session = session;
+            var matchToken = _tracking!.Token;
             foreach (var member in session.TeamOne.Concat(session.TeamTwo))
             {
                 string key = MemberKey(member);
@@ -276,10 +421,10 @@ internal sealed class BattleOverlayController : IDisposable
                     ? retry <= DateTimeOffset.UtcNow : !_players.ContainsKey(key)))
                 {
                     _loading.Add(key);
-                    _ = LoadPlayerAsync(member, session, _generation, token);
+                    _ = LoadPlayerAsync(member, session, _generation, matchToken);
                 }
                 if (member.ChampionId > 0 && !_icons.ContainsKey(member.ChampionId) && _loadingIcons.Add(member.ChampionId))
-                    _ = LoadIconAsync(member.ChampionId, token);
+                    _ = LoadIconAsync(member.ChampionId, matchToken);
             }
         }
     }
@@ -303,7 +448,8 @@ internal sealed class BattleOverlayController : IDisposable
         GameTeamMember Member(LiveScoreboardPlayer player) => new()
         {
             SummonerName = string.IsNullOrWhiteSpace(player.RiotId) ? player.SummonerName : player.RiotId,
-            ChampionId = _champions.FindIdByDisplayName(player.ChampionName) ?? 0,
+            ChampionId = _champions?.FindIdByDisplayName(player.ChampionName) ?? 0,
+            Position = player.Position,
             IsBot = player.IsBot
         };
         return new()
@@ -418,6 +564,7 @@ internal sealed class BattleOverlayController : IDisposable
         IReadOnlyList<LiveScoreboardPlayer>? scores = null)
     {
         _session = session;
+        _positionHints = null;
         _players.Clear();
         foreach (var player in players) _players[MemberKey(player.Member)] = player;
         _scores = scores;
@@ -426,6 +573,11 @@ internal sealed class BattleOverlayController : IDisposable
 
     private void OnPaint(PaintEventArgs e)
     {
+        if (_layout != BattleOverlayLayout.Classic)
+        {
+            DrawBoard(e.Graphics, _layout == BattleOverlayLayout.Compact);
+            return;
+        }
         Graphics g = e.Graphics;
         g.ScaleTransform(ClientSize.Width / (float)DesignWidth, ClientSize.Height / (float)DesignHeight);
         g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -441,8 +593,8 @@ internal sealed class BattleOverlayController : IDisposable
             DrawText(g, en ? "Waiting for the game roster…" : "正在等待本局阵容，进入对局后自动加载…",
                 new RectangleF(300, 250, 600, 50), 14, Color.LightGray);
         string queue = RankSourceText(_session?.QueueId ?? 0, en);
-        DrawText(g, en ? $"Rank / season: {queue} · Last 50 KDA / champion rate: same mode first, all modes if unavailable, excluding custom · Up to 500 summaries"
-            : $"段位 / 赛季战绩：{queue}  ·  近50场KDA / 英雄胜率：同模式优先，无样本转全模式（排除自定义） · 最多500条摘要",
+        DrawText(g, en ? $"Rank / season: {queue} · Last 50 KDA / champion rate: same mode first, all modes if unavailable, excluding custom · Up to {MatchDataPolicy.LiveSummaryLimit} summaries"
+            : $"段位 / 赛季战绩：{queue}  ·  近50场KDA / 英雄胜率：同模式优先，无样本转全模式（排除自定义） · 最多{MatchDataPolicy.LiveSummaryLimit}条摘要",
             new RectangleF(26, 630, 1070, 22), 9, Color.FromArgb(147, 164, 188));
         int ready = _players.Values.Count(player => !player.Member.IsBot &&
             !string.IsNullOrWhiteSpace(player.Member.Puuid) && player.HistoryLoaded && player.HistoryComplete);
@@ -538,6 +690,7 @@ internal sealed class BattleOverlayController : IDisposable
 
     internal static string RecentRecordText(BattleOverlayPlayer? player, bool en)
     {
+        if (player is { HistoryLoaded: false, RetryHistory: not null }) return en ? "History unavailable" : "战绩暂不可用";
         if (player?.HistoryLoaded != true) return en ? "Loading history…" : "战绩读取中…";
         var history = player.History;
         string status = player.HistoryComplete ? "" : en ? " · partial" : " · 待核验";
@@ -579,7 +732,8 @@ internal sealed class BattleOverlayController : IDisposable
     {
         if (loadout?.Keystone == null && loadout?.PrimaryRuneTree == null && loadout?.SecondaryRuneTree == null)
         {
-            bool noRunes = _session?.QueueId is 2400 or 3270 || (_session?.GameMode.StartsWith("KIWI", StringComparison.OrdinalIgnoreCase) ?? false);
+            bool noRunes = _session?.QueueId is 2400 or 3270 ||
+                _session?.GameMode.StartsWith("KIWI", StringComparison.OrdinalIgnoreCase) == true;
             DrawText(g, noRunes ? (en ? "No standard runes in this mode" : "此模式无常规符文") : (en ? "Runes unavailable" : "天赋未提供"),
                 new RectangleF(x, y, 250, 20), 8, Color.LightSlateGray);
         }

@@ -480,10 +480,10 @@ public sealed class BattleOverlayTests
             stats = new() { Win = win, kills = kills, deaths = deaths, assists = assists } }]
     };
 
-    private static BattleOverlayController CreateOverlay(IGameAssetService? assets = null, IGameOverlayBridge? bridge = null) => new(null!, null!, null!, assets!,
+    internal static BattleOverlayController CreateOverlay(IGameAssetService? assets = null, IGameOverlayBridge? bridge = null) => new(null!, null!, null!, assets!,
         Proxy<IChampionCatalog>((method, args) => method.Name == "GetDisplayName" ? ((int)args[0]! == 22 ? "寒冰射手" : "光辉女郎") : null), bridge);
 
-    private static T Proxy<T>(Func<MethodInfo, object?[], object?> handler) where T : class
+    internal static T Proxy<T>(Func<MethodInfo, object?[], object?> handler) where T : class
     {
         var proxy = DispatchProxy.Create<T, ServiceProxy>();
         ((ServiceProxy)(object)proxy).Handler = handler;
