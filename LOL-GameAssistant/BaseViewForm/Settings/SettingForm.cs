@@ -94,6 +94,10 @@ namespace LOL_GameAssistant.BaseViewForm
         private readonly AntdUI.Checkbox _champSelectBenchEnhanced = new() { Text = "增强原生备战席", AutoSize = true };
         private readonly AntdUI.Checkbox _champSelectBenchPriorityHighlight = new() { Text = "高亮优先英雄", AutoSize = true };
         private readonly AntdUI.Checkbox _champSelectCompanionFallbackEnabled = new() { Text = "Pengu 不可用时显示原伴随窗", AutoSize = true };
+        private readonly AntdUI.Select _champSelectBenchDock = new()
+        {
+            Name = "champSelectBenchDock", List = true, DropDownArrow = true, Width = 175, Height = UiMetrics.ControlHeight
+        };
         private readonly AntdUI.Checkbox _enemyJungleRouteEnabled = new() { Name = "enemyJungleRouteEnabled", Text = "启用敌方打野路线快捷键分析", AutoSize = true };
         private readonly AntdUI.Input _enemyJungleRouteHotkey = new() { Name = "enemyJungleRouteHotkey", ReadOnly = true, Width = 200, Text = "F10", TabStop = true };
         private readonly AntdUI.Checkbox _autoSwapAramBench = new() { Text = "按优先级自动交换备战席英雄", AutoSize = true };
@@ -176,6 +180,7 @@ namespace LOL_GameAssistant.BaseViewForm
             _languageMode.Items.AddRange(new object[] { "简体中文", "English", "繁體中文" });
             _provider.Items.AddRange(Enum.GetValues<LOL_GameAssistant.Domain.Settings.AiProvider>().Cast<object>().ToArray());
             _overlayPosition.Items.AddRange(new object[] { "左下", "左上", "右下", "右上", "屏幕中央" });
+            RefreshBenchDockOptions();
             _featureTip.Popup += (_, e) => _activeFeatureTipControl = e.AssociatedControl;
             toolTip1.Popup += (_, e) => _activeDesignerTipControl = e.AssociatedControl;
             VisibleChanged += (_, _) => { if (!Visible) HideSettingTips(); };
@@ -304,6 +309,7 @@ namespace LOL_GameAssistant.BaseViewForm
             _champSelectBenchEnhanced.Checked = _config.ChampSelectBenchEnhanced;
             _champSelectBenchPriorityHighlight.Checked = _config.ChampSelectBenchPriorityHighlight;
             _champSelectCompanionFallbackEnabled.Checked = _config.ChampSelectCompanionFallbackEnabled;
+            SyncBenchDock(_config);
             _enemyJungleRouteEnabled.Checked = _config.EnemyJungleRouteEnabled;
             _enemyJungleRouteHotkey.Text = _config.EnemyJungleRouteHotkey;
             _champSelectKdaAnnouncementEnabled.Checked = _config.ChampSelectKdaAnnouncementEnabled;

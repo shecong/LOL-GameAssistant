@@ -47,6 +47,7 @@ namespace LOL_GameAssistant.BaseViewForm
                 _compactSections.Text = UiLanguage.T(SettingsSections[_settingsSegmented.SelectIndex]);
             RefreshPerformanceText();
             RefreshRatingText();
+            RefreshBenchDockOptions();
             LayoutSettingsNavigation();
             _settingsSegments[0].PerformLayout();
             ApplyTips(this, _featureTip);

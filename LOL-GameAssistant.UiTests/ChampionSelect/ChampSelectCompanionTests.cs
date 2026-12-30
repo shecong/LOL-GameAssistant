@@ -11,6 +11,7 @@ using LOL_GameAssistant.Domain.ChampionSelect;
 using LOL_GameAssistant.Domain.LeagueClient;
 using LOL_GameAssistant.Domain.Players;
 using LOL_GameAssistant.Domain.Settings;
+using LOL_GameAssistant.Infrastructure.Settings;
 using System.Reflection;
 using Xunit;
 using Button = AntdUI.Button;
@@ -97,6 +98,149 @@ public sealed class ChampSelectCompanionTests
                 System.Windows.Forms.Application.DoEvents();
                 Assert.Empty(BenchIds(fixture.Form));
             });
+
+    [Fact]
+    public void BenchDockKeepsLegacyDefaultAndPersistsEdgeAndOffsetSeparately()
+    {
+        var settings = LegacySettingsMapper.ToDomain(new());
+        Assert.Equal("Embedded", settings.ChampSelectBenchDock);
+        Assert.Equal(500, settings.ChampSelectBenchDockOffset);
+        var changes = new SettingsCoordinator();
+        changes.Observe(settings);
+        settings.ChampSelectBenchDock = "Left";
+        Assert.True(changes.Observe(settings).HasFlag(SettingsChange.Overlays));
+        settings.ChampSelectBenchDockOffset = 375;
+        Assert.True(changes.Observe(settings).HasFlag(SettingsChange.Overlays));
+        var restored = LegacySettingsMapper.ToDomain(LegacySettingsMapper.ToLegacy(settings));
+        Assert.Equal("Left", restored.ChampSelectBenchDock);
+        Assert.Equal(375, restored.ChampSelectBenchDockOffset);
+    }
+
+    [Theory]
+    [InlineData("Top", true)]
+    [InlineData("Bottom", true)]
+    [InlineData("Left", false)]
+    [InlineData("Right", false)]
+    public void DockPositionTracksClientRatherThanScreenCoordinates(string edge, bool horizontal)
+    {
+        var work = new Rectangle(-1920, -50, 1920, 1200);
+        var client = new Rectangle(-1600, 160, 1200, 800);
+        var size = horizontal ? new Size(400, 76) : new Size(112, 400);
+        var desired = new Point(client.Left + 600, client.Top + 300);
+        int offset = BenchDockLayout.Offset(client, size, edge, desired);
+        Assert.Equal(750, offset);
+        var first = BenchDockLayout.Place(client, work, size, edge, offset, 96);
+        Assert.True(work.Contains(first));
+        Assert.False(first.IntersectsWith(client));
+        Assert.Equal(edge, BenchDockLayout.NearestEdge(client,
+            new Point(first.Left + first.Width / 2, first.Top + first.Height / 2), "Embedded", 96));
+
+        var moved = new Rectangle(250, 240, 1400, 900);
+        var scaled = horizontal ? new Size(600, 114) : new Size(168, 600);
+        var second = BenchDockLayout.Place(moved, new Rectangle(0, 0, 2048, 1536), scaled, edge, offset, 144);
+        Assert.Equal(horizontal ? moved.Left + 600 : moved.Top + 225, horizontal ? second.Left : second.Top);
+        Assert.Equal(offset, BenchDockLayout.Offset(moved, scaled, edge, second.Location));
+
+        // 客户端占满工作区时靠内显示，仍紧贴所选边。
+        var inset = BenchDockLayout.Place(work, work, size, edge, offset, 96);
+        Assert.True(work.Contains(inset));
+        int EdgeOf(Rectangle bounds) => edge switch
+        {
+            "Top" => bounds.Top, "Bottom" => bounds.Bottom, "Left" => bounds.Left, _ => bounds.Right
+        };
+        Assert.Equal(EdgeOf(work), EdgeOf(inset));
+    }
+
+    [Fact]
+    public void DockDragClampsToBothEndsAndKeepsCurrentEdgeNearCorners()
+    {
+        var client = new Rectangle(100, 100, 1000, 600);
+        var size = new Size(120, 300);
+        Assert.Equal(0, BenchDockLayout.Offset(client, size, "Left", new Point(90, -150)));
+        Assert.Equal(1000, BenchDockLayout.Offset(client, size, "Left", new Point(90, 800)));
+        Assert.Equal("Left", BenchDockLayout.NearestEdge(client, new Point(103, 101), "Left", 96));
+        Assert.Equal("Top", BenchDockLayout.NearestEdge(client, new Point(300, 90), "Left", 96));
+        var inset = BenchDockLayout.Place(client, client, size, "Left", 500, 96);
+        Assert.Equal("Left", BenchDockLayout.NearestEdge(client, new Point(185, 105), "Left", 96, inset));
+        Assert.Equal("Top", BenchDockLayout.NearestEdge(client, new Point(310, 105), "Left", 96, inset));
+    }
+
+    [Theory]
+    [InlineData(450)]
+    [InlineData(2400)]
+    [InlineData(3270)]
+    public void DetachedBenchWorksWithoutTeamHoverAndCanReturnToCompanion(int queue) =>
+        MatchListScrollingTests.OnUiThread(() =>
+        {
+            int swapped = 0;
+            using var fixture = new Fixture(() => new Rectangle(100, 100, 900, 600), (_, args) =>
+            {
+                swapped = (int)args[0]!;
+                return Task.FromResult(new ClientFeatureResult(true, "已交换"));
+            });
+            fixture.Lobby.SetResult(new LobbySnapshot { QueueId = queue });
+            fixture.Game.SetResult(null);
+            fixture.Selection.SetResult(Snapshot(22, 99));
+            var form = fixture.Form;
+            form.SetTeamHoverEnabled(false);
+            form.SetBenchDock("Bottom", 500);
+            form.StartTracking(hoverOnly: true);
+            PumpUntil(() => BenchWindow(form)?.Visible == true);
+            var bar = Assert.IsType<BenchQuickSwitchForm>(BenchWindow(form));
+            Assert.False(form.Visible);
+            Assert.False(bar.ShowInTaskbar);
+            Assert.Equal([22, 99], BenchIds(bar));
+            Children(bar).OfType<Button>().Single(button => button.Tag is 22).PerformClick();
+            Assert.Equal(22, swapped);
+
+            form.SetHoverMode(false);
+            form.SetBenchDock("Embedded", 500);
+            PumpUntil(() => BenchWindow(form)?.Visible != true);
+            Assert.Equal([22, 99], BenchIds(form));
+            form.ObserveChampionSelection(Snapshot(99));
+            Assert.Equal([99], BenchIds(form));
+        });
+
+    [Fact]
+    public void DetachedBenchHidesWithClientAndStaysHiddenAfterTrackingStops() =>
+        MatchListScrollingTests.OnUiThread(() =>
+        {
+            Rectangle? bounds = new Rectangle(100, 100, 900, 600);
+            using var fixture = new Fixture(() => bounds, clientTopMost: () => true);
+            fixture.Lobby.SetResult(new LobbySnapshot { QueueId = 450 });
+            fixture.Game.SetResult(null);
+            fixture.Selection.SetResult(Snapshot(22));
+            var form = fixture.Form;
+            form.StartTracking();
+            form.SetBenchDock("Right", 750);
+            PumpUntil(() => BenchWindow(form)?.Visible == true);
+            bounds = null;
+            form.SyncClientVisibility();
+            Assert.False(BenchWindow(form)?.Visible == true);
+            bounds = new Rectangle(180, 120, 800, 500);
+            form.SyncClientVisibility();
+            PumpUntil(() => BenchWindow(form)?.Visible == true);
+            form.StopTracking();
+            form.SyncClientVisibility();
+            Assert.False(BenchWindow(form)?.Visible == true);
+        });
+
+    [Fact]
+    public void DetachedBenchIgnoresClassicDraftWithStaleBenchIds() => MatchListScrollingTests.OnUiThread(() =>
+    {
+        using var fixture = new Fixture(() => new Rectangle(100, 100, 900, 600));
+        fixture.Lobby.SetResult(new LobbySnapshot { QueueId = 430, GameMode = "CLASSIC" });
+        fixture.Game.SetResult(null);
+        fixture.Selection.SetResult(Snapshot(22, 99));
+        fixture.Form.SetBenchDock("Top", 500);
+        fixture.Form.StartTracking();
+        fixture.Form.SyncClientVisibility();
+        Assert.False(BenchWindow(fixture.Form)?.Visible == true);
+        Assert.Empty(BenchIds(fixture.Form));
+    });
+
+    private static BenchQuickSwitchForm? BenchWindow(ChampSelectCompanionForm form) =>
+        SecondPhaseRegressionTests.Field<BenchQuickSwitchForm?>(form, "_benchWindow");
 
     [Fact]
     public void BenchEventsRenderWhileModeAndPlayerRequestsRemainPending() => MatchListScrollingTests.OnUiThread(() =>
@@ -398,7 +542,8 @@ public sealed class ChampSelectCompanionTests
         public ChampSelectCompanionForm Form { get; }
 
         public Fixture(Func<Rectangle?>? clientBounds = null, Func<MethodInfo, object?[], object?>? featureHandler = null,
-            Func<bool>? clientTopMost = null, Func<CancellationToken, Task<string>>? openBuildPicker = null)
+            Func<bool>? clientTopMost = null, Func<CancellationToken, Task<string>>? openBuildPicker = null,
+            IApplicationSettingsStore? settingsStore = null)
         {
             Form = new ChampSelectCompanionForm(
                 Service<IChampionSelectService>((_, args) => Selection.Task.WaitAsync(Token(args))),
@@ -409,7 +554,7 @@ public sealed class ChampSelectCompanionTests
                 Service<IPlayerProfileService>((_, _) => Player.Task),
                 Service<IRankedStatsService>((_, _) => null),
                 Service<IMatchHistoryService>((_, _) => null),
-                Service<IApplicationSettingsStore>((_, _) => new AssistantSettings()), clientBounds, clientTopMost, openBuildPicker);
+                settingsStore ?? Service<IApplicationSettingsStore>((_, _) => new AssistantSettings()), clientBounds, clientTopMost, openBuildPicker);
         }
 
         public void Dispose()

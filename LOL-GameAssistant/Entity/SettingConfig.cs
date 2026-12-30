@@ -1,4 +1,5 @@
 using Newtonsoft.Json;
+using BenchDock = LOL_GameAssistant.Domain.Settings.BenchDock;
 
 namespace LOL_GameAssistant.Entity
 {
@@ -259,6 +260,12 @@ namespace LOL_GameAssistant.Entity
         [JsonProperty("champSelectBenchPriorityHighlight")]
         public bool ChampSelectBenchPriorityHighlight { get; set; } = true;
 
+        [JsonProperty("champSelectBenchDock")]
+        public string ChampSelectBenchDock { get; set; } = BenchDock.Embedded;
+
+        [JsonProperty("champSelectBenchDockOffset", NullValueHandling = NullValueHandling.Ignore)]
+        public int ChampSelectBenchDockOffset { get; set; } = BenchDock.Center;
+
         [JsonProperty("champSelectCompanionFallbackEnabled")]
         public bool ChampSelectCompanionFallbackEnabled { get; set; } = true;
 
@@ -296,6 +303,8 @@ namespace LOL_GameAssistant.Entity
             if (LOL_GameAssistant.Domain.Skins.RankBorderPresets.IsValid(PreferredRankBorderId))
                 PreferredRankBorderProfile = LOL_GameAssistant.Domain.Skins.RankBorderPresets.Profile;
             Ai ??= new AiSettings();
+            ChampSelectBenchDock = BenchDock.Normalize(ChampSelectBenchDock);
+            ChampSelectBenchDockOffset = BenchDock.NormalizeOffset(ChampSelectBenchDockOffset);
             ThemeMode = ThemeMode is "Light" or "Dark" or "System" ? ThemeMode : "System";
             if (!Enum.IsDefined(LiveGameLayout)) LiveGameLayout = LOL_GameAssistant.Domain.Settings.LiveGameLayout.PanoramicCards;
             if (!Enum.IsDefined(LiveHistoryFilter)) LiveHistoryFilter = LOL_GameAssistant.Domain.Matches.LiveHistoryFilter.Latest;

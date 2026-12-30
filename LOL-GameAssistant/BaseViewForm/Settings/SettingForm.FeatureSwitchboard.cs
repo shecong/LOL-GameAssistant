@@ -20,7 +20,8 @@ public partial class SettingForm
         _gameKdaPremadeAnnouncementEnabled.Enabled = CanAnnounceKda;
         _gameKdaOnePlayerPerLine.Enabled = _config.GameKdaAnnouncementEnabled || _config.GameKdaHotkeyEnabled;
         _champSelectRuneButtonEnabled.Enabled = _champSelectTeamHoverEnabled.Enabled =
-            _champSelectBenchEnhanced.Enabled = _champSelectCompanionFallbackEnabled.Enabled = _config.ChampSelectCompanionEnabled;
+            _champSelectBenchEnhanced.Enabled = _champSelectCompanionFallbackEnabled.Enabled =
+            _champSelectBenchDock.Enabled = _config.ChampSelectCompanionEnabled;
         _champSelectBenchPriorityHighlight.Enabled = _config.ChampSelectCompanionEnabled && _config.ChampSelectBenchEnhanced;
         if (_activeSettingsSegment == GeneralSettingsIndex &&
             _settingsSegments[GeneralSettingsIndex] is FeatureSwitchboard { IsApplyingAll: false } dashboard)

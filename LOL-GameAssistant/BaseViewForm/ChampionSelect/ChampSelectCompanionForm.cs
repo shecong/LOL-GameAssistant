@@ -11,6 +11,7 @@ using LOL_GameAssistant.Domain.ChampionSelect;
 using LOL_GameAssistant.Domain.LeagueClient;
 using LOL_GameAssistant.Domain.Matches;
 using LOL_GameAssistant.Domain.Ranked;
+using LOL_GameAssistant.Domain.Settings;
 using LOL_GameAssistant.Helper;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -39,8 +40,7 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
     private readonly Func<CancellationToken, Task<string>> _openBuildPicker;
     private Task? _buildEntryTask;
     private IntPtr _clientWindow;
-    private bool _clientWasForeground;
-    private bool _clientWasPinned;
+    private (bool Active, bool Pinned) _panelZOrder, _benchZOrder;
     private readonly AntdUI.PageHeader _windowHeader;
     private readonly Panel _toolbar = new() { Dock = DockStyle.Top, Height = 38, Padding = new Padding(10, 0, 5, 0) };
     private readonly TableLayoutPanel _automation = new()
@@ -100,6 +100,11 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
     private readonly Panel _mayhemBench = new() { Dock = DockStyle.Bottom, Visible = false, Padding = new Padding(8, 2, 8, 4) };
     private readonly Label _benchStatus = new() { Dock = DockStyle.Top, Height = 24, AutoEllipsis = true };
     private readonly FlowLayoutPanel _benchChoices = new() { Dock = DockStyle.Fill, AutoScroll = true, WrapContents = true };
+    private BenchQuickSwitchForm? _benchWindow;
+    private string _benchEdge = BenchDock.Embedded;
+    private int _benchOffset = BenchDock.Center;
+    private bool DetachedBench => BenchDock.IsDetached(_benchEdge);
+    private bool NeedsSelection => NeedsRoster || (DetachedBench && (_isMayhem != false || _isAram));
     private string _lastBench = "<unloaded>";
     private string _benchMessage = "";
     private bool _swapping;
@@ -217,6 +222,7 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
             _trackingCancellation?.Dispose();
             UiLanguage.Changed -= LanguageChanged;
             _timer.Dispose();
+            _benchWindow?.Dispose();
             _portraits?.Dispose();
             _ratingTip.Dispose();
             _lifetime.Dispose();
@@ -262,7 +268,7 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
         _tracking = true;
         RuntimeDiagnostics.Report("选人伴随窗", "跟踪中", "开关已启用，正在定位客户端窗口");
         _timer.Start();
-        if (NeedsRoster)
+        if (NeedsSelection)
         {
             _ = RefreshSelectionAsync();
             _ = ResolveBenchModeAsync();
@@ -276,9 +282,60 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
         _windowHeader.ShowButton = !hoverOnly;
         _toolbar.Visible = _automation.Visible = !hoverOnly;
         _edgeTab.Visible = _fold.Visible = _mayhemBench.Visible = _buildStatus.Visible = false;
-        _lastBench = "<unloaded>";
+        if (!DetachedBench) _lastBench = "<unloaded>";
         if (hoverOnly) ControlLifetime.ClearAndDispose(_benchChoices);
         UpdateCaptions();
+    }
+
+    internal void SetBenchDock(string edge, int offset)
+    {
+        edge = BenchDock.Normalize(edge);
+        offset = BenchDock.NormalizeOffset(offset);
+        if (IsDisposed || (_benchEdge == edge && _benchOffset == offset)) return;
+        bool changeHost = DetachedBench != BenchDock.IsDetached(edge);
+        _benchEdge = edge;
+        _benchOffset = offset;
+        if (!_tracking) return;
+        if (changeHost)
+        {
+            ClearBench();
+            if (_lastSelection != null) RenderMayhemBench(_lastSelection);
+            _ = RefreshAsync();
+        }
+        else SyncClientVisibility();
+    }
+
+    private void SaveBenchDock(string edge, int offset)
+    {
+        if (!_tracking || IsDisposed || !DetachedBench) return;
+        AssistantSettings latest;
+        try
+        {
+            latest = _settings.Update(settings =>
+            {
+                settings.ChampSelectBenchDock = edge;
+                settings.ChampSelectBenchDockOffset = offset;
+            });
+        }
+        catch (Exception ex)
+        {
+            RuntimeDiagnostics.WriteException(ex);
+            _benchWindow?.UpdateChoices(UiLanguage.IsEnglish ? "Could not save position" : "位置保存失败");
+            SyncClientVisibility();
+            return;
+        }
+        SetBenchDock(latest.ChampSelectBenchDock, latest.ChampSelectBenchDockOffset);
+        Program.GameMain?.ApplyWindowSettings(latest);
+    }
+
+    private void ClearBench()
+    {
+        _lastBench = "<unloaded>";
+        _mayhemBench.Visible = false;
+        ControlLifetime.ClearAndDispose(_benchChoices);
+        _benchWindow?.Dispose();
+        _benchWindow = null;
+        _benchZOrder = default;
     }
 
     /// <summary>仅启用客户端符文或备战席时，不在后台额外加载整队资料。</summary>
@@ -366,12 +423,10 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
         _lastSelection = null;
         _timer.Stop();
         _lastRoster = "";
-        _lastBench = "<unloaded>";
+        ClearBench();
         _benchMessage = "";
         _autoBan.Text = _autoPick.Text = "";
         _autoBan.Prefix = _autoPick.Prefix = "";
-        _mayhemBench.Visible = false;
-        ControlLifetime.ClearAndDispose(_benchChoices);
         ControlLifetime.ClearAndDispose(_cards);
         _portraits?.Dispose();
         _portraits = null;
@@ -470,11 +525,11 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
     private async Task RefreshAsync()
     {
         // 悬浮模式不打开窗口也预取本局资料，头像悬停后即可显示。
-        if (!_tracking || IsDisposed || !NeedsRoster || _buildEntryTask != null) return;
-        if (!SyncClientVisibility() && !_hoverOnly) return;
+        if (!_tracking || IsDisposed || !NeedsSelection || _buildEntryTask != null) return;
+        if (!SyncClientVisibility() && !_hoverOnly && !DetachedBench) return;
         if (!_modeLoading && _isMayhem == null && DateTimeOffset.UtcNow >= _nextModeRefresh)
             _ = ResolveBenchModeAsync();
-        if (_lastSelection != null) _ = RefreshAlliesAsync(_lastSelection);
+        if (NeedsRoster && _lastSelection != null) _ = RefreshAlliesAsync(_lastSelection);
         await RefreshSelectionAsync();
     }
 
@@ -515,6 +570,10 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
         _selectionRevision++;
         var previous = _lastSelection;
         _lastSelection = selection;
+        if (!NeedsSelection) return;
+        if (!HighPerformance) _lastRefresh = DateTimeOffset.UtcNow;
+        if (previous == null || !previous.BenchChampionIds.SequenceEqual(selection.BenchChampionIds))
+            RenderMayhemBench(selection);
         if (!NeedsRoster) return;
         if (previous == null || previous.LocalPlayerCellId != selection.LocalPlayerCellId ||
             !previous.MyTeam.Select(m => (m.CellId, m.Puuid)).SequenceEqual(selection.MyTeam.Select(m => (m.CellId, m.Puuid))))
@@ -528,9 +587,6 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
             card.UpdatePick(member, _champions);
             if (card.ChampionId != champion && card.Tag is Action refresh) refresh();
         }
-        if (!HighPerformance) _lastRefresh = DateTimeOffset.UtcNow;
-        if (previous == null || !previous.BenchChampionIds.SequenceEqual(selection.BenchChampionIds))
-            RenderMayhemBench(selection);
         _ = RefreshAlliesAsync(selection);
     }
 
@@ -644,20 +700,19 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
         }
     }
 
-    /// <summary>展示海克斯大乱斗备选英雄及交换状态。</summary>
+    /// <summary>普通与海克斯大乱斗共用备战席快照和交换入口。</summary>
     private void RenderMayhemBench(ChampionSelectionSnapshot selection)
     {
-        if (_hoverOnly) return;
+        if (_hoverOnly && !DetachedBench) return;
         int[] ids = selection.BenchChampionIds.Where(id => id > 0).Distinct().ToArray();
         // 模式尚在读取时，只要客户端提供了备战英雄就先显示，避免额外的网络等待。
         bool showBench = _isMayhem == true || _isAram || (_isMayhem == null && ids.Length > 0);
-        _mayhemBench.Visible = showBench;
         if (!showBench)
         {
-            _lastBench = "<unloaded>";
-            ControlLifetime.ClearAndDispose(_benchChoices);
+            ClearBench();
             return;
         }
+        _mayhemBench.Visible = !DetachedBench;
         string signature = string.Join(",", ids);
         if (signature == _lastBench) return;
         _lastBench = signature;
@@ -667,16 +722,20 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
             : (en ? $"Bench · {ids.Length} available" : UiLanguage.T($"备战席 · {ids.Length} 位可交换"));
         _benchStatus.Text = string.IsNullOrEmpty(_benchMessage) ? title : _benchMessage;
         _ratingTip.SetToolTip(_benchStatus, string.IsNullOrEmpty(_benchMessage) ? title : $"{title}\n{_benchMessage}");
-        _benchChoices.SuspendLayout();
+        Control choices = DetachedBench
+            ? (_benchWindow ??= new BenchQuickSwitchForm(SaveBenchDock)).Choices
+            : _benchChoices;
+        choices.SuspendLayout();
         try
         {
-            ControlLifetime.ClearAndDispose(_benchChoices);
+            ControlLifetime.ClearAndDispose(choices);
             foreach (int id in ids)
             {
                 string name = _champions.GetDisplayName(id);
                 var button = new Button
                 {
-                    AutoSize = true,
+                    AutoSize = !DetachedBench,
+                    AutoEllipsis = DetachedBench,
                     Text = string.IsNullOrWhiteSpace(name) ? id.ToString() : name,
                     Tag = id,
                     Margin = new Padding(LogicalToDeviceUnits(1)),
@@ -687,16 +746,21 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
                     ForeColor = UiTheme.Palette.TextPrimary
                 };
                 button.Click += async (_, _) => await SwapBenchChampionAsync(id);
-                _benchChoices.Controls.Add(button);
+                choices.Controls.Add(button);
             }
         }
-        finally { _benchChoices.ResumeLayout(); }
-        FitBench();
+        finally { choices.ResumeLayout(); }
+        if (_benchWindow != null)
+        {
+            _benchWindow.UpdateChoices(_benchMessage);
+            SyncClientVisibility();
+        }
+        else FitBench();
     }
 
     private void FitBench()
     {
-        if (_lastBench == "<unloaded>") return;
+        if (DetachedBench || _lastBench == "<unloaded>") return;
         int width = _mayhemBench.ClientSize.Width - _mayhemBench.Padding.Horizontal;
         if (width <= 0) return;
         int choicesHeight = _benchChoices.Controls.Count == 0 ? 0 :
@@ -761,6 +825,7 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
             _buildStatus.Visible = !_hoverOnly;
             _buildStatus.Text = UiLanguage.IsEnglish ? "Loading current build options…" : "正在获取当前模式的符文装备方案…";
             HideCompanion();
+            HideBenchWindow();
             RuntimeDiagnostics.Report("选人配置入口", "已打开", $"选人周期 {generation}");
             string result = await _openBuildPicker(token);
             if (IsCurrentTracking(generation) && !token.IsCancellationRequested)
@@ -929,13 +994,21 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
     private void FollowClient(Rectangle client)
     {
         Rectangle work = Screen.FromRectangle(client).WorkingArea;
+        Rectangle PanelBounds(Rectangle area) => _hoverOnly
+            ? HoverBounds(client, area, DeviceDpi, _lastSelection?.MyTeam.Count ?? 1, _hoverOrigin)
+            : CompanionBounds(client, area, DeviceDpi);
+        var target = PanelBounds(work);
+        // 先保留用户选择的换人条位置，再给战绩面板寻找另一侧的空间。
+        if (_benchWindow is { Visible: true } bar && bar.Bounds.IntersectsWith(target))
+        {
+            work = bar.AvailableArea(work);
+            target = PanelBounds(work);
+        }
         if (_hoverOnly)
         {
-            var panel = HoverBounds(client, work, DeviceDpi, _lastSelection?.MyTeam.Count ?? 1, _hoverOrigin);
-            if (Bounds != panel) Bounds = panel;
+            if (Bounds != target) Bounds = target;
             return;
         }
-        var target = CompanionBounds(client, work, DeviceDpi);
         // A maximised client leaves no docking space: keep an explicit edge entry instead
         // of covering the draft. Preserve the user's expansion until the end of the draft.
         bool overlap = target.IntersectsWith(client);
@@ -952,6 +1025,8 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
             int h = Math.Min(work.Height, LogicalToDeviceUnits(48));
             int x = target.Left == work.Left ? work.Left : work.Right - w;
             target = new Rectangle(x, work.Top + (work.Height - h) / 2, w, h);
+            if (_benchWindow is { Visible: true } strip && strip.Bounds.IntersectsWith(target))
+                target.X = x == work.Left ? work.Right - w : work.Left;
         }
         _edgeTab.Visible = folded;
         if (Bounds != target) Bounds = target;
@@ -964,32 +1039,39 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
         if (!_tracking || IsDisposed) return false;
         // 方案窗独立接收输入；在入口请求结束前不跟随、显示或置顶伴随窗。
         if (_buildEntryTask != null) return false;
-        if (_hoverOnly)
-        {
-            if (_hoveredCell == null) return false;
-            if (_hideAfter != 0)
-            {
-                // 跨越客户端和桌面窗口时，浏览器提前发出移出事件。鼠标在卡片内时保留当前高亮。
-                long now = Environment.TickCount64;
-                if (Visible && Bounds.Contains(Cursor.Position)) _hideAfter = now + HoverGraceMs;
-                else if (now >= _hideAfter)
-                {
-                    HideCompanion();
-                    return false;
-                }
-            }
-        }
-        else if (_companionDismissed) return false;
+        bool showPanel = _hoverOnly ? _hoveredCell.HasValue : !_companionDismissed;
+        if (!showPanel && _benchWindow == null) return false;
         Rectangle? client = _clientBounds();
         if (client == null)
         {
             RuntimeDiagnostics.Report("选人伴随窗", "等待窗口", "客户端窗口未找到、已隐藏、最小化或不在当前桌面");
+            HideBenchWindow();
             HideCompanion();
             return false;
         }
         var foreground = GetForegroundWindow();
         bool active = _clientWindow != IntPtr.Zero &&
             (foreground == _clientWindow || GetAncestor(foreground, 3 /* GA_ROOTOWNER */) == _clientWindow);
+        bool pinned = _clientTopMost();
+        if (_benchWindow is { IsDisposed: false } bar)
+        {
+            bar.Follow(client.Value, _benchEdge, _benchOffset);
+            bool opening = !bar.Visible;
+            if (opening) bar.Show();
+            SyncClientZOrder(bar, opening, active, pinned, ref _benchZOrder);
+        }
+        if (!showPanel) return false;
+        if (_hoverOnly && _hideAfter != 0)
+        {
+            // 跨越客户端和桌面窗口时，浏览器提前发出移出事件。鼠标在卡片内时保留当前高亮。
+            long now = Environment.TickCount64;
+            if (Visible && Bounds.Contains(Cursor.Position)) _hideAfter = now + HoverGraceMs;
+            else if (now >= _hideAfter)
+            {
+                HideCompanion();
+                return false;
+            }
+        }
         if (_hoverOnly && _clientWindow != IntPtr.Zero && !active)
         {
             HideCompanion();
@@ -998,9 +1080,17 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
         FollowClient(client.Value);
         bool showing = !Visible;
         if (showing) Show();
-        SyncClientZOrder(showing, active);
+        SyncClientZOrder(this, showing, active, pinned, ref _panelZOrder);
         RuntimeDiagnostics.Report("选人伴随窗", "已显示", "已定位客户端窗口并显示队友面板");
         return true;
+    }
+
+    private void HideBenchWindow()
+    {
+        _benchZOrder = default;
+        if (_benchWindow is not { IsDisposed: false } bar) return;
+        if (bar.Visible) bar.Hide();
+        if (bar.TopMost) bar.TopMost = false;
     }
 
     private void HideCompanion()
@@ -1008,7 +1098,7 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
         _hoveredCell = null;
         _hideAfter = 0;
         _timer.Interval = 150;
-        _clientWasForeground = _clientWasPinned = false;
+        _panelZOrder = default;
         if (Visible) Hide();
         if (TopMost)
         {
@@ -1017,34 +1107,33 @@ internal sealed class ChampSelectCompanionForm : BorderlessAntdWindow, IThemeAwa
         }
     }
 
-    private void SyncClientZOrder(bool showing, bool active)
+    private void SyncClientZOrder(Form window, bool showing, bool active, bool pinned,
+        ref (bool Active, bool Pinned) previousState)
     {
         // 切回客户端通常只会激活它，并不会设置 WS_EX_TOPMOST。
-        bool pinned = _clientTopMost();
         bool onTop = active || pinned;
-        bool changed = TopMost != onTop;
-        if (changed) TopMost = onTop;
+        bool changed = window.TopMost != onTop;
+        if (changed) window.TopMost = onTop;
 
         // 同为置顶窗口时，客户端重新激活也可能遮住展开面板或边缘入口。
         // 仅在层级变化时提升自己的窗口，保留客户端的键盘焦点。
         const uint flags = 0x0001 | 0x0002 | 0x0010 | 0x0200; // NOSIZE | NOMOVE | NOACTIVATE | NOOWNERZORDER
         const uint previous = 3; // GW_HWNDPREV
-        bool raised = (active && !_clientWasForeground) || (pinned && !_clientWasPinned);
-        if (onTop && (!IsClientWindowTopMost(Handle) || (raised && !changed) ||
-            (pinned && _clientWindow != IntPtr.Zero && GetWindow(Handle, previous) == _clientWindow)))
+        bool raised = (active && !previousState.Active) || (pinned && !previousState.Pinned);
+        if (onTop && (!IsClientWindowTopMost(window.Handle) || (raised && !changed) ||
+            (pinned && _clientWindow != IntPtr.Zero && GetWindow(window.Handle, previous) == _clientWindow)))
         {
-            SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, flags);
+            SetWindowPos(window.Handle, new IntPtr(-1), 0, 0, 0, 0, flags);
         }
         else if (!onTop && (changed || showing) && _clientWindow != IntPtr.Zero)
         {
             // 取消置顶会把窗口放到普通窗口最前面。切出时将其还原到客户端上方，避免挡住新应用。
             var aboveClient = GetWindow(_clientWindow, previous);
-            if (aboveClient != IntPtr.Zero && aboveClient != Handle && !IsClientWindowTopMost(aboveClient))
-                SetWindowPos(Handle, aboveClient, 0, 0, 0, 0, flags);
+            if (aboveClient != IntPtr.Zero && aboveClient != window.Handle && !IsClientWindowTopMost(aboveClient))
+                SetWindowPos(window.Handle, aboveClient, 0, 0, 0, 0, flags);
         }
-        _clientWasForeground = active;
-        _clientWasPinned = pinned;
-        if (changed) UpdatePinStatus();
+        previousState = (active, pinned);
+        if (changed && window == this) UpdatePinStatus();
     }
 
     private void UpdatePinStatus()

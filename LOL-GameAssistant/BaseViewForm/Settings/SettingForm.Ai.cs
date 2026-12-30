@@ -13,6 +13,15 @@ namespace LOL_GameAssistant.BaseViewForm
         private const string DraftBenchTip = "在普通和海克斯大乱斗的备战席上显示英雄标记，保留原有交换操作和冷却时间。";
         private const string DraftPriorityTip = "按“对局自动化”中的大乱斗备战席优先级标记英雄，无需开启自动交换。";
         private const string DraftFallbackTip = "Pengu 不可用时，保留原伴随窗的符文装备、队友战绩和备战席功能。上方的客户端选项只对 Pengu 生效。";
+        private const string DraftDockTip = "默认在兼容伴随窗内换人。选择客户端的一边后，普通和海克斯大乱斗选人时会显示独立换人栏。拖动后松开即可吸附并记住相对位置。";
+        private static readonly (string Side, string Caption)[] BenchDockOptions =
+        [
+            (BenchDock.Embedded, "伴随窗内"),
+            (BenchDock.Top, "上方"),
+            (BenchDock.Bottom, "下方"),
+            (BenchDock.Left, "左侧"),
+            (BenchDock.Right, "右侧")
+        ];
 
         /// <summary>创建 AI 服务、模型及推荐显示设置区域。</summary>
         private Control CreateAiSegment()
@@ -106,6 +115,7 @@ namespace LOL_GameAssistant.BaseViewForm
             AddSegmentRow(selection, 6, "大乱斗：", _champSelectBenchEnhanced, DraftBenchTip);
             AddSegmentRow(selection, 7, "备战席标记：", _champSelectBenchPriorityHighlight, DraftPriorityTip);
             AddSegmentRow(selection, 8, "兼容模式：", _champSelectCompanionFallbackEnabled, DraftFallbackTip);
+            AddSegmentRow(selection, 9, "大乱斗快捷换人位置：", _champSelectBenchDock, DraftDockTip);
             selection.ResumeLayout(false);
 
             var battle = CreateAiSettingsCard(content, "aiBattleCard", "局内对局信息面板");
@@ -256,6 +266,46 @@ namespace LOL_GameAssistant.BaseViewForm
                 _config.Ai.TryGetSafeBaseUri(out var aiUri, out _) && aiUri!.Scheme == Uri.UriSchemeHttp
                     ? "设置已保存。本机 HTTP 连接未加密，请只连接可信服务。"
                     : "设置已保存");
+        }
+
+        private void RefreshBenchDockOptions()
+        {
+            bool loading = _isLoading;
+            _isLoading = true;
+            try
+            {
+                _champSelectBenchDock.AccessibleName = UiLanguage.T("大乱斗快捷换人位置：");
+                _champSelectBenchDock.SelectedIndex = -1;
+                _champSelectBenchDock.Items.Clear();
+                foreach (var option in BenchDockOptions)
+                    _champSelectBenchDock.Items.Add(UiLanguage.T(option.Caption));
+                SyncBenchDock(_config);
+            }
+            finally { _isLoading = loading; }
+        }
+
+        /// <summary>换人栏拖动后同步已打开的设置页，先更新配置以免触发重新居中。</summary>
+        internal void SyncBenchDock(AssistantSettings settings)
+        {
+            if (IsDisposed || _champSelectBenchDock.IsDisposed) return;
+            _config.ChampSelectBenchDock = BenchDock.Normalize(settings.ChampSelectBenchDock);
+            _config.ChampSelectBenchDockOffset = BenchDock.NormalizeOffset(settings.ChampSelectBenchDockOffset);
+            _champSelectBenchDock.SelectedIndex = Array.FindIndex(BenchDockOptions, o => o.Side == _config.ChampSelectBenchDock);
+        }
+
+        private void SaveBenchDockSelection()
+        {
+            int index = _champSelectBenchDock.SelectedIndex;
+            if (_isLoading || index < 0 || index >= BenchDockOptions.Length) return;
+            string side = BenchDockOptions[index].Side;
+            if (_config.ChampSelectBenchDock == side) return;
+            // 位置与快捷键无关，旧配置中的热键冲突不应阻止换人栏换边。
+            if (!PersistValue(settings =>
+                {
+                    settings.ChampSelectBenchDock = side;
+                    settings.ChampSelectBenchDockOffset = BenchDock.Center;
+                }, validateHotkeys: false))
+                SyncBenchDock(_config);
         }
 
         /// <summary>将浮窗位置配置转换为界面选项索引。</summary>

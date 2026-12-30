@@ -26,7 +26,8 @@ internal sealed class OverlayManager : IDisposable
         var next = (Battle: game && settings.BattleOverlayEnabled, Mayhem: game && settings.MayhemOverlayEnabled,
             Auto: settings.MayhemAutoScanEnabled, Draft: phase == GameFlowPhase.ChampSelect && settings.ChampSelectCompanionEnabled &&
                 (settings.ChampSelectRuneButtonEnabled || settings.ChampSelectTeamHoverEnabled ||
-                 settings.ChampSelectBenchEnhanced || settings.ChampSelectCompanionFallbackEnabled),
+                 settings.ChampSelectBenchEnhanced || settings.ChampSelectCompanionFallbackEnabled ||
+                 BenchDock.IsDetached(settings.ChampSelectBenchDock)),
             HighPerformance: settings.HighPerformanceEnabled);
         if (next.Draft) ConfigureDraft(settings);
         if (next == _active) return;
@@ -55,6 +56,7 @@ internal sealed class OverlayManager : IDisposable
     {
         var window = _draft ??= new();
         window.HighPerformance = settings.HighPerformanceEnabled;
+        window.SetBenchDock(settings.ChampSelectBenchDock, settings.ChampSelectBenchDockOffset);
         window.SetTeamHoverEnabled(settings.ChampSelectTeamHoverEnabled);
         int[] priority = settings.ChampSelectBenchEnhanced && settings.ChampSelectBenchPriorityHighlight
             ? settings.AramBenchPriorityChampions.Select(AppCompositionRoot.ChampionCatalog.FindIdByDisplayName)
@@ -77,6 +79,8 @@ internal sealed class OverlayManager : IDisposable
             window.SetHoverMode(true);
             window.SetHoveredCell(null);
         }
+        // 仅开启独立换人条时，选人快照已经足够，无需启动插件桥接。
+        if (!config.RuneButton && !config.TeamHover && !config.Bench && !_allowFallback) return;
         long hoverSeq = 0, buildSeq = 0;
         bool fallback = false;
         IProgress<PenguDraftBridge.Status> progress = new Progress<PenguDraftBridge.Status>(state =>

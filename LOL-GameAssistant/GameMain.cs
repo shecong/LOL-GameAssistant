@@ -365,6 +365,8 @@ namespace LOL_GameAssistant
                 ConfigureQuickShoutHotkeys(config);
             }
             if (performanceChanged || changes.HasFlag(SettingsChange.Overlays)) _overlays.Apply(gameFlowPhase, config);
+            if (changes.HasFlag(SettingsChange.Overlays) && _settingForm is { IsDisposed: false })
+                _settingForm.SyncBenchDock(config);
             if (changes.HasFlag(SettingsChange.Refresh))
                 liveGameForm.ConfigureAutoRefresh(config.AutoRefresh, config.AutoRefreshIntervalSeconds);
             if (_startupCompleted && changes.HasFlag(SettingsChange.Rating))

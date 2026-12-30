@@ -156,6 +156,8 @@ public sealed class AssistantSettings
     public bool ChampSelectTeamHoverEnabled { get; set; } = true;
     public bool ChampSelectBenchEnhanced { get; set; } = true;
     public bool ChampSelectBenchPriorityHighlight { get; set; } = true;
+    public string ChampSelectBenchDock { get; set; } = BenchDock.Embedded;
+    public int ChampSelectBenchDockOffset { get; set; } = BenchDock.Center;
     public bool ChampSelectCompanionFallbackEnabled { get; set; } = true;
     public bool EnemyJungleRouteEnabled { get; set; }
     public string EnemyJungleRouteHotkey { get; set; } = "F10";
@@ -180,6 +182,8 @@ public sealed class AssistantSettings
     public void Normalize()
     {
         Ai ??= new CloudAiSettings();
+        ChampSelectBenchDock = BenchDock.Normalize(ChampSelectBenchDock);
+        ChampSelectBenchDockOffset = BenchDock.NormalizeOffset(ChampSelectBenchDockOffset);
         ThemeMode = ThemeMode is "Light" or "Dark" or "System" ? ThemeMode : "System";
         WallpaperId ??= "";
         WallpaperName ??= "";

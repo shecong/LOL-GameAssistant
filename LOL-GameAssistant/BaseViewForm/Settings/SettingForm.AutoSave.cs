@@ -83,12 +83,15 @@ public partial class SettingForm
         _overlayOffsetX.ValueChanged += (_, _) => PersistValue(s => s.Ai.RecommendationOverlayOffsetX = (int)_overlayOffsetX.Value);
         _overlayOffsetY.ValueChanged += (_, _) => PersistValue(s => s.Ai.RecommendationOverlayOffsetY = (int)_overlayOffsetY.Value);
         _overlayPosition.SelectedIndexChanged += (_, _) => PersistValue(s => s.Ai.RecommendationOverlayPosition = IndexToOverlayPosition(_overlayPosition.SelectedIndex));
+        _champSelectBenchDock.SelectedIndexChanged += (_, _) => SaveBenchDockSelection();
     }
 
     private static void SaveRecommendationReminder(AssistantSettings settings, bool enabled) =>
         settings.Ai.ShowRecommendationPopup = settings.Ai.RecommendationOverlayEnabled = enabled;
 
-    private bool PersistValue(Action<AssistantSettings> update)
+    private bool PersistValue(Action<AssistantSettings> update) => PersistValue(update, validateHotkeys: true);
+
+    private bool PersistValue(Action<AssistantSettings> update, bool validateHotkeys)
     {
         if (_isLoading || IsDisposed) return false;
         try
@@ -96,7 +99,8 @@ public partial class SettingForm
             var latest = _settingsStore.Update(settings =>
             {
                 update(settings);
-                if (WindowHoldController.HasGameHotkeyConflict(settings) || WindowHoldController.HasBattleOverlayHotkeyConflict(settings))
+                if (validateHotkeys && (WindowHoldController.HasGameHotkeyConflict(settings) ||
+                    WindowHoldController.HasBattleOverlayHotkeyConflict(settings)))
                     throw new InvalidOperationException("快捷键冲突，请更换按键。");
             });
             _config = latest;
