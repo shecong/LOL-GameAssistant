@@ -724,7 +724,7 @@ public sealed class SkinIntentAutoApply : IDisposable
                 return;
             }
             int sourceSlot = confirmed.GetValueOrDefault();
-            // 统一走 mod-tools 完整 mkoverlay（overlay-cache 按皮肤复用），不再走“英雄基座 + 增量 WadPatcher”。
+            // 统一走 mod-tools 完整 mkoverlay（overlay-cache 按皮肤复用）。
             // 原因：同一 chunk 可能同时存在于英雄 WAD 和地图/核心 WAD（例如提莫的
             // data/characters/teemomushroom/skins/skin0.bin 同时存在于 Teemo.wad.client 和 Map12.wad.client）。
             // 增量路径只改英雄 WAD 的 overlay，地图 overlay 仍留着上一个皮肤的压缩字节，

@@ -22,9 +22,6 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
     // _install serializes changes to the overlay owner, including ordinary manual presets.
     private int? _manualSlot;
     private volatile ICslolOverlaySession? _intentOverlay;
-    private volatile FileSkinEnvironmentSnapshot? _environment;
-    private volatile FileSkinModePlan? _modePlan;
-    private volatile CslolApplyResult? _lastApplyResult;
 
     private static readonly string[] Components = ["Data/Skins/manifest.json",
         "Tools/Cslol/hashes.game.txt", "Tools/Cslol/mod-tools.exe", "Tools/Cslol/cslol-dll.dll"];
@@ -67,25 +64,6 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
     internal long StopVersion { get { lock (_state) return _revision; } }
     public IReadOnlyList<CslolSkinEntry> Catalog => _service?.Catalog ?? [];
     public string CatalogPatch => _service?.CatalogPatch ?? "";
-    public FileSkinEnvironmentSnapshot? LastEnvironment => _environment;
-    public FileSkinModePlan? ModePlan => _modePlan;
-    public FileSkinLoadReport? LastLoadReport => _service?.LastLoadReport;
-    public CslolApplyResult? LastApplyResult => _lastApplyResult;
-
-    public async Task<FileSkinEnvironmentSnapshot?> RefreshEnvironmentAsync(string gamePath, CancellationToken cancellationToken = default)
-    {
-        string? directory = FileSkinGamePath.Resolve(gamePath, null);
-        string root;
-        try { root = ResolveRoot(); }
-        catch (Exception error) when (CslolSkinService.IsResourceError(error) || error is ObjectDisposedException) { return null; }
-        var snapshot = await Task.Run(() => FileSkinEnvironmentProbe.Probe(directory, root, _work, _gameRunning()), cancellationToken)
-            .ConfigureAwait(false);
-        var plan = FileSkinModePlanner.Create(snapshot);
-        _environment = snapshot;
-        _modePlan = plan;
-        RuntimeDiagnostics.Report("游戏外换肤", "环境检测", $"{snapshot.StateText}；{plan.Summary}");
-        return snapshot;
-    }
     private CslolSkinService Service
     {
         get
@@ -119,17 +97,7 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
         var service = new CslolSkinService(Path.Combine(root, "Tools", "Cslol"),
             Path.Combine(root, "Data", "Skins", "skins.plskin"), Path.Combine(root, "Data", "Skins", "manifest.json"),
             validating ? Path.Combine(root, "validation") : _work, localLibraryDir: Directory.Exists(library) ? library : null,
-            memoryEnabled: _memoryEnabled, gameRunning: _gameRunning,
-            packageProviders: new IFileSkinPackageProvider[]
-            {
-                new LocalPatchPackageProvider(Path.Combine(_work, "local-patch-fantome")),
-                new PlskinV2PackageProvider(
-                    Path.Combine(root, "Data", "Skins", "skins.plskin"),
-                    Path.Combine(_work, "plskin-v2-cache")),
-                new OnlineFantomePackageProvider(
-                    Path.Combine(root, "Data", "Skins", "manifest.json"),
-                    Path.Combine(_work, "online-fantome-cache"))
-            });
+            memoryEnabled: _memoryEnabled, gameRunning: _gameRunning);
         service.StatusChanged += text =>
         {
             // 页面可能已经关闭，进程退出和资源核对仍需出现在已启用的运行诊断中。
@@ -149,9 +117,6 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
             _service = null;
             _manualSlot = null;
             _intentOverlay = null;
-            _environment = null;
-            _modePlan = null;
-            _lastApplyResult = null;
         }
         previous?.Dispose();
     }
@@ -233,9 +198,8 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
         bool ignoreConflict = false, CancellationToken cancellationToken = default) =>
         RunExclusiveAsync(async token =>
         {
-            if (await CheckGamePathAsync(gamePath, token).ConfigureAwait(false) is { } mismatch) { _lastApplyResult = mismatch; return mismatch; }
+            if (await CheckGamePathAsync(gamePath, token).ConfigureAwait(false) is { } mismatch) return mismatch;
             var result = await Service.ApplyAsync(gamePath, entries, ignoreConflict, token).ConfigureAwait(false);
-            _lastApplyResult = result;
             if (result.Ok) { _manualSlot = null; _intentOverlay = null; }
             return result;
         }, Stopped(), cancellationToken);
@@ -244,31 +208,10 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
         CancellationToken cancellationToken = default) =>
         RunExclusiveAsync(async token =>
         {
-            if (await CheckGamePathAsync(gamePath, token).ConfigureAwait(false) is { } mismatch) { _lastApplyResult = mismatch; return mismatch; }
+            if (await CheckGamePathAsync(gamePath, token).ConfigureAwait(false) is { } mismatch) return mismatch;
             var result = await Service.ApplyForSlotAsync(gamePath, target, sourceSlot, token).ConfigureAwait(false);
-            _lastApplyResult = result;
             if (result.Ok) { _manualSlot = sourceSlot; _intentOverlay = null; }
             return result;
-        }, Stopped(), cancellationToken);
-
-    public Task<CslolApplyResult?> ApplyChampionBaseAsync(string gamePath, CslolSkinEntry entry,
-        CancellationToken cancellationToken = default) =>
-        RunExclusiveAsync<CslolApplyResult?>(async token =>
-        {
-            if (!IsAvailable || CslolSkinService.ResolveGameDirectory(gamePath) == null) return null;
-            if (await CheckGamePathAsync(gamePath, token).ConfigureAwait(false) is { } mismatch) { _lastApplyResult = mismatch; return mismatch; }
-            var result = await Service.ApplyChampionBaseAsync(gamePath, entry, token).ConfigureAwait(false);
-            if (result?.Ok == true) { _manualSlot = null; _intentOverlay = null; }
-            return result;
-        }, Stopped(), cancellationToken);
-
-    public Task<CslolApplyResult?> EnsureBaseAsync(string gamePath, CslolSkinEntry entry,
-        CancellationToken cancellationToken = default) =>
-        RunExclusiveAsync<CslolApplyResult?>(async token =>
-        {
-            if (!IsAvailable || CslolSkinService.ResolveGameDirectory(gamePath) == null) return null;
-            if (await CheckGamePathAsync(gamePath, token).ConfigureAwait(false) is { } mismatch) return mismatch;
-            return await Service.EnsureBaseAsync(gamePath, entry, token).ConfigureAwait(false);
         }, Stopped(), cancellationToken);
 
     public Task<CslolApplyResult> ApplyFromIntentAsync(string gamePath, CslolSkinEntry target,
@@ -294,7 +237,6 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
                 var applied = sourceSlot == 0
                     ? await Service.ApplyAsync(gamePath, [target], cancellationToken: token).ConfigureAwait(false)
                     : await Service.ApplyForSlotAsync(gamePath, target, sourceSlot, token).ConfigureAwait(false);
-                _lastApplyResult = applied;
                 return applied;
             }
             finally
@@ -352,11 +294,6 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
         Service.ClearOverlayCache();
     }
 
-    public Task<bool> PrewarmAsync(string gamePath, IReadOnlyList<CslolSkinEntry> entries, CancellationToken cancellationToken = default) =>
-        RunExclusiveAsync(token => _service?.PrewarmAsync(gamePath, entries, token) ?? Task.FromResult(false), false, cancellationToken);
-
-    // Do not expose the experimental WAD rewrite (or its prewarm) through the production service.
-
     public Task ImportResourcesAsync(string archive, CancellationToken token = default) => ImportCoreAsync(archive, null, token);
 
     private async Task ImportCoreAsync(string archive, FileSkinResourceRelease? release, CancellationToken token)
@@ -369,7 +306,7 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
             if (_gameRunning() || IsRunning) throw new InvalidOperationException("请先退出对局并停止文件换肤，再安装资源。");
             Directory.CreateDirectory(_cache);
             await using var lease = new FileStream(Path.Combine(_cache, "install.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
-            using var resources = CslolSkinService.OpenLibraryLease(_work, exclusive: true);
+            using var resources = CslolSkinService.OpenOperationLease(_work, exclusive: true);
             using var zip = ZipFile.OpenRead(archive);
             if (zip.Entries.Count > Allowed.Count + 1) throw new InvalidDataException("资源包包含额外文件。");
             var indexEntry = zip.GetEntry("resource-files.json") ?? throw new InvalidDataException("资源包缺少校验清单。");
@@ -459,9 +396,7 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
         {
             try
             {
-                return File.Exists(Path.Combine(_work, "verified-packs", "selection.json")) ||
-                    (Directory.Exists(_cache) && ManagedInstallDirectories().Any()) ||
-                    HasLocalPackages();
+                return Directory.Exists(_cache) && ManagedInstallDirectories().Any();
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
         }
@@ -477,55 +412,35 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
             {
                 if (_gameRunning() || IsRunning)
                     throw new InvalidOperationException("请退出对局并停止文件换肤后再卸载皮肤包。");
-                string library = Path.Combine(_work, "verified-packs");
                 EnsureRegularPath(_cache);
-                EnsureRegularPath(library);
                 Directory.CreateDirectory(_cache);
-                Directory.CreateDirectory(library);
                 string installLock = Path.Combine(_cache, "install.lock");
-                string buildLock = Path.Combine(library, "build.lock");
                 EnsureRegularPath(installLock);
-                EnsureRegularPath(buildLock);
                 await using var lease = new FileStream(installLock, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
-                await using var build = File.Open(buildLock, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+                using var resources = CslolSkinService.OpenOperationLease(_work, exclusive: true);
                 var downloads = ManagedInstallDirectories().Select(dir => Path.Combine(dir, "Data", "Skins", "skins.plskin")).ToArray();
                 foreach (var path in downloads) EnsureRegularPath(path);
-                var local = new List<string>();
-                long last = Environment.TickCount64;
-                progress?.Report(new(0, 0, "扫描皮肤包"));
-                foreach (string file in LocalPackFiles(token))
+                int total = downloads.Length;
+                progress?.Report(new(0, total, "扫描皮肤包"));
+                if (total == 0)
                 {
-                    local.Add(file);
-                    if (Environment.TickCount64 - last < 150) continue;
-                    last = Environment.TickCount64;
-                    progress?.Report(new(local.Count, 0, "扫描皮肤包"));
+                    StatusChanged?.Invoke("没有可卸载的皮肤包。");
+                    return;
                 }
-                int total = downloads.Length + local.Count + local.Select(Path.GetDirectoryName).Distinct(StringComparer.OrdinalIgnoreCase).Count();
                 int done = 0;
-                var sync = new object();
-                void Advance(int count)
-                {
-                    lock (sync)
-                    {
-                        done += count;
-                        if (done != total && Environment.TickCount64 - last < 150) return;
-                        last = Environment.TickCount64;
-                        progress?.Report(new(done, total, done < downloads.Length + local.Count ? "删除皮肤包" : "清理空目录"));
-                    }
-                }
-                string selection = Path.Combine(library, "selection.json");
-                EnsureRegularPath(selection);
                 token.ThrowIfCancellationRequested();
                 if (_gameRunning() || IsRunning)
                     throw new InvalidOperationException("请退出对局并停止文件换肤后再卸载皮肤包。");
                 ResetService();
-                // Keep current.txt, component paths and reports; only unpublish the generated library.
-                File.Delete(selection);
                 progress?.Report(new(0, total, "删除皮肤包"));
-                foreach (string path in downloads) { File.Delete(path); Advance(1); }
-                try { PackAudit.DeletePacks(local, Advance); }
-                catch (AggregateException error) { throw new IOException(error.GetBaseException().Message, error); }
-                StatusChanged?.Invoke("已卸载皮肤包，生成工具和索引已保留。");
+                foreach (string path in downloads)
+                {
+                    token.ThrowIfCancellationRequested();
+                    File.Delete(path);
+                    done++;
+                    progress?.Report(new(done, total, "删除皮肤包"));
+                }
+                StatusChanged?.Invoke("已卸载皮肤包，工具和索引已保留。");
             }
             finally { _install.Release(); }
         }
@@ -544,46 +459,6 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
         for (string? part = Path.GetFullPath(path); part != null; part = Path.GetDirectoryName(part))
             if ((File.Exists(part) || Directory.Exists(part)) && (File.GetAttributes(part) & FileAttributes.ReparsePoint) != 0)
                 throw new IOException("资源目录或文件包含链接，无法操作：" + part);
-    }
-
-    private bool HasLocalPackages()
-    {
-        // The button is queried on the UI thread. Avoid rescanning every historical release.
-        foreach (string root in new[] { Path.Combine(_work, "local-packs"), Path.Combine(_work, "verified-packs", "cache") })
-        {
-            if (!Directory.Exists(root)) continue;
-            EnsureRegularPath(root);
-            var options = new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 2,
-                AttributesToSkip = FileAttributes.ReparsePoint };
-            if (Directory.EnumerateFiles(root, "*.wad.client", options).Any()) return true;
-        }
-        return false;
-    }
-
-    private IEnumerable<string> LocalPackFiles(CancellationToken token)
-    {
-        string library = Path.Combine(_work, "verified-packs");
-        var versions = PackAudit.PlainFolders(library)
-            .Where(dir => PackAudit.IsVersion(dir.Name) && File.Exists(Path.Combine(dir.FullName, "version.json")))
-            .Select(dir => dir.FullName);
-        foreach (string root in versions.Prepend(Path.Combine(_work, "local-packs")))
-        {
-            EnsureRegularPath(root);
-            foreach (string path in PackAudit.PackFiles(root, token)) yield return path;
-        }
-        foreach (var cache in PackAudit.PlainFolders(Path.Combine(library, "cache")))
-        {
-            if (cache.Name.Length != 64 || !cache.Name.All(Uri.IsHexDigit)) continue;
-            foreach (var file in cache.EnumerateFiles("*.wad.client*"))
-            {
-                token.ThrowIfCancellationRequested();
-                int dot = file.Name.IndexOf('.');
-                if (dot <= 0 || !file.Name[..dot].All(char.IsAsciiDigit) ||
-                    file.Name[dot..] is not (".wad.client" or ".wad.client.json")) continue;
-                PackAudit.RejectLink(file);
-                yield return file.FullName;
-            }
-        }
     }
 
     private void CleanupVersions(string current, string previous)
@@ -628,7 +503,7 @@ public sealed class OptionalCslolSkinService : ICslolSkinService, IFileSkinResou
         catch (Exception error) when (error is IOException or JsonException or UnauthorizedAccessException) { }
         bool available = IsAvailable;
         if (!available && Components.All(path => File.Exists(Path.Combine(root, path))))
-            return new(release, "已保留生成组件，可直接生成皮肤包", true, online, message);
+            return new(release, "已保留换肤组件，可重新下载或导入皮肤资源", true, online, message);
         return new(release, installed?.Version ?? (available ? "已有资源（版本未知）" : "未安装"),
             !available || !string.Equals(installed?.Sha256, release.Sha256, StringComparison.OrdinalIgnoreCase), online, message);
     }

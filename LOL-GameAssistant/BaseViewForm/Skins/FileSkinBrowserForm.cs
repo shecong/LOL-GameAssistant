@@ -3,8 +3,6 @@ using LOL_GameAssistant.Application.Skins;
 using LOL_GameAssistant.Domain.Skins;
 using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Infrastructure.Skins;
-using System.Diagnostics;
-using System.Text;
 
 namespace LOL_GameAssistant.BaseViewForm;
 
@@ -18,9 +16,6 @@ public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
     private readonly IApplicationSettingsStore _settings;
     private readonly IFileSkinPreferencesStore _store;
     private readonly IFileSkinArtworkService _artwork;
-    private readonly AntdUI.Progress _taskProgress = new() { Name = "FileSkinTaskProgress", Dock = DockStyle.Fill, Height = 12, UseSystemText = false, Animation = 0 };
-    private DateTime _taskStart = DateTime.UtcNow;
-    private string _taskEta = "";
     private readonly Func<bool> _gameRunning;
     private readonly Func<int, CancellationToken, Task<int?>>? _readConfirmedSlot;
     private readonly FileSkinBrowserModel _model = new();
@@ -31,8 +26,7 @@ public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
     private readonly CancellationTokenSource _lifetime = new();
     private CancellationTokenSource? _cardsRequest, _heroesRequest, _applyRequest, _catalogRequest;
     private bool _prefetchArt;
-    private readonly List<Control> _resourceActions = [];
-    private bool IsIdle => !_busy && !_switching && _packTask is null && !_disposing;
+    private bool IsIdle => !_busy && !_switching && !_disposing;
     private string? _gameNotice;
     private readonly AntdUI.Input _path = new() { Name = "FileSkinGamePath", Dock = DockStyle.Fill, PlaceholderText = "选择英雄联盟 Game 目录" };
     private readonly AntdUI.Input _heroQuery = new() { Name = "FileSkinHeroSearch", Dock = DockStyle.Top, Height = 44, PlaceholderText = "英雄 · 中文 / 拼音 / 首字母 / 英文" };
@@ -40,21 +34,6 @@ public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
     private readonly AntdUI.Input _query = new() { Name = "FileSkinSearch", Dock = DockStyle.Fill, PlaceholderText = "在当前英雄中搜索皮肤…" };
     private readonly AntdUI.Select _filter = new() { Name = "FileSkinFilter", Width = 140, Height = 42, List = true };
     private readonly AntdUI.Label _status = new() { Name = "FileSkinStatus", Dock = DockStyle.Top, Height = 27, Text = "加载本地皮肤资源…", TextMultiLine = false, AutoEllipsis = true };
-    private readonly AntdUI.Label _modeLabel = new() { Name = "FileSkinModeLabel", Dock = DockStyle.Top, Height = 24, Text = "环境检测中…", TextMultiLine = false, AutoEllipsis = true };
-    private readonly Panel _loadPanel = new() { Name = "FileSkinLoadPanel", Dock = DockStyle.Top, Height = 96, Visible = false, Padding = new Padding(12, 0, 12, 4) };
-    private readonly Panel _loadTop = new() { Dock = DockStyle.Top, Height = 25 };
-    private readonly AntdUI.Label _loadSummary = new() { Dock = DockStyle.Fill, TextMultiLine = false, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Text = "尚未加载皮肤" };
-    private readonly AntdUI.Label _loadPage = new() { Dock = DockStyle.Right, Width = 54, TextAlign = ContentAlignment.MiddleCenter, Text = "0 / 0" };
-    private readonly AntdUI.Button _loadNext = new() { Dock = DockStyle.Right, Width = 32, Height = 24, Text = "›" };
-    private readonly AntdUI.Button _loadPrev = new() { Dock = DockStyle.Right, Width = 32, Height = 24, Text = "‹" };
-    private readonly FlowLayoutPanel _loadFlow = new() { Name = "FileSkinLoadFlow", Dock = DockStyle.Fill, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, AutoScroll = true, Padding = new Padding(0, 2, 0, 2) };
-    private readonly AntdUI.Input _loadDebug = new()
-    {
-        Name = "FileSkinLoadDebug", AccessibleName = UiLanguage.IsEnglish ? "Skin load log" : "皮肤加载日志",
-        Dock = DockStyle.Bottom, Height = 58,
-        Visible = false, Font = new Font(UiMetrics.FontFamily, 8), Multiline = true, ReadOnly = true, AutoScroll = true
-    };
-    private string _loadSnapshot = "";
     private readonly AntdUI.Label _count = new() { Name = "FileSkinCount", Dock = DockStyle.Top, Height = 30 };
     private readonly FlowLayoutPanel _heroes = new() { Name = "FileSkinHeroes", Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(6) };
     private readonly FlowLayoutPanel _cards = new() { Name = "FileSkinCards", Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(12, 4, 4, 12) };
@@ -164,7 +143,6 @@ public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
         {
             SyncEnabled();
             UpdateControls();
-            SyncLoadFlow();
             if (_catalogRefreshPending && IsIdle) await LoadCatalogAsync();
         };
         _watch.Start();
@@ -206,19 +184,7 @@ public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
         var pagination = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(12, 4, 12, 4) };
         pagination.Controls.AddRange([_next, _pageLabel, _previous]);
         _count.Padding = new Padding(12, 0, 0, 0);
-        _loadSummary.Dock = DockStyle.Fill;
-        _loadTop.Controls.Add(_loadSummary);
-        _loadTop.Controls.Add(_loadPage);
-        _loadTop.Controls.Add(_loadNext);
-        _loadTop.Controls.Add(_loadPrev);
-        _loadFlow.Scroll += (_, _) => UpdateLoadPage();
-        _loadFlow.Resize += (_, _) => UpdateLoadPage();
-        _loadPrev.Click += (_, _) => ScrollLoadFlow(-220);
-        _loadNext.Click += (_, _) => ScrollLoadFlow(220);
-        _loadPanel.Controls.Add(_loadDebug);
-        _loadPanel.Controls.Add(_loadFlow);
-        _loadPanel.Controls.Add(_loadTop);
-        gallery.Controls.AddRange([_cards, pagination, _loadPanel, _count]);
+        gallery.Controls.AddRange([_cards, pagination, _count]);
         _body.Controls.Add(sidebar, 0, 0); _body.Controls.Add(gallery, 1, 0);
 
         var footer = new Panel { Name = "FileSkinFooter", Dock = DockStyle.Bottom, Height = 72, Padding = new Padding(12, 3, 12, 3) };
@@ -334,56 +300,8 @@ public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
             manage.Click += (_, _) => DownloadCenterForm.TryOpen(this, DownloadCategory.FileSkins);
             AddRow(nextRow++, 36, manage);
         }
-        var generate = new AntdUI.Button { Name = "FileSkinGeneratePacks", Text = "生成 / 更新皮肤包", Dock = DockStyle.Fill };
-        generate.Click += async (_, _) => await GenerateSkinPacksAsync();
-        var cancel = new AntdUI.Button { Text = "取消生成" };
-        cancel.Click += (_, _) => _packTask?.Cancel();
-        AddRow(nextRow++, 36, generate, cancel);
-        var verify = new AntdUI.Button { Text = "重新验证全部" };
-        verify.Click += async (_, _) => await GenerateSkinPacksAsync(force: true);
-        var retry = new AntdUI.Button { Text = "重试失败项" };
-        retry.Click += async (_, _) => await GenerateSkinPacksAsync();
-        AddRow(nextRow++, 36, verify, retry);
-        var rebuild = new AntdUI.Button { Text = "重建所选英雄" };
-        rebuild.Click += async (_, _) =>
-        {
-            if (_champion == null) { _status.Text = "请先选择一个英雄"; return; }
-            await GenerateSkinPacksAsync(champion: _champion);
-        };
-        var restore = new AntdUI.Button { Text = "恢复上一版本" };
-        restore.Click += async (_, _) =>
-        {
-            if (!CanMaintainResources()) return;
-            try
-            {
-                PackAudit.Rollback();
-                if (await RefreshCatalogAsync(resetSelection: true) && !_disposing)
-                    _status.Text = "已切换到上一版本，请重新选择皮肤";
-            }
-            catch (Exception e) { _status.Text = e.Message; }
-        };
-        AddRow(nextRow++, 36, rebuild, restore);
-        void OpenReport(string? file)
-        {
-            try
-            {
-                string dir = SkinPackTooling.LocalPacksDirectory;
-                Process.Start(new ProcessStartInfo(file == null ? dir : Path.Combine(dir, file)) { UseShellExecute = true });
-            }
-            catch (Exception e) { _status.Text = e.Message; }
-        }
-        var report = new AntdUI.Button { Text = "查看验证报告" };
-        report.Click += (_, _) => OpenReport("review.tsv");
-        var folder = new AntdUI.Button { Text = "打开资源目录" };
-        folder.Click += (_, _) => OpenReport(null);
-        AddRow(nextRow++, 36, report, folder);
-        var cleanup = new AntdUI.Button { Name = "FileSkinCleanupHistory", Text = "清理历史垃圾", Dock = DockStyle.Fill };
-        cleanup.Click += async (_, _) => await CleanupHistoryAsync();
-        _resourceActions.AddRange([generate, verify, retry, rebuild, restore, cleanup]);
-        AddRow(nextRow++, 36, cleanup);
-        AddRow(nextRow++, 14, _taskProgress);
         header.Controls.AddRange([tools, _resourceToggle]);
-        header.Controls.AddRange([_status, _modeLabel, toggleRow, title]);
+        header.Controls.AddRange([_status, toggleRow, title]);
         return header;
     }
 
@@ -449,7 +367,7 @@ public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
 
     internal Task LoadCatalogAsync() => RefreshCatalogAsync();
 
-    private async Task<bool> RefreshCatalogAsync(bool resetSelection = false, CancellationToken remoteToken = default)
+    private async Task<bool> RefreshCatalogAsync(CancellationToken remoteToken = default)
     {
         remoteToken.ThrowIfCancellationRequested();
         if (_busy || _disposing) return false;
@@ -465,7 +383,6 @@ public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
             var entries = await Task.Run(() => _files.LoadCatalogAsync(request.Token), request.Token);
             request.Token.ThrowIfCancellationRequested();
             _preferences = _store.Load();
-            if (resetSelection) _model.Clear();
             _model.SetCatalog(entries);
             if (_champion is null || !entries.Any(e => e.ChampionKey == _champion))
                 _champion = entries.FirstOrDefault()?.ChampionKey;
@@ -475,8 +392,6 @@ public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
             RefreshSelection();
             RefreshPresets();
             _status.Text = $"本地资源 {_model.Catalog.Count:N0} 个 · 版本 {_files.CatalogPatch} · 应用后再进入游戏";
-            await UpdateEnvironmentLabelAsync(request.Token);
-            SyncLoadFlow();
             return true;
         }
         catch (Exception error)
@@ -489,7 +404,7 @@ public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
             FilterCards();
             RefreshSelection();
             string message = error is OperationCanceledException ? "已取消加载资源" : "资源加载失败：" + error.Message;
-            _status.Text = resetSelection ? $"回退后{message}，请刷新资源。" : message;
+            _status.Text = message;
             return false;
         }
         finally
@@ -498,122 +413,6 @@ public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
             _busy = false;
             if (!_disposing) UpdateControls();
         }
-    }
-
-    private async Task UpdateEnvironmentLabelAsync(CancellationToken token)
-    {
-        try
-        {
-            string? game = FileSkinGamePath.Resolve(_path.Text, null);
-            var snapshot = await _files.RefreshEnvironmentAsync(game ?? _path.Text, token).ConfigureAwait(true);
-            if (_disposing) return;
-            if (snapshot is null) { _modeLabel.Text = "环境检测不可用：当前资源服务不支持"; return; }
-            string plan = _files.ModePlan?.Summary ?? "";
-            _modeLabel.Text = $"环境：{snapshot.StateText} · 模式：{plan}";
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception error) when (!_disposing) { _modeLabel.Text = "环境检测失败：" + error.Message; }
-    }
-
-    private void SyncLoadFlow()
-    {
-        if (_disposing) return;
-        var report = _files.LastLoadReport;
-        var result = _files.LastApplyResult;
-        string snapshot = $"{report?.Sequence ?? 0}|{result?.Stage}|{result?.Ok}|{result?.Message}|{RuntimeDiagnostics.Enabled}";
-        if (snapshot == _loadSnapshot) return;
-        _loadSnapshot = snapshot;
-        if (report is null && result is null) { _loadPanel.Visible = false; return; }
-        _loadPanel.Visible = true;
-        _loadFlow.SuspendLayout();
-        try
-        {
-            foreach (Control control in _loadFlow.Controls.Cast<Control>().ToArray()) control.Dispose();
-            var steps = new List<FileSkinLoadStep>();
-            if (report is not null) steps.AddRange(report.Steps);
-            if (result is not null)
-            {
-                string title = result.Ok ? "⑤ 加载结果" : $"⑤ 失败（{result.Stage}）";
-                string value = result.Ok
-                    ? result.Stage == "waiting" ? "换肤进程已启动，等待进入游戏" : result.Message
-                    : result.Message;
-                var detail = new StringBuilder();
-                detail.AppendLine($"Stage={result.Stage}；Ok={result.Ok}");
-                detail.AppendLine("Message=" + result.Message);
-                if (result.RunoverlayPid is int pid) detail.AppendLine("PID=" + pid);
-                if (!string.IsNullOrEmpty(result.OverlayPath)) detail.AppendLine("Overlay=" + result.OverlayPath);
-                if (result.ResourceReview is { } review) detail.AppendLine("Review=" + review.Summary);
-                steps.Add(new FileSkinLoadStep(title, value, detail.ToString().TrimEnd(), result.Ok));
-            }
-            foreach (var step in steps) _loadFlow.Controls.Add(BuildLoadCard(step, report));
-            _loadSummary.Text = result is null ? report?.Summary ?? "等待加载"
-                : (result.Ok ? "成功 · " : "失败 · ") + (report?.Summary ?? result.Message);
-            bool debug = RuntimeDiagnostics.Enabled;
-            _loadDebug.Visible = debug;
-            _loadPanel.Height = debug ? 158 : 96;
-            if (debug)
-            {
-                var debugText = new StringBuilder();
-                if (result is not null) debugText.AppendLine($"[{result.Stage}] {(result.Ok ? "成功" : "失败")}：{result.Message}");
-                if (report is not null) debugText.AppendLine(report.DebugDetail);
-                debugText.AppendLine($"时间：{(report?.At ?? DateTime.Now):HH:mm:ss}");
-                _loadDebug.Text = debugText.ToString().TrimEnd();
-                _resourceTips.SetToolTip(_loadDebug, _loadDebug.Text);
-            }
-        }
-        finally { _loadFlow.ResumeLayout(true); }
-        UpdateLoadPage();
-        ScrollLoadFlow(100000);
-    }
-
-    private Control BuildLoadCard(FileSkinLoadStep step, FileSkinLoadReport? report)
-    {
-        var palette = UiTheme.Palette;
-        var card = new Panel
-        {
-            Width = 224, Height = 58, Margin = new Padding(0, 0, 8, 0), Padding = new Padding(8, 3, 8, 3),
-            BackColor = step.Ok ? palette.SurfaceMuted : Color.FromArgb(253, 236, 234), Cursor = Cursors.Hand
-        };
-        var title = new Label { Dock = DockStyle.Top, Height = 18, Text = step.Title, Font = new Font(UiMetrics.FontFamily, 8, FontStyle.Bold), AutoEllipsis = true };
-        var value = new Label { Dock = DockStyle.Fill, Text = step.Value, Font = new Font(UiMetrics.FontFamily, 8), AutoEllipsis = true };
-        void Show()
-        {
-            if (RuntimeDiagnostics.Enabled)
-            {
-                _loadDebug.Visible = true;
-                _loadPanel.Height = 158;
-                _loadDebug.Text = step.Title + "：" + step.Value + "\n" + step.Detail + (report is null ? "" : "\n---\n" + report.DebugDetail);
-                _resourceTips.SetToolTip(_loadDebug, _loadDebug.Text);
-            }
-            else _loadSummary.Text = step.Title + "：" + step.Value;
-        }
-        card.Click += (_, _) => Show();
-        title.Click += (_, _) => Show();
-        value.Click += (_, _) => Show();
-        card.Controls.Add(value);
-        card.Controls.Add(title);
-        return card;
-    }
-
-    private void ScrollLoadFlow(int delta)
-    {
-        int current = -_loadFlow.AutoScrollPosition.X;
-        int max = Math.Max(0, _loadFlow.DisplayRectangle.Width - _loadFlow.ClientSize.Width);
-        int target = Math.Clamp(current + delta, 0, max);
-        _loadFlow.AutoScrollPosition = new Point(target, 0);
-        UpdateLoadPage();
-    }
-
-    private void UpdateLoadPage()
-    {
-        int visible = Math.Max(1, _loadFlow.ClientSize.Width);
-        int total = Math.Max(1, _loadFlow.DisplayRectangle.Width);
-        int pages = Math.Max(1, (int)Math.Ceiling(total / (double)visible));
-        int current = -_loadFlow.AutoScrollPosition.X;
-        int page = Math.Min(pages, Math.Max(1, current / visible + 1));
-        _loadPage.Text = $"{page} / {pages}";
-        _loadPrev.Enabled = current > 0;
-        _loadNext.Enabled = page < pages;
     }
 
     private void RenderHeroes()
@@ -993,16 +792,8 @@ public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
         {
             if (_disposing) return false;
             _status.Text = "应用失败：" + error.Message;
-            if (RuntimeDiagnostics.Enabled)
-            {
-                _loadPanel.Visible = true;
-                _loadDebug.Visible = true;
-                _loadPanel.Height = 158;
-                _loadDebug.Text = $"应用异常：{error.GetType().Name}: {error.Message}\n{error.StackTrace}";
-                _resourceTips.SetToolTip(_loadDebug, _loadDebug.Text);
-            }
         }
-        finally { _applyRequest = null; _busy = false; if (!_disposing) { SyncLoadFlow(); UpdateControls(); } }
+        finally { _applyRequest = null; _busy = false; if (!_disposing) UpdateControls(); }
         return false;
     }
 
@@ -1030,7 +821,6 @@ public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
         _path.Enabled = IsIdle;
         _sourceSlot.Enabled = editable && !running;
         _clearCache.Enabled = IsIdle && !running && !overlay;
-        foreach (var action in _resourceActions) action.Enabled = _clearCache.Enabled;
         UpdateSlotButton();
 
         string? notice = !running ? null : !CslolSkinService.HasGameWindow()
@@ -1122,91 +912,6 @@ public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
         _count.BackColor = palette.SurfaceMuted;
         _status.ForeColor = palette.TextSecondary;
         foreach (var tile in _skinTiles.Keys.Concat(_heroTiles.Keys)) tile.ApplyTheme(palette);
-    }
-
-    /// <summary>调用共用工具增量生成全部英雄的皮肤包（逻辑在 <see cref="SkinPackTooling"/>）。</summary>
-    private CancellationTokenSource? _packTask;
-    private async Task GenerateSkinPacksAsync(bool force = false, string? champion = null)
-    {
-        if (!CanMaintainResources()) return;
-        using var task = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
-        _packTask = task;
-        UpdateControls();
-        _status.Text = "正在扫描本机游戏版本及关联资源…";
-        try
-        {
-            string game = SaveGamePath();
-            _taskStart = DateTime.UtcNow;
-            _taskEta = "计算中…";
-            int code = await SkinPackTooling.GenerateAsync(line =>
-            {
-                if (_disposing) return;
-                try { BeginInvoke(() => { if (!_disposing && _packTask == task && !_busy) _status.Text = "生成皮肤包：" + line + (_taskEta.Length == 0 ? "" : " · " + _taskEta); }); }
-                catch (InvalidOperationException) { }
-            }, (current, total) =>
-            {
-                if (_disposing) return;
-                try
-                {
-                    BeginInvoke(() =>
-                    {
-                        if (_disposing || _packTask != task || _busy) return;
-                        _taskProgress.Value = total > 0 ? (float)current / total : 0f;
-                        _taskEta = FormatEta(_taskStart, current, total);
-                        _status.Text = $"生成皮肤包 {current}/{total} · {_taskEta}";
-                    });
-                }
-                catch (InvalidOperationException) { }
-            }, task.Token, force: force, champion: champion, game: game).ConfigureAwait(true);
-            if (_disposing || !await RefreshCatalogAsync()) return;
-            var rows = System.Text.Json.JsonSerializer.Deserialize<PackAudit.Result[]>(
-                await File.ReadAllTextAsync(Path.Combine(SkinPackTooling.LocalPacksDirectory, "report.json"), task.Token))!;
-            if (_disposing || !_loaded) return;
-            string Count(string kind) => $"{rows.Count(x => x.Kind == kind && x.State == "offline")}/{rows.Count(x => x.Kind == kind && x.State != "native")}";
-            _status.Text = code == 0
-                ? $"离线通过（待实测） · 皮肤 {Count("skin")} · 炫彩 {Count("chroma")} · 形态 {Count("form")} · 隔离 {rows.Count(x => x.State == "isolated")}"
-                : "存在失败项，请查看验证报告";
-        }
-        catch (OperationCanceledException) { if (!_disposing) _status.Text = "皮肤包生成已取消"; }
-        catch (Exception error) { if (!_disposing) _status.Text = "生成失败：" + error.Message; }
-        finally { _packTask = null; if (!_disposing) UpdateControls(); }
-    }
-
-    /// <summary>清理旧流程残骸、实验备份与索引镜像；基座与皮肤包保留。</summary>
-    private async Task CleanupHistoryAsync()
-    {
-        if (!CanMaintainResources()) return;
-        _busy = true;
-        UpdateControls();
-        _taskProgress.Value = 0;
-        _status.Text = "正在清理历史文件…";
-        try
-        {
-            IProgress<(int, int)> progress = new Progress<(int Current, int Total)>(p =>
-            {
-                if (_disposing || !_busy || _catalogRequest != null || _applyRequest != null) return;
-                _taskProgress.Value = p.Total > 0 ? (float)p.Current / p.Total : 0f;
-                _status.Text = $"清理历史垃圾 {p.Current}/{p.Total}";
-            });
-            var result = await Task.Run(() => SkinPackTooling.CleanupHistoryDetailed(_files,
-                (current, total) => progress.Report((current, total))));
-            if (!_disposing)
-            {
-                _taskProgress.Value = result.Succeeded ? 1 : 0;
-                _status.Text = result.Message;
-            }
-        }
-        catch (Exception error) { if (!_disposing) _status.Text = "清理失败：" + error.Message; }
-        finally { _busy = false; if (!_disposing) UpdateControls(); }
-    }
-
-    private static string FormatEta(DateTime started, int current, int total)
-    {
-        if (current <= 0 || total <= 0) return "预计剩余 —";
-        double per = (DateTime.UtcNow - started).TotalSeconds / current;
-        var remain = TimeSpan.FromSeconds(Math.Max(0, per * (total - current)));
-        string text = remain.TotalHours >= 1 ? remain.ToString(@"h\:mm\:ss") : remain.ToString(@"m\:ss");
-        return "预计剩余 " + text;
     }
 
     protected override void Dispose(bool disposing)

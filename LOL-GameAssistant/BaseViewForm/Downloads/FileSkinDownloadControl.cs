@@ -12,7 +12,6 @@ internal sealed class FileSkinDownloadControl : UserControl, IThemeAware
     private readonly IInstalledFileSkinResources? _local;
     private readonly DownloadLocationControl _downloadLocation = new("FileSkinDownloadLocation", "资源下载地址");
     private readonly DownloadLocationControl _installLocation = new("FileSkinInstallLocation", "资源安装目录", directory: true);
-    private readonly DownloadLocationControl _packLocation = new("FileSkinPackLocation", "皮肤包保存目录", directory: true);
     private readonly AntdUI.Button _uninstall = new() { Name = "FileSkinUninstall", Text = "卸载皮肤包", AutoSize = true, Height = 38, Enabled = false, Type = AntdUI.TTypeMini.Error };
     private IReadOnlyList<string> _urls = [];
     private bool _uninstalling;
@@ -29,15 +28,8 @@ internal sealed class FileSkinDownloadControl : UserControl, IThemeAware
     private CancellationTokenSource? _request;
     private bool _checking;
     private FileSkinResourceDownloadProgress? _lastProgress;
-    private readonly AntdUI.Button _generatePacks = new() { Name = "FileSkinGeneratePacks", Text = "生成 / 更新皮肤包", AutoSize = true, Height = 38 };
-    private readonly AntdUI.Button _cleanupHistory = new() { Name = "FileSkinCleanupHistory", Text = "清理历史垃圾", AutoSize = true, Height = 38 };
     private readonly AntdUI.Progress _taskProgress = new() { Name = "FileSkinTaskProgress", Dock = DockStyle.Top, Height = 16, UseSystemText = false, Animation = 0, Visible = false };
     private readonly AntdUI.Label _taskStatus = new() { Name = "FileSkinTaskStatus", Dock = DockStyle.Top, Height = 48, TextMultiLine = true, Visible = false };
-    private readonly AntdUI.Label _skinSummary = new() { Name = "FileSkinGenerationSkinSummary", Height = 40, TextMultiLine = true, Text = "皮肤统计：开始生成后显示" };
-    private readonly AntdUI.Label _chromaSummary = new() { Name = "FileSkinGenerationChromaSummary", Height = 40, TextMultiLine = true, Text = "炫彩统计：开始生成后显示" };
-    private SkinPackGenerationProgress? _generation;
-    private bool _maintaining;
-    private DateTime _taskStart = DateTime.UtcNow;
     private string _taskEta = "";
 
     internal FileSkinDownloadControl(IFileSkinResourceInstaller installer, Action? resourcesChanged = null,
@@ -52,11 +44,11 @@ internal sealed class FileSkinDownloadControl : UserControl, IThemeAware
         _source.SelectedIndex = 0;
         _update.Text = "检查独立换肤资源的版本，或导入已下载的 ZIP。";
         var sourceLabel = new AntdUI.Label { Text = "下载源", Width = 56, Height = 38, ForeColor = Color.DimGray };
-        var maintenanceHint = new AntdUI.Label { Text = "卸载只移除皮肤包和生成缓存，保留工具和索引，可直接重新生成。", Height = 32, TextMultiLine = true, ForeColor = Color.DimGray };
+        var maintenanceHint = new AntdUI.Label { Text = "卸载只移除已安装的皮肤包，保留工具和索引，可重新下载或导入。", Height = 32, TextMultiLine = true, ForeColor = Color.DimGray };
         _secondaryLabels.AddRange([_update, sourceLabel, maintenanceHint]);
         var actions = DownloadCenterForm.Actions(sourceLabel, _source, _download, _import, _check);
-        var packTools = DownloadCenterForm.Actions(_generatePacks, _cleanupHistory, _uninstall);
-        foreach (var row in new[] { actions, packTools })
+        var maintenance = DownloadCenterForm.Actions(_uninstall);
+        foreach (var row in new[] { actions, maintenance })
         {
             row.Padding = Padding.Empty;
             row.Margin = Padding.Empty;
@@ -72,9 +64,7 @@ internal sealed class FileSkinDownloadControl : UserControl, IThemeAware
         content.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         AddSection(content, "FileSkinDownloadSection", "下载与更新", _update, actions, _progressText, _progress, _status);
         AddSection(content, "FileSkinLocationsSection", "资源位置", _downloadLocation, _installLocation);
-        AddSection(content, "FileSkinMaintenanceSection", "资源维护",
-            maintenanceHint, packTools, _skinSummary, _chromaSummary, _packLocation, _taskStatus, _taskProgress);
-        _packLocation.SetLocation(SkinPackTooling.LocalPacksDirectory);
+        AddSection(content, "FileSkinMaintenanceSection", "资源维护", maintenanceHint, maintenance, _taskStatus, _taskProgress);
         viewport.Controls.Add(content);
         Controls.Add(viewport);
         foreach (var label in new[] { _status, _progressText, _taskStatus })
@@ -97,8 +87,6 @@ internal sealed class FileSkinDownloadControl : UserControl, IThemeAware
         _source.SelectedIndexChanged += (_, _) => RefreshDownloadLocation();
         _check.Click += async (_, _) => await CheckResourceUpdatesAsync();
         _uninstall.Click += async (_, _) => await UninstallAsync();
-        _generatePacks.Click += async (_, _) => await GeneratePacksAsync();
-        _cleanupHistory.Click += async (_, _) => await CleanupHistoryAsync();
         RefreshInstallLocation();
         RefreshDownloadLocation();
         Load += async (_, _) => await CheckResourceUpdatesAsync(initialCheck);
@@ -169,7 +157,7 @@ internal sealed class FileSkinDownloadControl : UserControl, IThemeAware
 
     internal async Task CheckResourceUpdatesAsync(Func<Task<FileSkinResourceUpdate?>>? initialCheck = null)
     {
-        if (_checking || _request != null || _uninstalling || _maintaining || IsDisposed) return;
+        if (_checking || _request != null || _uninstalling || IsDisposed) return;
         _checking = true;
         UpdateButtons();
         _update.Text = "正在检查资源更新…";
@@ -204,7 +192,7 @@ internal sealed class FileSkinDownloadControl : UserControl, IThemeAware
 
     internal async Task InstallResourcesAsync(string? archive)
     {
-        if (IsDisposed || _request != null || _checking || _uninstalling || _maintaining) return;
+        if (IsDisposed || _request != null || _checking || _uninstalling) return;
         using var request = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         _request = request;
         _lastProgress = null;
@@ -261,7 +249,7 @@ internal sealed class FileSkinDownloadControl : UserControl, IThemeAware
     private async Task UninstallAsync()
     {
         if (_local == null || !_uninstall.Enabled ||
-            !DownloadLocationControl.Confirm(this, "卸载皮肤包", "删除下载中心安装的皮肤包、本地生成的所有版本及生成缓存？删除后无法回滚。保留哈希表、索引、工具和游戏文件，可直接重新生成。")) return;
+            !DownloadLocationControl.Confirm(this, "卸载皮肤包", "删除下载中心安装的皮肤包？删除后无法回滚。保留哈希表、索引、工具和游戏文件，可重新下载或导入。")) return;
         _uninstalling = true;
         UpdateButtons();
         _status.Text = "正在卸载皮肤包…";
@@ -281,19 +269,16 @@ internal sealed class FileSkinDownloadControl : UserControl, IThemeAware
                 }
                 started ??= DateTime.UtcNow;
                 _taskProgress.Value = (float)value.Completed / value.Total;
-                _taskStatus.Text = $"{value.Stage} · {_taskProgress.Value:P0} · 剩余 {value.Total - value.Completed:N0} 项 · {FormatEta(started.Value, value.Completed, value.Total)}";
+                _taskEta = FormatEta(started.Value, value.Completed, value.Total);
+                _taskStatus.Text = $"{value.Stage} · {_taskProgress.Value:P0} · 剩余 {value.Total - value.Completed:N0} 项 · {_taskEta}";
             });
             await Task.Run(() => _local.UninstallResourcesAsync(_lifetime.Token, progress), _lifetime.Token);
             if (IsDisposed) return;
             _progress.Value = 0;
             _progressText.Text = "";
-            _generation = null;
             _taskProgress.Value = 1;
-            _taskStatus.Text = "卸载完成，生成工具和索引已保留。";
-            _skinSummary.Text = "皮肤包已卸载";
-            _chromaSummary.Text = "可直接点击「生成 / 更新皮肤包」";
-            _packLocation.SetLocation(SkinPackTooling.LocalPacksDirectory);
-            _status.Text = "已卸载皮肤包，保留生成组件，可直接重新生成。";
+            _taskStatus.Text = "卸载完成，工具和索引已保留。";
+            _status.Text = "已卸载皮肤包，可重新下载或导入皮肤资源。";
         }
         catch (OperationCanceledException) when (_lifetime.Token.IsCancellationRequested) { }
         catch (Exception ex) { if (!IsDisposed) _taskStatus.Text = _status.Text = "卸载未完成：" + ex.Message; }
@@ -310,115 +295,6 @@ internal sealed class FileSkinDownloadControl : UserControl, IThemeAware
         if (!IsDisposed) await CheckResourceUpdatesAsync();
     }
 
-    private async Task GeneratePacksAsync()
-    {
-        if (_maintaining || _uninstalling || _checking || _request != null || IsDisposed) return;
-        _maintaining = true;
-        _generation = null;
-        _skinSummary.Text = "皮肤统计：正在读取资源清单…";
-        _chromaSummary.Text = "炫彩统计：正在读取资源清单…";
-        _packLocation.SetLocation(SkinPackTooling.LocalPacksDirectory);
-        UpdateButtons();
-        _taskProgress.Value = 0;
-        _taskProgress.Visible = _taskStatus.Visible = true;
-        _taskStatus.Text = "正在核对当前客户端目录与资源…";
-        try
-        {
-            _taskStart = DateTime.UtcNow;
-            _taskEta = "计算中…";
-            int code = await SkinPackTooling.GenerateAsync(line =>
-            {
-                if (IsDisposed) return;
-                try { BeginInvoke(() => { if (!IsDisposed && _maintaining) _taskStatus.Text = "生成皮肤包：" + line + (_taskEta.Length == 0 ? "" : " · " + _taskEta); }); }
-                catch (InvalidOperationException) { }
-            }, (current, total) =>
-            {
-                if (IsDisposed) return;
-                try
-                {
-                    BeginInvoke(() =>
-                    {
-                        if (IsDisposed || !_maintaining || _generation != null) return;
-                        _taskProgress.Value = total > 0 ? (float)current / total : 0f;
-                        _taskEta = FormatEta(_taskStart, current, total);
-                        _taskStatus.Text = $"生成皮肤包 {current}/{total} · {_taskEta}";
-                    });
-                }
-                catch (InvalidOperationException) { }
-            }, _lifetime.Token, details =>
-            {
-                if (IsDisposed) return;
-                try { BeginInvoke(() => { if (!IsDisposed && _maintaining) ShowGenerationProgress(details); }); }
-                catch (InvalidOperationException) { }
-            }).ConfigureAwait(true);
-            if (!IsDisposed)
-            {
-                _taskProgress.Value = code == 0 ? 1 : _taskProgress.Value;
-                _taskStatus.Text = code != 0 ? $"生成中止（退出码 {code}），已完成的皮肤包已保留。"
-                    : _generation is { SkinFailed: > 0 } or { ChromaFailed: > 0 }
-                        ? "生成结束，部分皮肤包生成失败，请查看上方统计。"
-                        : "离线生成完成，待实测。隔离项见目录内 review.tsv。";
-                _packLocation.SetLocation(_generation?.OutputDirectory ?? SkinPackTooling.LocalPacksDirectory);
-                _resourcesChanged?.Invoke();
-            }
-        }
-        catch (System.ComponentModel.Win32Exception) { if (!IsDisposed) _taskStatus.Text = "无法启动本地资源工具，请检查 mod-tools.exe"; }
-        catch (OperationCanceledException) { if (!IsDisposed) { _taskProgress.Visible = false; _taskStatus.Text = "已取消生成，已完成的皮肤包已保留。"; } }
-        catch (Exception error) { if (!IsDisposed) _taskStatus.Text = "生成失败：" + error.Message; }
-        finally { _maintaining = false; if (!IsDisposed) UpdateButtons(); }
-    }
-
-    internal void ShowGenerationProgress(SkinPackGenerationProgress value)
-    {
-        _generation = value;
-        _skinSummary.Text = $"皮肤：已就绪 {value.SkinGenerated + value.SkinExisting + value.Native:N0} / {value.SkinTotal:N0} · 已处理 {value.SkinsProcessed:N0} · 原生 {value.Native:N0} · 另列炫彩 {value.Aliases:N0}\n"
-            + $"新生成 {value.SkinGenerated:N0} · 复用已有 {value.SkinExisting:N0} · 缺失/不适配 {value.SkinSkipped - value.Native - value.Aliases:N0} · 失败 {value.SkinFailed:N0}";
-        _chromaSummary.Text = $"炫彩：已就绪 {value.ChromaGenerated + value.ChromaExisting:N0} / {value.ChromaTotal:N0} · 已处理 {value.ChromasProcessed:N0} · 旧形态未映射 {value.Variants:N0}\n"
-            + $"新生成 {value.ChromaGenerated:N0} · 复用已有 {value.ChromaExisting:N0} · 缺失/不适配 {value.ChromaSkipped - value.Variants:N0} · 失败 {value.ChromaFailed:N0}";
-        _packLocation.SetLocation(value.OutputDirectory, SkinPackTooling.LocalPacksDirectory);
-        _taskProgress.Visible = true;
-        _taskProgress.Value = value.Total > 0 ? (float)value.Processed / value.Total : value.Stage == "completed" ? 1 : 0;
-        _taskEta = FormatEta(_taskStart, value.Processed, value.Total);
-        string stage = value.Stage == "completed" ? "统计完成" : value.Stage == "starting" ? "已读取资源清单" : $"正在处理 {value.Champion}";
-        _taskStatus.Text = $"{stage} · 英雄 {value.ChampionsCompleted}/{value.ChampionsTotal} · 总进度 {value.Processed:N0}/{value.Total:N0}"
-            + (value.Stage == "completed" ? "" : $" · {_taskEta}");
-    }
-
-    private async Task CleanupHistoryAsync()
-    {
-        if (_maintaining || _uninstalling || _checking || _request != null || IsDisposed) return;
-        _maintaining = true;
-        UpdateButtons();
-        _taskProgress.Visible = _taskStatus.Visible = true;
-        _taskProgress.Value = 0;
-        _taskStatus.Text = "正在检查并清理历史文件…";
-        try
-        {
-            var result = await Task.Run(() => SkinPackTooling.CleanupHistoryDetailed(_installer as ICslolSkinService, (current, total) =>
-            {
-                if (IsDisposed) return;
-                try
-                {
-                    BeginInvoke(() =>
-                    {
-                        if (IsDisposed || !_maintaining) return;
-                        _taskProgress.Value = total > 0 ? (float)current / total : 0f;
-                        _taskStatus.Text = $"清理历史文件 {current}/{total}";
-                    });
-                }
-                catch (InvalidOperationException) { }
-            })).ConfigureAwait(true);
-            if (!IsDisposed)
-            {
-                _taskProgress.Visible = result.Succeeded;
-                _taskProgress.Value = result.Succeeded ? 1 : 0;
-                _taskStatus.Text = result.Message;
-            }
-        }
-        catch (Exception error) { if (!IsDisposed) { _taskProgress.Visible = false; _taskStatus.Text = "清理失败：" + error.Message; } }
-        finally { _maintaining = false; if (!IsDisposed) UpdateButtons(); }
-    }
-
     private static string FormatEta(DateTime started, int current, int total)
     {
         if (current <= 0 || total <= 0) return "预计剩余 —";
@@ -430,8 +306,7 @@ internal sealed class FileSkinDownloadControl : UserControl, IThemeAware
 
     private void UpdateButtons()
     {
-        bool idle = !_checking && !_uninstalling && _request == null && !_maintaining;
-        _generatePacks.Enabled = _cleanupHistory.Enabled = idle;
+        bool idle = !_checking && !_uninstalling && _request == null;
         _download.Enabled = _request != null || idle;
         _source.Enabled = _check.Enabled = _import.Enabled = idle;
         _uninstall.Enabled = idle && _local?.CanUninstallResources == true;

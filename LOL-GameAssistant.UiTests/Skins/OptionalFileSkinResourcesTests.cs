@@ -19,19 +19,6 @@ public sealed class OptionalFileSkinResourcesTests
     }
 
     [Fact]
-    public async Task InstalledResourcesDoNotExposeIncrementalRewriteOrChampionPrewarm()
-    {
-        using var fixture = new Fixture();
-        using var service = fixture.Service();
-        await service.ImportResourcesAsync(fixture.Archive());
-        ICslolSkinService files = service;
-        var entry = Assert.Single(await files.LoadCatalogAsync());
-
-        Assert.Null(await files.EnsureBaseAsync(fixture.Root, entry));
-        Assert.Null(await files.ApplyChampionBaseAsync(fixture.Root, entry));
-    }
-
-    [Fact]
     public async Task ImportPersistsOutsideApplicationAndSurvivesRestart()
     {
         using var fixture = new Fixture();
@@ -49,7 +36,7 @@ public sealed class OptionalFileSkinResourcesTests
     }
 
     [Fact]
-    public async Task UninstallRemovesOnlyPacksAndKeepsGeneratorAndVersionPointer()
+    public async Task UninstallRemovesInstalledPacksAndKeepsToolsAndPointer()
     {
         using var fixture = new Fixture();
         bool gameRunning = false;
@@ -65,26 +52,9 @@ public sealed class OptionalFileSkinResourcesTests
         File.WriteAllText(Path.Combine(unrelated, "keep.txt"), "user file");
 
         var work = Path.Combine(fixture.Root, "work");
-        string library = Path.Combine(work, "verified-packs");
-        string version = "20261212-190940-530";
-        var packs = new[]
-        {
-            Path.Combine(work, "local-packs", "Annie", "1001", "Annie.wad.client"),
-            Path.Combine(library, version, "Annie", "1001", "Annie.wad.client"),
-            Path.Combine(library, "cache", new string('A', 64), "1001.wad.client")
-        };
-        foreach (var pack in packs)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(pack)!);
-            File.WriteAllText(pack, "pack");
-        }
-        File.WriteAllText(Path.Combine(library, version, "version.json"), "{}");
-        File.WriteAllText(Path.Combine(library, version, "ready.json"), "{}");
-        File.WriteAllText(Path.Combine(library, version, "keep.txt"), "notes");
-        File.WriteAllText(Path.Combine(library, "selection.json"), JsonSerializer.Serialize(new { Current = version }));
-        using (File.Open(Path.Combine(library, "build.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None))
+        Directory.CreateDirectory(Path.Combine(fixture.Root, "cache"));
+        using (File.Open(Path.Combine(fixture.Root, "cache", "install.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None))
             await Assert.ThrowsAnyAsync<IOException>(() => service.UninstallResourcesAsync());
-        Assert.All(packs, pack => Assert.True(File.Exists(pack)));
         Assert.True(service.CanUninstallResources);
         gameRunning = true;
         await Assert.ThrowsAsync<InvalidOperationException>(() => service.UninstallResourcesAsync());
@@ -106,21 +76,13 @@ public sealed class OptionalFileSkinResourcesTests
                 "Tools/Cslol/mod-tools.exe", "Tools/Cslol/cslol-dll.dll" })
                 Assert.True(File.Exists(Path.Combine(folder, component)));
         }
-        Assert.All(packs, pack => Assert.False(File.Exists(pack)));
-        Assert.False(File.Exists(Path.Combine(library, "selection.json")));
-        Assert.True(File.Exists(Path.Combine(library, version, "keep.txt")));
         Assert.False(service.CanUninstallResources);
         Assert.True(File.Exists(Path.Combine(unrelated, "keep.txt")));
         Assert.True(File.Exists(Path.Combine(bundled, "Data/Skins/skins.plskin")));
-        Assert.Equal(second, service.ResourceDirectory);
-        Assert.False(service.IsAvailable);
-        // Simulate a new generation without reinstalling the downloaded archive.
-        File.WriteAllText(Path.Combine(library, version, "catalog.json"), "[]");
-        File.WriteAllText(Path.Combine(library, version, "version.json"), "{\"version\":\"test\"}");
-        File.WriteAllText(Path.Combine(library, "selection.json"), JsonSerializer.Serialize(new { Current = version }));
+        Assert.Equal(bundled, service.ResourceDirectory);
         Assert.True(service.IsAvailable);
-        Assert.Empty(await service.LoadCatalogAsync());
-        Assert.True(service.CanUninstallResources);
+        Assert.Single(await service.LoadCatalogAsync());
+        Assert.False(Directory.Exists(Path.Combine(work, "verified-packs")));
     }
 
     [Fact]

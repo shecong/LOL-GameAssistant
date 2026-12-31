@@ -7,7 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\LOL-GameAssistant\Application\Skins\ICslolSkinService.cs" Link="Application\Skins\ICslolSkinService.cs" />
-    <Compile Include="..\LOL-GameAssistant\Application\Skins\FileSkinResourceModes.cs" Link="Application\Skins\FileSkinResourceModes.cs" />
     <Compile Include="..\LOL-GameAssistant\Application\Skins\FileSkinBrowserModel.cs" Link="Application\Skins\FileSkinBrowserModel.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\FileSkin\FileSkinPreferencesStore.cs" Link="Infrastructure\Skins\FileSkin\FileSkinPreferencesStore.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\FileSkin\CslolSkinNames.cs" Link="Infrastructure\Skins\FileSkin\CslolSkinNames.cs" />
@@ -15,17 +14,13 @@
     <EmbeddedResource Include="..\LOL-GameAssistant\Resources\cslol-champion-search.json" LogicalName="LOL_GameAssistant.Resources.CslolChampionSearch.json" WithCulture="false" />
     <EmbeddedResource Include="..\LOL-GameAssistant\Resources\cslol-names.zh-CN.json" LogicalName="LOL_GameAssistant.Resources.CslolNamesZhCN.json" WithCulture="false" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\FileSkin\CslolSkinService.cs" Link="Infrastructure\Skins\FileSkin\CslolSkinService.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\FileSkin\CslolSkinService.ChampionBase.cs" Link="Infrastructure\Skins\FileSkin\CslolSkinService.ChampionBase.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinPacks\SkinPackKeys.cs" Link="Infrastructure\Skins\SkinPacks\SkinPackKeys.cs" />
     <PackageReference Include="System.IO.Hashing" Version="11.0.1" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinPacks\PackAudit.cs" Link="Infrastructure\Skins\SkinPacks\PackAudit.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinPacks\SkinPackBuilder.cs" Link="Infrastructure\Skins\SkinPacks\SkinPackBuilder.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinPacks\SkinPackBuilder.Effects.cs" Link="Infrastructure\Skins\SkinPacks\SkinPackBuilder.Effects.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\SkinPacks\SkinPackGenerationProgress.cs" Link="Infrastructure\Skins\SkinPacks\SkinPackGenerationProgress.cs" />
     <PackageReference Include="ZstdSharp.Port" Version="0.9.1" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\Wad\WadFile.cs" Link="Infrastructure\Skins\Wad\WadFile.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\Wad\WadPatcher.cs" Link="Infrastructure\Skins\Wad\WadPatcher.cs" />
-    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\Wad\ChampionBaseStore.cs" Link="Infrastructure\Skins\Wad\ChampionBaseStore.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\FileSkin\CslolGameIndexMirror.cs" Link="Infrastructure\Skins\FileSkin\CslolGameIndexMirror.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\FileSkin\GameSkinLoaderIsolation.cs" Link="Infrastructure\Skins\FileSkin\GameSkinLoaderIsolation.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\FileSkin\CslolToolRunner.cs" Link="Infrastructure\Skins\FileSkin\CslolToolRunner.cs" />
@@ -54,6 +49,7 @@
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\InGame\NativeSkinCoreService.Camera.cs" Link="Infrastructure\Skins\InGame\NativeSkinCoreService.Camera.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\InGame\NativeSkinCoreService.RankBorder.cs" Link="Infrastructure\Skins\InGame\NativeSkinCoreService.RankBorder.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\InGame\NativeSkinCoreTransport.cs" Link="Infrastructure\Skins\InGame\NativeSkinCoreTransport.cs" />
+    <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\RuntimeIdentity.cs" Link="Infrastructure\Skins\RuntimeIdentity.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\InGame\SkinCoreTargetDiagnostics.cs" Link="Infrastructure\Skins\InGame\SkinCoreTargetDiagnostics.cs" />
     <Compile Include="..\LOL-GameAssistant\Infrastructure\Skins\InGame\SelectableSkinCoreTransport.cs" Link="Infrastructure\Skins\InGame\SelectableSkinCoreTransport.cs" />
     <Compile Include="..\LOL-GameAssistant\Helper\Network\WebSocketClient.cs" Link="Helper\Network\WebSocketClient.cs" />

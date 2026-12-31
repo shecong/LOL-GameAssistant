@@ -61,60 +61,6 @@ public sealed class FileSkinDownloadUiTests
         finally { UiTheme.SetMode(previous); }
     });
 
-    [Fact]
-    public void GenerationDetailsSeparateSkinsAndChromasAndShowOutputDirectory() => MatchListScrollingTests.OnUiThread(() =>
-    {
-        string previous = UiTheme.Mode;
-        try
-        {
-            UiTheme.SetMode("Dark");
-            using var page = new FileSkinDownloadControl(new PendingFiles());
-            using var host = new Form { ClientSize = new(1250, 1000), ShowInTaskbar = false };
-            host.Controls.Add(page);
-            host.Show();
-            UiTheme.Apply(page);
-            var progress = new SkinPackGenerationProgress
-            {
-                Stage = "running", Champion = "Ahri", OutputDirectory = SkinPackTooling.LocalPacksDirectory,
-                ChampionsCompleted = 143, ChampionsTotal = 170,
-                SkinTotal = 2000, SkinGenerated = 450, SkinExisting = 1100, SkinSkipped = 10, SkinFailed = 2,
-                ChromaTotal = 6000, ChromaGenerated = 850, ChromaExisting = 3500, ChromaSkipped = 25, ChromaFailed = 5
-            };
-            page.ShowGenerationProgress(progress);
-            System.Windows.Forms.Application.DoEvents();
-            string skins = Find<AntdUI.Label>(page, "FileSkinGenerationSkinSummary").Text!;
-            string chromas = Find<AntdUI.Label>(page, "FileSkinGenerationChromaSummary").Text!;
-            Assert.Contains(1550.ToString("N0"), skins);
-            Assert.Contains(4350.ToString("N0"), chromas);
-            Assert.Contains("新生成 450", skins);
-            Assert.Contains("新生成 850", chromas);
-            Assert.Contains("失败 2", skins);
-            Assert.Contains("失败 5", chromas);
-            Assert.Equal(progress.OutputDirectory, Find<AntdUI.Input>(page, "FileSkinPackLocationValue").Text);
-            Assert.True(Find<AntdUI.Button>(page, "FileSkinPackLocationCopy").Enabled);
-            Assert.Equal((float)5942 / 8000, Find<AntdUI.Progress>(page, "FileSkinTaskProgress").Value);
-            using var bitmap = new Bitmap(host.Width, host.Height);
-            host.DrawToBitmap(bitmap, new Rectangle(Point.Empty, host.Size));
-            bitmap.Save(Path.Combine(AppContext.BaseDirectory, "file-skin-generation-details.png"));
-        }
-        finally { UiTheme.SetMode(previous); }
-    });
-
-    [Fact]
-    public void GenerationProtocolRejectsInvalidCountsAndAcceptsIndependentOutcomes()
-    {
-        var value = SkinPackGenerationProgress.Parse(SkinPackGenerationProgress.Prefix +
-            "{\"stage\":\"completed\",\"skinTotal\":5,\"skinGenerated\":1,\"skinExisting\":2,\"skinSkipped\":1,\"skinFailed\":1,\"chromaTotal\":2,\"chromaExisting\":2}");
-        Assert.NotNull(value);
-        Assert.Equal(7, value.Processed);
-        Assert.Equal(5, value.SkinsProcessed);
-        Assert.Equal(2, value.ChromasProcessed);
-        Assert.Null(SkinPackGenerationProgress.Parse("[1/170] Ahri"));
-        Assert.Null(SkinPackGenerationProgress.Parse(SkinPackGenerationProgress.Prefix + "{broken"));
-        Assert.Null(SkinPackGenerationProgress.Parse(SkinPackGenerationProgress.Prefix + "{\"skinGenerated\":-1}"));
-        Assert.Null(SkinPackGenerationProgress.Parse(SkinPackGenerationProgress.Prefix + "{\"skinTotal\":1,\"skinExisting\":2}"));
-    }
-
     [Theory]
     [InlineData("Dark", 1510, 815)]
     [InlineData("Light", 1100, 820)]
@@ -197,7 +143,7 @@ public sealed class FileSkinDownloadUiTests
                     Assert.True(import.Enabled);
                     Assert.True(details.ClientRectangle.Contains(details.PointToClient(download.PointToScreen(
                         new Point(download.Width / 2, download.Height / 2)))));
-                    foreach (string name in new[] { "FileSkinDownloadResources", "FileSkinImportResources", "FileSkinCheckResourceUpdates", "FileSkinGeneratePacks", "FileSkinCleanupHistory", "FileSkinUninstall" })
+                    foreach (string name in new[] { "FileSkinDownloadResources", "FileSkinImportResources", "FileSkinCheckResourceUpdates", "FileSkinUninstall" })
                     {
                         var button = Find<AntdUI.Button>(page, name);
                         Assert.True(button.Parent!.ClientRectangle.Contains(button.Bounds), $"{name} should wrap inside its section.");

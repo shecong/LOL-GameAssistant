@@ -20,6 +20,7 @@ public sealed class SkinPatchEngine
     private readonly Func<bool> _gameRunning;
     private readonly Func<int, CancellationToken, Task<string?>>? _championKeyResolver;
     private readonly Func<int, int, int, CancellationToken, Task<SkinSlotResolution>>? _selectionResolver;
+    private readonly Func<CancellationToken, Task<string?>>? _gameFlowPhase;
     // 不同区域的配置有可能指向同一安装目录，读写与还原需要共用同一把锁。
     private static readonly object Gate = new();
     private bool _recoveryPending;
@@ -33,16 +34,20 @@ public sealed class SkinPatchEngine
     private bool _gameSeen;
     private DateTime _missingSince = DateTime.MinValue;
     private DateTime _appliedAt;
+    private bool _phaseProbeInFlight;
+    private DateTime _phaseRetryAt = DateTime.MinValue;
 
     public SkinPatchEngine(SkinPatchStore store, Func<string?> gameDirectory, Func<bool> gameRunning,
         Func<int, CancellationToken, Task<string?>>? championKeyResolver = null,
-        Func<int, int, int, CancellationToken, Task<SkinSlotResolution>>? selectionResolver = null)
+        Func<int, int, int, CancellationToken, Task<SkinSlotResolution>>? selectionResolver = null,
+        Func<CancellationToken, Task<string?>>? gameFlowPhase = null)
     {
         _store = store;
         _gameDirectory = gameDirectory;
         _gameRunning = gameRunning;
         _championKeyResolver = championKeyResolver;
         _selectionResolver = selectionResolver;
+        _gameFlowPhase = gameFlowPhase;
     }
 
     public event Action? Changed;
@@ -531,10 +536,12 @@ public sealed class SkinPatchEngine
         if (_disposed) return;
         _gameSeen = false;
         _missingSince = DateTime.MinValue;
+        _phaseProbeInFlight = false;
+        _phaseRetryAt = DateTime.MinValue;
         _appliedAt = DateTime.UtcNow;
         _retryAt = DateTime.MaxValue;
         _watch ??= new System.Threading.Timer(_ => WatchTick(), null, Timeout.Infinite, Timeout.Infinite);
-        _watch.Change(TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
+        _watch.Change(TimeSpan.FromMilliseconds(500), TimeSpan.FromMilliseconds(500));
     }
 
     private void WatchTick()
@@ -545,9 +552,21 @@ public sealed class SkinPatchEngine
             if (GameMayBeRunning()) { _gameSeen = true; _missingSince = DateTime.MinValue; return; }
             if (_gameSeen)
             {
-                // 重连时进程可能短暂消失，连续 20 秒没有新进程才还原。
                 if (_missingSince == DateTime.MinValue) { _missingSince = DateTime.UtcNow; return; }
-                if (DateTime.UtcNow - _missingSince < TimeSpan.FromSeconds(20)) return;
+                double missing = (DateTime.UtcNow - _missingSince).TotalSeconds;
+                if (missing < 1) return;
+                // 进程退出后向 LCU 确认对局阶段：已经离开对局就立即还原（约 1 秒），
+                // 仍在 InProgress 说明可能是重连过程，保留补丁继续等待。
+                if (_gameFlowPhase is not null && missing < 20)
+                {
+                    if (!_phaseProbeInFlight && DateTime.UtcNow >= _phaseRetryAt)
+                    {
+                        _phaseProbeInFlight = true;
+                        _phaseRetryAt = DateTime.UtcNow.AddSeconds(1);
+                        _ = ProbeGameFlowPhaseAsync();
+                    }
+                    return;
+                }
                 RestoreAfterGame();
             }
             else if (_recoveryPending)
@@ -558,6 +577,35 @@ public sealed class SkinPatchEngine
             {
                 Restore("没有进入游戏");
             }
+        }
+    }
+
+    private async Task ProbeGameFlowPhaseAsync()
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            string? raw = await _gameFlowPhase!(timeout.Token).ConfigureAwait(false);
+            string phase = (raw ?? "").Trim().Trim('"');
+            lock (Gate)
+            {
+                if (_disposed || !_status.Applied) return;
+                if (phase.Contains("InProgress", StringComparison.OrdinalIgnoreCase)
+                    || phase.Contains("Reconnect", StringComparison.OrdinalIgnoreCase))
+                {
+                    _missingSince = DateTime.UtcNow;
+                    return;
+                }
+                if (phase.Length > 0) RestoreAfterGame();
+            }
+        }
+        catch (Exception error) when (error is OperationCanceledException or HttpRequestException
+            or System.Text.Json.JsonException)
+        {
+        }
+        finally
+        {
+            lock (Gate) _phaseProbeInFlight = false;
         }
     }
 

@@ -185,7 +185,8 @@ public static class AppCompositionRoot
         ResolveSelectedGameDirectory,
         Infrastructure.Skins.CslolSkinService.IsGameRunning,
         (championId, token) => Infrastructure.Skins.Wad.SkinPatchEngine.ReadChampionAliasAsync(LcuRequestSender, championId, token),
-        SkinSelections.ResolveSlotAsync);
+        SkinSelections.ResolveSlotAsync,
+        gameFlowPhase: token => LcuRequestSender.GetStringAsync("/lol-gameflow/v1/gameflow-phase", token));
 
     public static ISkinEngineCoordinator SkinEngines { get; } = new SkinEngineCoordinator(SkinCoreService, CslolSkins,
         ApplicationSettingsStore, LOL_GameAssistant.Infrastructure.Skins.CslolSkinService.IsGameRunning, ForeignSkins,

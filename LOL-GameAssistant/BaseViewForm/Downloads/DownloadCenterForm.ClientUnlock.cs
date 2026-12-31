@@ -22,7 +22,7 @@ internal sealed partial class DownloadCenterForm
 
     private static readonly ClientUnlockTarget ChinaClient = new(PenguRegion.China, "国服客户端（腾讯 / WeGame）", ChinaClientDirectory,
         "未检测到国服客户端目录，请在设置里确认游戏安装路径。",
-        "替换国服 LeagueClient\\Plugins 里的两个插件包：字节数与官方一致、mtime 回填官方值，启动器快检会放行。");
+        "优先启用 Pengu 插件层的运行时解锁；不可用时才回退到同尺寸插件包补丁。");
 
     private static Control CreateClientUnlockPage()
     {
@@ -41,7 +41,7 @@ internal sealed partial class DownloadCenterForm
             Height = 44,
             TextMultiLine = true,
             ForeColor = Color.FromArgb(132, 138, 150),
-            Text = "国服、外服各自写入同尺寸补丁包：文件字节数与官方完全一致、mtime 回填官方值，启动器快检放行。"
+            Text = "优先使用运行时解锁，客户端插件包保持官方原版；仅在 Pengu 不可用时回退到同尺寸插件包补丁（字节数与官方一致、mtime 回填官方值）。"
         };
         var cards = new List<(Control Card, Action Refresh)>
         {
@@ -313,12 +313,16 @@ internal sealed partial class DownloadCenterForm
     {
         string? directory = target.Resolve();
         if (directory is null) return new(false, false, target.Missing);
+        bool runtimeUnlock = false;
+        try { runtimeUnlock = target.Loader.IsUnlockEnabled; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException) { }
         var states = ClientPluginUnlock.Inspect(directory);
-        bool patched = states.Any(item => item.State == "patched");
+        bool patched = runtimeUnlock || states.Any(item => item.State == "patched");
         var lines = new List<string>
         {
             "插件包：" + string.Join("，", states.Select(item => item.Target.Title + " " + DescribePackageState(item.State))),
-            patched ? "状态：补丁版在位（字节数与官方一致，mtime 已回填）" : "状态：官方原版"
+            runtimeUnlock ? "状态：运行时解锁已启用（Pengu 插件层），插件包保持官方原版"
+                : patched ? "状态：补丁版在位（字节数与官方一致，mtime 已回填）" : "状态：官方原版"
         };
         bool running = ClientPluginUnlock.IsClientRunning();
         lines.Add(running ? "客户端正在运行：切换前请完全退出客户端。" : "客户端未运行：可以直接切换。");
@@ -332,6 +336,23 @@ internal sealed partial class DownloadCenterForm
         if (ClientPluginUnlock.IsClientRunning())
             return new(ReadClientUnlockState(target).Patched, true,
                 "客户端正在运行。请完全退出 LeagueClient / LeagueClientUx / UxRender 后再切换。", directory);
+        if (enabled && TryEnableRuntimeUnlock(target, directory, out string runtimeMessage))
+        {
+            // 运行时解锁生效后，清理之前可能留下的 WAD 补丁，避免两套解锁叠在一起。
+            if (ClientPluginUnlock.Inspect(directory).Any(item => item.State == "patched"))
+            {
+                var cleanup = ClientPluginUnlock.Restore(directory);
+                if (cleanup.Any(item => !item.Ok))
+                    runtimeMessage += "\n旧插件包补丁还原未完成：" + string.Join("；", cleanup.Where(item => !item.Ok).Select(item => item.Message));
+            }
+            RuntimeDiagnostics.Report("选人页解锁", (target.Key == "cn" ? "国服 " : "外服 ") + "启用运行时解锁", runtimeMessage);
+            return new(true, true, runtimeMessage, directory);
+        }
+        if (!enabled)
+        {
+            try { target.Loader.SetUnlock(false, out _); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException) { }
+        }
         var outcomes = enabled ? ClientPluginUnlock.Apply(directory) : ClientPluginUnlock.Restore(directory);
         var lines = outcomes.Select(item => $"{item.Title}：{item.Message}").ToList();
         bool ok = outcomes.All(item => item.Ok);
@@ -356,6 +377,25 @@ internal sealed partial class DownloadCenterForm
         {
             RuntimeDiagnostics.WriteException(error);
             return new(enabled, false, string.Join("\n", lines) + "\n无法重新检查插件包：" + error.Message, directory);
+        }
+    }
+
+    private static bool TryEnableRuntimeUnlock(ClientUnlockTarget target, string directory, out string message)
+    {
+        try
+        {
+            PenguRegionalLoader loader = target.Loader;
+            if (!loader.EnsurePrepared(out message)) return false;
+            if (loader.Activation.Activated != true && !loader.TryActivate(directory, out message)) return false;
+            if (!loader.SetUnlock(true, out message)) return false;
+            message = "已启用运行时解锁（Pengu 插件层），插件包保持官方原版；重启客户端后生效。";
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException
+            or InvalidOperationException or System.Security.SecurityException or ArgumentException)
+        {
+            message = "运行时解锁不可用：" + error.Message;
+            return false;
         }
     }
     internal static string DescribePackageState(string state) => state switch

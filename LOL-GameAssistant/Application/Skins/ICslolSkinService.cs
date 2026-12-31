@@ -16,16 +16,6 @@ public interface ICslolSkinService
 
     string CatalogPatch => "";
 
-    /// <summary>最近一次环境检测结果与模式计划（仅游戏外换肤实现提供）。</summary>
-    FileSkinEnvironmentSnapshot? LastEnvironment => null;
-    FileSkinModePlan? ModePlan => null;
-    /// <summary>最近一次实际加载轨迹（来源、缓存复用、槽位、失败尝试）。</summary>
-    FileSkinLoadReport? LastLoadReport => null;
-    /// <summary>最近一次应用结果，用于展示失败阶段与调试详情。</summary>
-    CslolApplyResult? LastApplyResult => null;
-    Task<FileSkinEnvironmentSnapshot?> RefreshEnvironmentAsync(string gamePath, CancellationToken cancellationToken = default) =>
-        Task.FromResult<FileSkinEnvironmentSnapshot?>(null);
-
     /// <summary>进度文案（"正在导入皮肤资源..."）。</summary>
     event Action<string>? StatusChanged;
 
@@ -62,21 +52,6 @@ public interface ICslolSkinService
 
     /// <summary>清理覆盖层缓存；下一次应用会重新生成。</summary>
     void ClearOverlayCache() { }
-
-    /// <summary>选人阶段后台预热：提前把覆盖层生成好，点击时只需启动注入。</summary>
-    Task<bool> PrewarmAsync(string gamePath, IReadOnlyList<CslolSkinEntry> entries, CancellationToken cancellationToken = default) =>
-        Task.FromResult(false);
-
-    /// <summary>
-    /// 按英雄基座换肤：首次为该英雄建一份完整覆盖层，之后换皮肤只追加改动的 chunk。
-    /// 返回 null 表示当前实现不走这条路径，调用方按 <see cref="ApplyAsync"/> 处理。
-    /// </summary>
-    Task<CslolApplyResult?> ApplyChampionBaseAsync(string gamePath, CslolSkinEntry entry, CancellationToken cancellationToken = default) =>
-        Task.FromResult<CslolApplyResult?>(null);
-
-    /// <summary>选人阶段预热：只把基座建好，不启动注入进程。返回 null 表示实现不支持。</summary>
-    Task<CslolApplyResult?> EnsureBaseAsync(string gamePath, CslolSkinEntry entry, CancellationToken cancellationToken = default) =>
-        Task.FromResult<CslolApplyResult?>(null);
 }
 
 /// <summary>一条皮肤（对应加密包里的一个 fantome）。</summary>
@@ -98,12 +73,17 @@ public sealed record CslolSkinEntry
     {
         get
         {
+            if (InvalidDefinitionSlot) return null;
             if (string.IsNullOrWhiteSpace(ChromaId)) return SkinNum is >= 0 and < 1000 ? SkinNum : null;
             int championId = ChampionId > 0 ? ChampionId : SkinId / 1000;
             return championId > 0 && int.TryParse(ChromaId, out int chroma) && chroma / 1000 == championId && chroma % 1000 > 0
                 ? chroma % 1000 : null;
         }
     }
+
+    /// <summary>清单编号无法确定英雄或槽位时，禁止进入槽位改写流程。</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool InvalidDefinitionSlot { get; init; }
 
     public bool CanApplyForSlot(int sourceSlot) =>
         sourceSlot is > 0 and < 1000 && LocalDefinitionSlot is int targetSlot && targetSlot != sourceSlot;

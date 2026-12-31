@@ -1,8 +1,9 @@
 using LOL_GameAssistant.Application.Skins;
 using LOL_GameAssistant.Infrastructure.Skins.Wad;
 using System.Buffers;
-using System.IO.Hashing;
 using System.Diagnostics;
+using System.Globalization;
+using System.IO.Hashing;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -10,12 +11,11 @@ using System.Text.Json;
 namespace LOL_GameAssistant.Infrastructure.Skins;
 
 /// <summary>Owns its tools and overlay process; never changes the game's installed WAD files.</summary>
-public sealed partial class CslolSkinService : ICslolSkinService, IDisposable
+public sealed class CslolSkinService : ICslolSkinService, IDisposable
 {
     public const string DefaultPackageKey = "mRPqttejVfINzIh0r5KRoteQqgVma/tdJFG+IwugAnM=";
     private readonly string _toolsDir, _packagePath, _manifestPath, _workRoot, _key;
     private readonly string? _library;
-    private readonly IReadOnlyList<IFileSkinPackageProvider> _packageProviders;
     private readonly Func<bool> _gameRunning, _memoryEnabled;
     private readonly ICslolToolRunner _runner;
     private readonly CslolGameIndexMirror _indexMirror;
@@ -24,10 +24,23 @@ public sealed partial class CslolSkinService : ICslolSkinService, IDisposable
     private CancellationTokenSource? _operation;
     private ICslolOverlaySession? _overlay;
     private FileStream? _overlayLease;
+    private sealed class CatalogEntryDto
+    {
+        public int ChampionId { get; init; }
+        public string ChampionKey { get; init; } = "";
+        public JsonElement SkinId { get; init; }
+        public JsonElement SkinNum { get; init; }
+        public string SkinName { get; init; } = "";
+        public JsonElement ChromaId { get; init; }
+        public string? ChromaName { get; init; }
+        public string FileName { get; init; } = "";
+        public long Size { get; init; }
+        public string Sha256 { get; init; } = "";
+    }
     private sealed class CatalogManifest
     {
         public string? Patch { get; init; }
-        public required CslolSkinEntry[]? Files { get; init; }
+        public required CatalogEntryDto[]? Files { get; init; }
     }
     private static readonly JsonSerializerOptions CatalogOptions = new()
     {
@@ -35,28 +48,18 @@ public sealed partial class CslolSkinService : ICslolSkinService, IDisposable
         NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString
     };
     private static readonly SearchValues<char> HexDigits = SearchValues.Create("0123456789abcdefABCDEF");
-    private sealed record CatalogSnapshot(string? Release, string Patch, CslolSkinEntry[] Entries);
-    private sealed record Origin(string? Release);
-    private sealed record ResolvedPackage(string Path, string ProviderId, string ProviderLabel, List<FileSkinLoadAttempt> Attempts);
-    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<CslolSkinEntry, Origin> _origins = new();
-    private volatile CatalogSnapshot _snapshot = new(null, "", []);
-    private CslolSkinEntry[] _catalog => CurrentSnapshot()?.Entries ?? [];
-    private CatalogSnapshot? CurrentSnapshot()
-    {
-        var snapshot = _snapshot;
-        try { return snapshot.Release == PackAudit.Selected(_workRoot) ? snapshot : null; }
-        catch (Exception error) when (IsResourceError(error)) { return null; }
-    }
+    private sealed record CatalogSnapshot(string Patch, CslolSkinEntry[] Entries);
+    private sealed record ResolvedPackage(string Path, string Label);
+    private volatile CatalogSnapshot _snapshot = new("", []);
+    private CslolSkinEntry[] _catalog => _snapshot.Entries;
     private long _revision;
-    private long _loadReportSequence;
-    private volatile FileSkinLoadReport? _lastLoadReport;
     private bool _disposed;
     private string _pinnedOverlay = "";
 
     public CslolSkinService(string toolsDir, string packagePath, string manifestPath, string workRoot,
         string packageKeyBase64 = DefaultPackageKey, string? localLibraryDir = null,
         Func<bool>? memoryEnabled = null, Func<bool>? gameRunning = null, ICslolToolRunner? runner = null,
-        string? indexMirrorRoot = null, IReadOnlyList<IFileSkinPackageProvider>? packageProviders = null)
+        string? indexMirrorRoot = null)
     {
         _toolsDir = Path.GetFullPath(toolsDir); _packagePath = packagePath;
         _manifestPath = manifestPath; _workRoot = Path.GetFullPath(workRoot); _key = packageKeyBase64;
@@ -64,7 +67,6 @@ public sealed partial class CslolSkinService : ICslolSkinService, IDisposable
         _memoryEnabled = memoryEnabled ?? (() => false); _gameRunning = gameRunning ?? IsGameRunning;
         _runner = runner ?? new CslolToolRunner(Path.Combine(_toolsDir, "mod-tools.exe"));
         _indexMirror = new(indexMirrorRoot ?? CslolGameIndexMirror.DefaultRoot);
-        _packageProviders = packageProviders ?? [];
     }
 
     // 状态栏轮询不能因损坏的版本指针崩溃。用户主动加载时仍应看到具体原因。
@@ -82,8 +84,7 @@ public sealed partial class CslolSkinService : ICslolSkinService, IDisposable
 
     private bool ResourcesAvailable() => File.Exists(Path.Combine(_toolsDir, "mod-tools.exe"))
         && File.Exists(Path.Combine(_toolsDir, "cslol-dll.dll")) && File.Exists(Path.Combine(_toolsDir, "hashes.game.txt"))
-        && File.Exists(_manifestPath) && (PackAudit.Selected(_workRoot) != null ||
-            (_library is not null ? Directory.Exists(_library) : File.Exists(_packagePath)));
+        && File.Exists(_manifestPath) && ((_library is not null && Directory.Exists(_library)) || File.Exists(_packagePath));
 
     public bool IsRunning => RunningOverlay != null;
 
@@ -101,19 +102,16 @@ public sealed partial class CslolSkinService : ICslolSkinService, IDisposable
         }
     }
 
-    // PackAudit 的生成、版本回退和卸载已独占 build.lock。使用资源时持有共享句柄，
-    // 让另一个窗口或助手进程也无法在使用期间清理目录。
-    internal static FileStream OpenLibraryLease(string workRoot, bool exclusive = false)
+    // 资源安装、缓存清理和应用共用一把锁；跨进程阻止清理正在使用的覆盖层。
+    internal static FileStream OpenOperationLease(string workRoot, bool exclusive = false)
     {
-        string library = Path.Combine(workRoot, "verified-packs");
-        Directory.CreateDirectory(library);
-        return File.Open(Path.Combine(library, "build.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite,
+        Directory.CreateDirectory(workRoot);
+        return File.Open(Path.Combine(workRoot, "operation.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite,
             exclusive ? FileShare.None : FileShare.ReadWrite);
     }
 
     public IReadOnlyList<CslolSkinEntry> Catalog => _catalog;
-    public FileSkinLoadReport? LastLoadReport => _lastLoadReport;
-    public string CatalogPatch => CurrentSnapshot()?.Patch ?? "";
+    public string CatalogPatch => _snapshot.Patch;
 
     public event Action<string>? StatusChanged;
 
@@ -140,9 +138,107 @@ public sealed partial class CslolSkinService : ICslolSkinService, IDisposable
             : Encoding.CreateTranscodingStream(file, reader.CurrentEncoding, Encoding.UTF8, leaveOpen: true);
         Stream data = converted ?? file;
         if (array)
-            return new CatalogManifest { Files = await JsonSerializer.DeserializeAsync<CslolSkinEntry[]>(data, CatalogOptions, token).ConfigureAwait(false) };
+            return new CatalogManifest { Files = await JsonSerializer.DeserializeAsync<CatalogEntryDto[]>(data, CatalogOptions, token).ConfigureAwait(false) };
         return await JsonSerializer.DeserializeAsync<CatalogManifest>(data, CatalogOptions, token).ConfigureAwait(false)
             ?? throw new JsonException("皮肤索引为空");
+    }
+
+    private static bool TryReadInt(JsonElement value, out int number)
+    {
+        number = 0;
+        return value.ValueKind switch
+        {
+            JsonValueKind.Number => value.TryGetInt32(out number),
+            JsonValueKind.String => int.TryParse(value.GetString(), NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out number),
+            _ => false
+        };
+    }
+
+    private static bool TryReadComposite(JsonElement value, out int champion, out int slot)
+    {
+        champion = 0; slot = 0;
+        if (value.ValueKind != JsonValueKind.String) return false;
+        string? text = value.GetString()?.Trim();
+        if (text is null) return false;
+        string[] parts = text.Split('_');
+        return parts.Length == 2
+            && int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out champion)
+            && int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out slot)
+            && champion is > 0 and < 10000 && slot is >= 0 and < 1000;
+    }
+
+    private static CslolSkinEntry ToCatalogEntry(CatalogEntryDto dto)
+    {
+        bool invalid = false;
+        int? prefix = null;
+        bool hasSkinId = false;
+        int skinId = 0;
+        if (TryReadInt(dto.SkinId, out int numeric) && numeric >= 0)
+        {
+            skinId = numeric;
+            hasSkinId = true;
+        }
+        else if (TryReadComposite(dto.SkinId, out int idChampion, out int idSlot))
+        {
+            skinId = idChampion * 1000 + idSlot;
+            prefix = idChampion;
+            hasSkinId = true;
+        }
+
+        bool hasSkinNum = false;
+        int skinNum = 0;
+        if (TryReadInt(dto.SkinNum, out numeric) && numeric is >= 0 and < 1000)
+        {
+            skinNum = numeric;
+            hasSkinNum = true;
+        }
+        else if (TryReadComposite(dto.SkinNum, out int numChampion, out int numSlot))
+        {
+            skinNum = numSlot;
+            prefix ??= numChampion;
+            hasSkinNum = true;
+        }
+
+        if (!hasSkinId && hasSkinNum && dto.ChampionId > 0)
+        {
+            skinId = dto.ChampionId * 1000 + skinNum;
+            hasSkinId = true;
+        }
+        if (hasSkinId && !hasSkinNum)
+        {
+            skinNum = skinId % 1000;
+            hasSkinNum = true;
+        }
+        int championId = dto.ChampionId > 0 ? dto.ChampionId : prefix ?? (hasSkinId ? skinId / 1000 : 0);
+        if (!hasSkinId || !hasSkinNum || (prefix is int owner && dto.ChampionId > 0 && owner != dto.ChampionId)
+            || (hasSkinId && championId > 0 && skinId / 1000 != championId))
+            invalid = true;
+
+        string? chromaId = dto.ChromaId.ValueKind switch
+        {
+            JsonValueKind.String when TryReadComposite(dto.ChromaId, out int c, out int s) =>
+                (c * 1000 + s).ToString(CultureInfo.InvariantCulture),
+            JsonValueKind.String => dto.ChromaId.GetString(),
+            JsonValueKind.Number when dto.ChromaId.TryGetInt64(out long number) =>
+                number.ToString(CultureInfo.InvariantCulture),
+            _ => null
+        };
+
+        return new CslolSkinEntry
+        {
+            ChampionKey = dto.ChampionKey,
+            ChampionId = championId,
+            SkinName = dto.SkinName,
+            SkinId = skinId,
+            SkinNum = skinNum,
+            ChromaId = chromaId,
+            ChromaName = dto.ChromaName,
+            FileName = dto.FileName,
+            Size = dto.Size,
+            Sha256 = dto.Sha256,
+            InvalidDefinitionSlot = invalid
+        };
     }
 
     public Task<IReadOnlyList<CslolSkinEntry>> LoadCatalogAsync(CancellationToken cancellationToken = default) =>
@@ -163,18 +259,16 @@ public sealed partial class CslolSkinService : ICslolSkinService, IDisposable
         {
             // 同一版本重载失败也应禁用旧目录，但不能抹掉另一请求刚加载的新目录。
             lock (_sync)
-                if (ReferenceEquals(previous, _snapshot)) _snapshot = new(null, "", []);
+                if (ReferenceEquals(previous, _snapshot)) _snapshot = new("", []);
             throw;
         }
     }
 
     private async Task<IReadOnlyList<CslolSkinEntry>> LoadCatalogCoreAsync(CancellationToken cancellationToken)
     {
-        var release = PackAudit.Selected(_workRoot);
-        string path = release == null ? _manifestPath : Path.Combine(release, "catalog.json");
-        var manifest = await ReadCatalogAsync(path, cancellationToken).ConfigureAwait(false);
+        var manifest = await ReadCatalogAsync(_manifestPath, cancellationToken).ConfigureAwait(false);
         string catalogPatch = manifest.Patch ?? "";
-        var entries = manifest.Files ?? [];
+        var entries = (manifest.Files ?? []).Select(ToCatalogEntry).ToArray();
         var names = new HashSet<string>(entries.Length, StringComparer.OrdinalIgnoreCase);
         foreach (var entry in entries)
         {
@@ -185,23 +279,8 @@ public sealed partial class CslolSkinService : ICslolSkinService, IDisposable
                 || entry.Sha256 is not { Length: 64 } || entry.Sha256.AsSpan().ContainsAnyExcept(HexDigits))
                 throw new InvalidDataException("皮肤索引条目无效或重复");
         }
-        if (release != null)
-        {
-            using var metadata = JsonDocument.Parse(File.ReadAllText(Path.Combine(release, "version.json")));
-            if (metadata.RootElement.ValueKind != JsonValueKind.Object ||
-                !metadata.RootElement.TryGetProperty("version", out var version) || version.ValueKind != JsonValueKind.String ||
-                string.IsNullOrWhiteSpace(version.GetString()))
-                throw new InvalidDataException("资源版本信息不完整，请重新生成或恢复上一版本。");
-            catalogPatch = version.GetString()!;
-            // A rollback may select a catalog published before the field report.
-            entries = entries.Where(e => PackAudit.VisualFailure(catalogPatch, e.ChampionKey,
-                e.ChromaId ?? e.SkinId.ToString(), e.Sha256) == null).ToArray();
-        }
-        if (release != PackAudit.Selected(_workRoot)) throw new InvalidDataException("加载期间资源版本已切换，请刷新资源。");
-        var origin = new Origin(release);
-        foreach (var entry in entries) _origins.Add(entry, origin);
         cancellationToken.ThrowIfCancellationRequested();
-        lock (_sync) _snapshot = new(release, catalogPatch, entries);
+        lock (_sync) _snapshot = new(catalogPatch, entries);
         return entries;
     }
 
@@ -241,32 +320,15 @@ public sealed partial class CslolSkinService : ICslolSkinService, IDisposable
             if (_gameRunning()) return Fail("game-running", "请先退出对局，应用文件皮肤后再进入游戏");
             if (_memoryEnabled()) return Fail("engine-conflict", "请先关闭内存换肤引擎");
             if (entries.Count == 0) return Fail("precheck", "请选择皮肤");
-            resources = OpenLibraryLease(_workRoot);
+            resources = OpenOperationLease(_workRoot);
             var snapshot = _snapshot;
-            for (int attempt = 0; attempt < 2 && (snapshot.Entries.Length == 0 || snapshot.Release != PackAudit.Selected(_workRoot)); attempt++)
+            for (int attempt = 0; attempt < 2 && snapshot.Entries.Length == 0; attempt++)
             {
                 await LoadCatalogAsync(token).ConfigureAwait(false);
                 snapshot = _snapshot;
             }
-            var release = snapshot.Release;
-            if (release != PackAudit.Selected(_workRoot)) return Fail("catalog", "资源正在切换，请稍后重试");
             var selected = entries.ToArray();
-            // A card or pending intent can outlive its release. Never use a stale path or digest.
-            for (int i = 0; i < selected.Length; i++)
-            {
-                var old = selected[i];
-                if (snapshot.Entries.Contains(old)) continue;
-                if (!_origins.TryGetValue(old, out var origin) || origin.Release == release)
-                    return Fail("catalog", "所选皮肤不属于当前目录，请重新加载");
-                var matches = snapshot.Entries.Where(x => x.ChampionKey == old.ChampionKey &&
-                    x.ChampionId == old.ChampionId && x.SkinId == old.SkinId && x.SkinNum == old.SkinNum &&
-                    x.ChromaId == old.ChromaId).Take(2).ToArray();
-                if (matches.Length != 1) return Fail("catalog", "当前资源库没有唯一匹配的皮肤或炫彩，请重新选择");
-                selected[i] = matches[0];
-            }
-            var verified = release == null ? null : await Task.Run(() => selected.Select(e =>
-                PackAudit.Resolve(release, gamePath, e.ChampionKey, string.IsNullOrEmpty(e.ChromaId) ? e.SkinId.ToString() : e.ChromaId,
-                    e.SkinId.ToString())).ToArray(), token).ConfigureAwait(false);
+            if (selected.Any(e => !snapshot.Entries.Contains(e))) return Fail("catalog", "所选皮肤不属于当前目录，请重新加载");
             var conflict = selected.GroupBy(e => e.ConflictKey, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
             if (!ignoreConflict && conflict is not null) return Fail("conflict", $"同一英雄只能选择一个皮肤：{conflict.Key}");
             try
@@ -312,25 +374,16 @@ public sealed partial class CslolSkinService : ICslolSkinService, IDisposable
             }
             preset = Path.Combine(_workRoot, "profiles", Guid.NewGuid().ToString("N"));
             var installed = Path.Combine(preset, "installed");
-            using var store = verified == null && _library is null ? new SkinPackageStore(_packagePath, _key) : null;
+            using var store = _library is null ? new SkinPackageStore(_packagePath, _key) : null;
             var resolvedPackages = new ResolvedPackage[selected.Length];
-            string[]? artifactHashes = null;
-            if (verified != null)
+            string[] artifactHashes = new string[selected.Length];
+            for (int i = 0; i < selected.Length; i++)
             {
-                for (int i = 0; i < selected.Length; i++)
-                    resolvedPackages[i] = new(verified[i], "verified-packs", "本机已验证皮肤包（verified-packs）", []);
+                token.ThrowIfCancellationRequested();
+                resolvedPackages[i] = await GetPackageAsync(store, selected[i], token).ConfigureAwait(false);
+                artifactHashes[i] = await FileSha256Async(resolvedPackages[i].Path, token).ConfigureAwait(false);
             }
-            else
-            {
-                artifactHashes = new string[selected.Length];
-                for (int i = 0; i < selected.Length; i++)
-                {
-                    token.ThrowIfCancellationRequested();
-                    resolvedPackages[i] = await GetPackageAsync(store, selected[i], token, gamePath).ConfigureAwait(false);
-                    artifactHashes[i] = await FileSha256Async(resolvedPackages[i].Path, token).ConfigureAwait(false);
-                }
-            }
-            string cacheKey = OverlayCacheKey(gamePath, selected, ignoreConflict, sourceSlot, artifactHashes, release);
+            string cacheKey = OverlayCacheKey(gamePath, selected, ignoreConflict, sourceSlot, artifactHashes);
             string cacheDir = OverlayCacheDirectory(selected, cacheKey);
             string cachedOverlay = Path.Combine(cacheDir, "overlay");
             string? champion = sourceSlot.HasValue ? selected[0].ChampionKey : null;
@@ -364,7 +417,6 @@ public sealed partial class CslolSkinService : ICslolSkinService, IDisposable
                     Status("槽位缓存未通过复核，重新读取资源包");
                 }
             }
-            PublishLoadReport(sourceSlot, selected, resolvedPackages, reuseOverlay, cacheKey);
             var overlay = reuseOverlay ? cachedOverlay : Path.Combine(preset, "overlay");
             Directory.CreateDirectory(installed);
             var mods = new List<string>();
@@ -372,22 +424,12 @@ public sealed partial class CslolSkinService : ICslolSkinService, IDisposable
             {
                 token.ThrowIfCancellationRequested();
                 Status($"正在导入皮肤资源 {i + 1}/{selected.Length}：{selected[i].DisplayName}");
-                if (verified != null && sourceSlot is null)
-                {
-                    string folder = Path.Combine(installed, $"mod_{i}");
-                    Directory.CreateDirectory(Path.Combine(folder, "META"));
-                    Directory.CreateDirectory(Path.Combine(folder, "WAD"));
-                    File.WriteAllText(Path.Combine(folder, "META", "info.json"), JsonSerializer.Serialize(new { Name = selected[i].ChampionKey, Author = "Local", Version = "1" }));
-                    File.Copy(verified[i], Path.Combine(folder, "WAD", Path.GetFileName(verified[i])));
-                    mods.Add($"mod_{i}");
-                    continue;
-                }
                 string source;
                 if (sourceSlot is int slot)
                 {
                     Status($"正在读取完整资源包并适配 skin{slot}");
                     string archive = Path.Combine(preset, "slot.zip");
-                string package = resolvedPackages[i].Path;
+                    string package = resolvedPackages[i].Path;
                     int targetSlot = selected[i].LocalDefinitionSlot!.Value;
                     expected = await Task.Run(() => SkinPackBuilder.WriteSlotArchive(gamePath, selected[i].ChampionKey, slot,
                         targetSlot, package, Path.Combine(_toolsDir, "hashes.game.txt"), archive, token, effects), token).ConfigureAwait(false);
@@ -525,6 +567,40 @@ public sealed partial class CslolSkinService : ICslolSkinService, IDisposable
         finally { _gate.Release(); }
     }
 
+    private static bool ValidateOverlayOutput(string overlay, CancellationToken token, params string[] champions)
+    {
+        try
+        {
+            var missing = champions.Select(key => key + ".wad.client").ToHashSet(StringComparer.OrdinalIgnoreCase);
+            // 同一 chunk hash 可能同时存在于英雄 WAD 与地图/Global WAD；若 overlay 只改了其中一个，
+            // 游戏跨 WAD 校验会失败（ALE-18967994 Inconsistent）。这里比较跨 WAD 的条目签名，提前拦截不完整覆盖层。
+            var signatures = new Dictionary<ulong, (uint Size, uint Compressed, uint Type, ulong Checksum)>();
+            foreach (string path in Directory.EnumerateFiles(overlay, "*.wad.client", SearchOption.AllDirectories))
+            {
+                token.ThrowIfCancellationRequested();
+                var table = WadFile.Read(path);
+                long length = new FileInfo(path).Length;
+                long dataStart = WadFile.TocStart + (long)table.Count * WadFile.EntrySize;
+                if (table.Entries.Any(chunk => chunk.CompressedSize != 0 &&
+                    (chunk.Offset < dataStart || (long)chunk.Offset + chunk.CompressedSize > length))) return false;
+                foreach (var chunk in table.Entries)
+                {
+                    if (chunk.CompressedSize == 0) continue;
+                    var signature = (chunk.Size, chunk.CompressedSize, chunk.Type, chunk.Checksum);
+                    if (signatures.TryGetValue(chunk.Hash, out var existing))
+                    {
+                        if (existing != signature) return false;
+                    }
+                    else signatures[chunk.Hash] = signature;
+                }
+                if (table.Count > 0) missing.Remove(Path.GetFileName(path));
+            }
+            return champions.Length > 0 && missing.Count == 0;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
+        { return false; }
+    }
+
     private sealed record SlotProof(string Key, int Count, Dictionary<ulong, byte[]> Files, List<SkinPackBuilder.FxAudit> Effects);
 
     private static Dictionary<string, string> CaptureChampionIndices(string game, string[] champions, CancellationToken token)
@@ -608,12 +684,11 @@ public sealed partial class CslolSkinService : ICslolSkinService, IDisposable
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return "-"; }
         }
         return Stamp(_manifestPath) + "|" + Stamp(Path.Combine(_toolsDir, "hashes.game.txt")) + "|"
-            + Stamp(Path.Combine(_toolsDir, "mod-tools.exe")) + "|"
-            + string.Join(",", _packageProviders.Select(provider => provider.Id));
+            + Stamp(Path.Combine(_toolsDir, "mod-tools.exe"));
     }
 
     private string OverlayCacheKey(string gamePath, CslolSkinEntry[] entries, bool ignoreConflict, int? sourceSlot = null,
-        IReadOnlyList<string>? artifactHashes = null, string? releaseId = null)
+        IReadOnlyList<string>? artifactHashes = null)
     {
         string payload = Path.TrimEndingDirectorySeparator(Path.GetFullPath(gamePath)).ToUpperInvariant()
             + "|" + (ignoreConflict ? "1" : "0") + "|" +
@@ -621,7 +696,6 @@ public sealed partial class CslolSkinService : ICslolSkinService, IDisposable
                 + (entry.Sha256.Length > 0 ? entry.Sha256 : entry.FileName)))
             + "|resource:" + ResourceCacheIdentity();
         if (artifactHashes is not null) payload += "|artifacts:" + string.Join(",", artifactHashes);
-        if (!string.IsNullOrEmpty(releaseId)) payload += "|release:" + releaseId;
         if (sourceSlot is int slot)
         {
             payload += $"|slot-dynamic-fx-v1:{slot}:{entries[0].LocalDefinitionSlot}";
@@ -637,6 +711,18 @@ public sealed partial class CslolSkinService : ICslolSkinService, IDisposable
             return executable.Exists ? $"{executable.Length}:{executable.LastWriteTimeUtc.Ticks}" : "0";
         }
         catch (IOException) { return "0"; }
+    }
+
+    private static string StampFor(string gamePath, string championKey)
+    {
+        string wad = Path.Combine(gamePath, "DATA", "FINAL", "Champions", championKey + ".wad.client");
+        try
+        {
+            var file = new FileInfo(wad);
+            string champion = file.Exists ? $"{file.Length}:{file.LastWriteTimeUtc.Ticks}" : "0";
+            return GameStamp(gamePath) + "|" + champion;
+        }
+        catch (IOException) { return GameStamp(gamePath) + "|0"; }
     }
 
     /// <summary>Readable cache folder: 英雄-皮肤-名称-短哈希, so the folder can be identified and managed by hand.</summary>
@@ -795,69 +881,6 @@ public sealed partial class CslolSkinService : ICslolSkinService, IDisposable
         }
     }
 
-    /// <summary>
-    /// Builds overlay caches ahead of time so a skin click only has to start the injector.
-    /// Best effort: skipped while the game is running or when the engine is not available.
-    /// </summary>
-    public async Task<bool> PrewarmAsync(string gamePath, IReadOnlyList<CslolSkinEntry> entries, CancellationToken cancellationToken = default)
-    {
-        if (PackAudit.Selected(_workRoot) != null || !IsAvailable || entries.Count == 0 || _gameRunning()) return false;
-        gamePath = ResolveGameDirectory(gamePath) ?? "";
-        if (gamePath.Length == 0) return false;
-        if (_catalog.Length == 0) await LoadCatalogAsync(cancellationToken).ConfigureAwait(false);
-        bool builtAny = false;
-        foreach (CslolSkinEntry entry in entries)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (_gameRunning()) return builtAny;
-            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
-            {
-                using var resources = OpenLibraryLease(_workRoot);
-                using var store = _library is null ? new SkinPackageStore(_packagePath, _key) : null;
-                string source = (await GetPackageAsync(store, entry, cancellationToken, gamePath).ConfigureAwait(false)).Path;
-                string artifactHash = await FileSha256Async(source, cancellationToken).ConfigureAwait(false);
-                string key = OverlayCacheKey(gamePath, new[] { entry }, true, null, new[] { artifactHash });
-                string directory = OverlayCacheDirectory(new[] { entry }, key);
-                if (OverlayCacheValid(directory, key, gamePath, cancellationToken) ||
-                    string.Equals(directory, _pinnedOverlay, StringComparison.OrdinalIgnoreCase)) continue;
-                var preset = Path.Combine(_workRoot, "profiles", Guid.NewGuid().ToString("N"));
-                var installed = Path.Combine(preset, "installed");
-                Directory.CreateDirectory(installed);
-                string destination = Path.Combine(installed, "mod_0");
-                Status($"预热覆盖层：{entry.DisplayName}");
-                CslolToolResult imported = await _runner.RunAsync(
-                    ["import", source, destination, $"--game:{gamePath}", "--noTFT"], Status, cancellationToken).ConfigureAwait(false);
-                if (!imported.Ok || HasGameReadFailure(imported)) continue;
-                Directory.CreateDirectory(directory);
-                CslolToolResult built = await _runner.RunAsync(
-                    ["mkoverlay", installed, Path.Combine(directory, "overlay"), $"--game:{gamePath}", "--mods:mod_0", "--ignoreConflict"],
-                    Status, cancellationToken).ConfigureAwait(false);
-                if (!built.Ok || HasGameReadFailure(built) ||
-                    !ValidateOverlayOutput(Path.Combine(directory, "overlay"), cancellationToken, entry.ChampionKey))
-                {
-                    try { Directory.Delete(directory, true); }
-                    catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
-                    continue;
-                }
-                WriteOverlayCacheMeta(directory, key, [entry], gamePath, gamePath, cancellationToken, created: true);
-                builtAny = true;
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
-            finally { _gate.Release(); }
-        }
-        if (builtAny)
-        {
-            try
-            {
-                using var resources = OpenLibraryLease(_workRoot);
-                PruneOverlayCache();
-            }
-            catch (IOException) { /* 维护任务已开始，下次应用时再整理。 */ }
-        }
-        return builtAny;
-    }
-
     /// <summary>Cache footprint for the UI: entry count, total bytes and the folder.</summary>
     public (int Count, long Bytes, string Path) GetOverlayCacheInfo()
     {
@@ -883,32 +906,20 @@ public sealed partial class CslolSkinService : ICslolSkinService, IDisposable
     {
         if (IsRunning || _gameRunning())
             throw new InvalidOperationException("游戏或换肤进程运行中，已跳过缓存清理。");
-        using var resources = OpenLibraryLease(_workRoot, exclusive: true);
-        string root = Path.Combine(_workRoot, "overlay-cache");
-        if (Directory.Exists(root))
+        using var resources = OpenOperationLease(_workRoot, exclusive: true);
+        foreach (string cacheName in new[] { "overlay-cache", "cache", "package-cache", "online-fantome-cache",
+            "plskin-v2-cache", "local-patch-fantome", "local-packs", "champions", "chunks", "verified-packs", "profiles" })
         {
-            if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0)
-                throw new IOException("覆盖层缓存目录为链接，已跳过清理。");
-            foreach (string directory in Directory.EnumerateDirectories(root))
-                Directory.Delete(directory, recursive: true);
+            string path = Path.Combine(_workRoot, cacheName);
+            if (!Directory.Exists(path)) continue;
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("缓存目录为链接，已跳过清理：" + cacheName);
+            Directory.Delete(path, recursive: true);
         }
-        string legacy = Path.Combine(_workRoot, "cache");
-        if (Directory.Exists(legacy)) Directory.Delete(legacy, recursive: true);
-        foreach (string cacheName in new[] { "online-fantome-cache", "plskin-v2-cache", "local-patch-fantome" })
-        {
-            string cachePath = Path.Combine(_workRoot, cacheName);
-            if (Directory.Exists(cachePath))
-            {
-                if ((File.GetAttributes(cachePath) & FileAttributes.ReparsePoint) != 0)
-                    throw new IOException("缓存目录为链接，已跳过清理：" + cacheName);
-                Directory.Delete(cachePath, recursive: true);
-            }
-        }
-        ClearChampionBases();
         Status("已清理换肤覆盖层缓存");
     }
 
-    private async Task<ResolvedPackage> GetPackageAsync(SkinPackageStore? store, CslolSkinEntry entry, CancellationToken token, string? gamePath = null)
+    private async Task<ResolvedPackage> GetPackageAsync(SkinPackageStore? store, CslolSkinEntry entry, CancellationToken token)
     {
         if (_library is not null)
         {
@@ -916,89 +927,16 @@ public sealed partial class CslolSkinService : ICslolSkinService, IDisposable
             var options = new[] { Path.Combine(_library, relative), Path.Combine(_library, Safe(entry.ChampionKey), Safe(entry.SkinName), Safe(entry.DisplayName) + ".fantome") };
             foreach (var path in options)
                 if (IsChild(_library, path) && File.Exists(path) && await VerifyAsync(path, entry, token).ConfigureAwait(false))
-                    return new(path, "skinlib", "本地皮肤库（skinlib）", []);
-            if (await TryResolveProviderAsync(entry, token, gamePath).ConfigureAwait(false) is { } fromProvider) return fromProvider;
+                    return new(path, "本地皮肤库（skinlib）");
             throw new InvalidDataException($"本地皮肤文件缺失或校验失败：{entry.DisplayName}");
         }
         var cache = Path.Combine(_workRoot, "package-cache", entry.Sha256.ToLowerInvariant() + ".fantome");
         if (File.Exists(cache) && await VerifyAsync(cache, entry, token).ConfigureAwait(false))
-            return new(cache, "package-cache", "本地包缓存（package-cache）", []);
-        if (await TryResolveProviderAsync(entry, token, gamePath).ConfigureAwait(false) is { } external) return external;
+            return new(cache, "本地包缓存（package-cache）");
         var item = store!.Find(entry.FileName) ?? throw new InvalidDataException("加密包中不存在所选条目");
         await store.ExtractAsync(item, cache, token).ConfigureAwait(false);
         if (!await VerifyAsync(cache, entry, token).ConfigureAwait(false)) throw new InvalidDataException("皮肤资源 SHA256 校验失败");
-        return new(cache, "legacy-v1", "传统 v1 加密包（skins.plskin）", []);
-    }
-
-    private async Task<ResolvedPackage?> TryResolveProviderAsync(CslolSkinEntry entry, CancellationToken token, string? gamePath)
-    {
-        var attempts = new List<FileSkinLoadAttempt>();
-        foreach (var provider in _packageProviders)
-        {
-            string label = ProviderLabel(provider.Source);
-            try
-            {
-                string? path = await provider.TryResolveAsync(entry, gamePath, token).ConfigureAwait(false);
-                if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-                {
-                    attempts.Add(new(provider.Id, label, false, "不适用、资源不可用或生成失败"));
-                    continue;
-                }
-                if (!provider.IsManifestArtifact || await VerifyAsync(path, entry, token).ConfigureAwait(false))
-                {
-                    attempts.Add(new(provider.Id, label, true, path));
-                    return new(path, provider.Id, label, attempts);
-                }
-                attempts.Add(new(provider.Id, label, false, "产物未通过完整性校验"));
-            }
-            catch (OperationCanceledException) { throw; }
-            catch (Exception error) when (IsResourceError(error) || error is HttpRequestException or TaskCanceledException)
-            { attempts.Add(new(provider.Id, label, false, error.Message)); /* 来源失败交给下一个来源 */ }
-        }
-        return null;
-    }
-
-    private static string ProviderLabel(FileSkinResourceSource source) => source switch
-    {
-        FileSkinResourceSource.LocalPatch => "本机按需薄补丁（LocalPatch）",
-        FileSkinResourceSource.CompactV2 => "PLskin v2 按需还原（CompactV2）",
-        FileSkinResourceSource.OnlineFantome => "在线按需下载（OnlineFantome）",
-        _ => "传统 v1 完整包（LegacyV1）"
-    };
-
-    private void PublishLoadReport(int? sourceSlot, CslolSkinEntry[] selected, ResolvedPackage[] resolved,
-        bool reuseOverlay, string cacheKey)
-    {
-        string route = sourceSlot is int slot
-            ? $"覆盖客户端已拥有皮肤槽位 skin{slot}（目标定义 skin{selected[0].LocalDefinitionSlot?.ToString() ?? "?"}）"
-            : "原皮 / 默认槽位 skin0（普通应用）";
-        string providerSummary = string.Join("、", resolved.Select(item => item.ProviderLabel).Distinct(StringComparer.Ordinal));
-        string overlaySummary = reuseOverlay ? "复用覆盖层缓存" : "重新生成覆盖层（mod-tools import → mkoverlay）";
-        var steps = new List<FileSkinLoadStep>
-        {
-            new("① 槽位路由", route, sourceSlot is int slot2 ? $"sourceSlot={slot2}" : "未指定 remap 槽位"),
-            new("② 资源来源", providerSummary,
-                string.Join("\n", resolved.Select((item, i) => $"{selected[i].ChampionKey} {selected[i].DisplayName} → {item.ProviderLabel} [{item.ProviderId}]"))),
-            new("③ 覆盖层", reuseOverlay ? "复用缓存" : "重新构建",
-                $"覆盖层缓存键：{cacheKey}"),
-            new("④ 状态", "覆盖层已准备", "等待启动注入进程；成功或失败结果见下一张卡片")
-        };
-        var attempts = resolved.SelectMany(item => item.Attempts).ToArray();
-        var debug = new StringBuilder();
-        debug.AppendLine("槽位路由：" + route);
-        debug.AppendLine("资源解析：");
-        foreach (var item in resolved)
-            debug.AppendLine($"  {item.ProviderId} | {item.ProviderLabel} | {item.Path}");
-        if (attempts.Length > 0)
-        {
-            debug.AppendLine("来源尝试：");
-            foreach (var attempt in attempts)
-                debug.AppendLine($"  [{(attempt.Ok ? "成功" : "跳过/失败")}] {attempt.ProviderId} ({attempt.Label}): {attempt.Detail}");
-        }
-        debug.AppendLine("覆盖层：" + overlaySummary + " | key=" + cacheKey);
-        long sequence = Interlocked.Increment(ref _loadReportSequence);
-        _lastLoadReport = new FileSkinLoadReport(route, steps, providerSummary + " · " + overlaySummary, debug.ToString().TrimEnd(),
-            DateTime.Now, sequence);
+        return new(cache, "传统 v1 加密包（skins.plskin）");
     }
 
     private static async Task<bool> VerifyAsync(string path, CslolSkinEntry entry, CancellationToken token)
@@ -1019,7 +957,7 @@ public sealed partial class CslolSkinService : ICslolSkinService, IDisposable
         long revision, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var lease = OpenLibraryLease(_workRoot);
+        var lease = OpenOperationLease(_workRoot);
         ICslolOverlaySession session;
         try
         {

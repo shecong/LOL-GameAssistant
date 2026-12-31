@@ -6,14 +6,11 @@ using LOL_GameAssistant.Infrastructure.Skins.Wad;
 namespace LOL_GameAssistant.Infrastructure.Skins;
 
 /// <summary>
-/// 本地皮肤包生成器（C# 版，取代 build-skin-packs-fast.py）。
-/// 批量管线委托 PackAudit；单槽位导出保留原有独立路径。
-/// 打包仍交给 mod-tools：压缩参数与目录校验值由它计算。
+/// v1 皮肤包的槽位适配与覆盖资源校验。
+/// 只把完整 fantome 中的资源配置到客户端确认使用的皮肤槽位，不生成或发布新的资源库。
 /// </summary>
 public static partial class SkinPackBuilder
 {
-    public sealed record Outcome(int Generated, int Skipped, int Failed);
-
     internal static bool IsSupportedChampionKey(string championKey) => championKey.Length is > 0 and <= 64 &&
         championKey.All(c => char.IsAsciiLetterOrDigit(c) || c == '_');
 
@@ -380,16 +377,4 @@ public static partial class SkinPackBuilder
         }
     }
 
-    public static async Task<Outcome> BuildAsync(string gamePath, Action<string>? report = null,
-        Action<int, int>? progress = null, int parallelism = 3, CancellationToken token = default,
-        Action<SkinPackGenerationProgress>? details = null, string? onlyChampion = null, bool force = false)
-    {
-        bool reused = false;
-        string run = await Task.Run(() => PackAudit.Run(gamePath, report ?? (_ => { }), progress, token, force,
-            details: value => { reused = value.Stage == "cached"; details?.Invoke(value); }, publish: true, rebuildChampion: onlyChampion, parallelism: parallelism), token).ConfigureAwait(false);
-        var rows = JsonSerializer.Deserialize<PackAudit.Result[]>(File.ReadAllText(Path.Combine(run, "report.json")))!;
-        if (reused) return new(0, rows.Length, 0);
-        return new(rows.Count(x => x.State == "offline" && x.Reason != "cached"),
-            rows.Count(x => x.State is "native" or "isolated" or "alias" or "variant" || x.Reason == "cached"), rows.Count(x => x.State == "failed"));
-    }
 }

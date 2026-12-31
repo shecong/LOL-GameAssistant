@@ -34,7 +34,8 @@ public static class ClientPluginUnlock
     public sealed record Outcome(string Plugin, string Title, bool Ok, string Message);
 
     private sealed record BuildState(string Plugin, string ClientDirectory, string OfficialSha256,
-        string PatchedSha256, int OfficialLength, int PayloadLength, DateTimeOffset BuiltAt);
+        string PatchedSha256, int OfficialLength, int PayloadLength, DateTimeOffset BuiltAt,
+        long OriginalCreationUtcTicks = 0, long OriginalLastWriteUtcTicks = 0, int OriginalAttributes = 0);
 
     private const int HeaderSize = 272;
     private const int EntrySize = 32;
@@ -209,7 +210,10 @@ public static class ClientPluginUnlock
             // 旧版补丁（头部校验没重算，客户端挂载会失败）：先按旧哈希还原成官方包，再重新构建。
             if (target.LegacyPatchedSha256 is { } legacyPatched && Matches(sha, legacyPatched))
             {
-                var restored = RestoreTarget(path, BackupPath(clientDirectory, target), target, null, legacyPatched);
+                var restored = RestoreTarget(path, BackupPath(clientDirectory, target), target, null, legacyPatched,
+                    originalCreationUtc: ToUtc(saved?.OriginalCreationUtcTicks),
+                    originalLastWriteUtc: ToUtc(saved?.OriginalLastWriteUtcTicks),
+                    originalAttributes: saved is { OriginalAttributes: > 0 } ? (FileAttributes)saved.OriginalAttributes : null);
                 if (!restored.Ok)
                 {
                     outcomes.Add(restored);
@@ -268,13 +272,27 @@ public static class ClientPluginUnlock
                 if (!File.Exists(backup) || !Matches(HashFile(backup), sha))
                     File.Copy(path, backup, overwrite: true);
                 // 启动器快检会比对官方 mtime；替换文件会把它刷新成“现在”，必须写回原值。
+                // 原地覆盖保留文件 ID、创建时间和属性，比先写临时文件再替换更少元数据痕迹。
                 DateTime officialTime = File.GetLastWriteTimeUtc(path);
-                File.Move(temp, path, overwrite: true);
-                File.SetLastWriteTimeUtc(path, officialTime);
+                DateTime creationTime = File.GetCreationTimeUtc(path);
+                FileAttributes attributes = File.GetAttributes(path);
+                byte[] replacement = File.ReadAllBytes(temp);
+                try
+                {
+                    WriteInPlace(path, replacement, officialTime, creationTime, attributes);
+                }
+                catch
+                {
+                    // 原地写不是原子的：失败时把内存里的官方源字节写回去，避免插件包留下半截内容。
+                    try { WriteInPlace(path, source, officialTime, creationTime, attributes); } catch { }
+                    throw;
+                }
+                File.Delete(temp);
 
                 state[StateKey(clientDirectory, target)] = new BuildState(target.Plugin,
                     Path.TrimEndingDirectorySeparator(Path.GetFullPath(clientDirectory)), sha, resultSha,
-                    source.Length, payloadLength, DateTimeOffset.Now);
+                    source.Length, payloadLength, DateTimeOffset.Now,
+                    creationTime.Ticks, officialTime.Ticks, (int)attributes);
                 SaveState(state);
                 outcomes.Add(new Outcome(target.Plugin, target.Title, true,
                     known ? "已写入同尺寸补丁" : "客户端已更新，已按新版自动重建补丁"));
@@ -299,7 +317,10 @@ public static class ClientPluginUnlock
             string key = StateKey(clientDirectory, target);
             state.TryGetValue(key, out BuildState? saved);
             Outcome outcome = RestoreTarget(WadPath(clientDirectory, target), BackupPath(clientDirectory, target),
-                target, saved?.OfficialSha256, saved?.PatchedSha256, target.LegacyPatchedSha256);
+                target, saved?.OfficialSha256, saved?.PatchedSha256, target.LegacyPatchedSha256,
+                originalCreationUtc: ToUtc(saved?.OriginalCreationUtcTicks),
+                originalLastWriteUtc: ToUtc(saved?.OriginalLastWriteUtcTicks),
+                originalAttributes: saved is { OriginalAttributes: > 0 } ? (FileAttributes)saved.OriginalAttributes : null);
             outcomes.Add(outcome);
             if (outcome.Ok && saved != null)
             {
@@ -311,7 +332,8 @@ public static class ClientPluginUnlock
     }
 
     internal static Outcome RestoreTarget(string path, string backup, Target target,
-        string? expectedOriginalSha = null, string? expectedPatchedSha = null, string? legacyPatchedSha = null)
+        string? expectedOriginalSha = null, string? expectedPatchedSha = null, string? legacyPatchedSha = null,
+        DateTime? originalCreationUtc = null, DateTime? originalLastWriteUtc = null, FileAttributes? originalAttributes = null)
     {
         string legacyBackup = path + ".sc-original";
         string legacyTemp = path + ".sc-temp";
@@ -347,7 +369,11 @@ public static class ClientPluginUnlock
                     string after = HashFile(path);
                     if (!Matches(after, patched) && (legacyPatchedSha is null || !Matches(after, legacyPatchedSha)))
                         return Result(false, "还原期间插件包发生变化，未覆盖；请重新检查");
-                    File.Move(temp, path, overwrite: true);
+                    DateTime lastWrite = originalLastWriteUtc ?? File.GetLastWriteTimeUtc(path);
+                    DateTime creation = originalCreationUtc ?? File.GetCreationTimeUtc(path);
+                    FileAttributes attributes = originalAttributes ?? File.GetAttributes(path);
+                    byte[] replacement = File.ReadAllBytes(temp);
+                    WriteInPlace(path, replacement, lastWrite, creation, attributes);
                 }
                 finally { File.Delete(temp); }
 
@@ -383,6 +409,26 @@ public static class ClientPluginUnlock
         string.Equals(sha, expected, StringComparison.OrdinalIgnoreCase);
 
     private static string Short(string sha) => sha.Length >= 16 ? sha[..16] : sha;
+
+    private static DateTime? ToUtc(long? ticks) =>
+        ticks is > 0 ? new DateTime(ticks.Value, DateTimeKind.Utc) : null;
+
+    /// <summary>Overwrite the existing file in place, preserving its identity, then restore the original times and attributes.</summary>
+    private static void WriteInPlace(string path, byte[] contents, DateTime lastWriteUtc, DateTime creationUtc, FileAttributes attributes)
+    {
+        using (var target = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.None,
+            64 * 1024, FileOptions.WriteThrough))
+        {
+            if (target.Length != contents.Length)
+                throw new InvalidDataException("原地写入长度与官方文件不一致");
+            target.Position = 0;
+            target.Write(contents, 0, contents.Length);
+            target.Flush(true);
+        }
+        File.SetLastWriteTimeUtc(path, lastWriteUtc);
+        File.SetCreationTimeUtc(path, creationUtc);
+        File.SetAttributes(path, attributes);
+    }
 
     private static byte[] ReadResource(string name)
     {

@@ -109,44 +109,6 @@ public sealed class CslolSkinServiceTests
         Assert.Throws<OperationCanceledException>(() =>
             CslolSkinService.ReviewSlot(fixture.Game, fixture.Work, "Nasus", 5, new CancellationToken(true)));
     }
-    private static void Publish(Fixture fixture, string version, params CslolSkinEntry[] entries)
-    {
-        string root = Path.Combine(fixture.Work, "verified-packs");
-        string folder = Directory.CreateDirectory(Path.Combine(root, version)).FullName;
-        File.WriteAllText(Path.Combine(folder, "catalog.json"), JsonSerializer.Serialize(entries));
-        File.WriteAllText(Path.Combine(folder, "version.json"), JsonSerializer.Serialize(new { version }));
-        File.WriteAllText(Path.Combine(folder, "ready.json"), "{}");
-        File.WriteAllText(Path.Combine(root, "selection.json"), JsonSerializer.Serialize(new { Current = version }));
-    }
-
-    [Fact]
-    public async Task PublishedLibraryInvalidatesIntentCatalogAndRollbackRebindsSelection()
-    {
-        using var fixture = new Fixture();
-        using var service = fixture.Service();
-        await service.LoadCatalogAsync();
-        Publish(fixture, "20261212-192214-309", fixture.Entry with { FileName = "Annie/1001/Annie.wad.client" });
-        Assert.Empty(service.Catalog);
-        var previous = Assert.Single(await service.LoadCatalogAsync());
-        File.Delete(Path.Combine(fixture.Work, "verified-packs", "selection.json"));
-        var result = await service.ApplyAsync(fixture.Game, [previous]);
-        Assert.True(result.Ok, result.Message);
-        Assert.Equal(fixture.Entry, Assert.Single(service.Catalog));
-    }
-
-    [Fact]
-    public async Task RemovedSkinCannotBeReboundToOtherChroma()
-    {
-        using var fixture = new Fixture();
-        using var service = fixture.Service();
-        var old = Assert.Single(await service.LoadCatalogAsync());
-        Publish(fixture, "20261212-192214-309", old with { ChromaId = "1002" });
-        var result = await service.ApplyChampionBaseAsync(fixture.Game, old);
-        Assert.Equal("catalog", result?.Stage);
-        Assert.Equal("1002", Assert.Single(service.Catalog).ChromaId);
-        Assert.Empty(fixture.Runner.Calls);
-    }
-
     [Fact]
     public async Task ManualShacoSlotBuildsCorrectArchiveAndDoesNotReuseSkin0Cache()
     {
@@ -258,9 +220,54 @@ public sealed class CslolSkinServiceTests
         Assert.True((await service.ApplyForSlotAsync(fixture.Game, catalog[0], 6)).Ok);
         Assert.Equal(2, slotImports);
         Assert.Equal(original, File.ReadAllBytes(wad));
-        Publish(fixture, "20261212-192214-309", entry with { FileName = "Shaco/35071/Shaco.wad.client" });
-        Assert.False((await service.ApplyForSlotAsync(fixture.Game, catalog[0], 6)).Ok);
-        Assert.Equal(2, slotImports);
+    }
+
+    [Fact]
+    public async Task CompositeCatalogIdsNormalizeWithoutRoutingInvalidEntries()
+    {
+        using var fixture = new Fixture();
+        var valid = new
+        {
+            championId = 145,
+            championKey = "Kaisa",
+            skinId = "145_71",
+            skinNum = "145_71",
+            skinName = "Form",
+            chromaId = (string?)null,
+            chromaName = (string?)null,
+            fileName = "skins/Kaisa/Form/Stage 2.fantome",
+            sha256 = fixture.Entry.Sha256,
+            size = fixture.Entry.Size,
+            kind = "form"
+        };
+        var invalid = new
+        {
+            championId = 145,
+            championKey = "Kaisa",
+            skinId = "bad-id",
+            skinNum = "bad-slot",
+            skinName = "Unknown form",
+            chromaId = (string?)null,
+            chromaName = (string?)null,
+            fileName = "skins/Kaisa/Form/Unknown.fantome",
+            sha256 = fixture.Entry.Sha256,
+            size = fixture.Entry.Size,
+            kind = "form"
+        };
+        await File.WriteAllTextAsync(fixture.Manifest, JsonSerializer.Serialize(new { files = new[] { valid, invalid } }));
+
+        using var service = fixture.Service();
+        var catalog = await service.LoadCatalogAsync();
+
+        Assert.Equal(2, catalog.Count);
+        Assert.Equal(145071, catalog[0].SkinId);
+        Assert.Equal(71, catalog[0].SkinNum);
+        Assert.Equal(71, catalog[0].LocalDefinitionSlot);
+        Assert.True(catalog[0].CanApplyForSlot(6));
+        Assert.False(catalog[0].InvalidDefinitionSlot);
+        Assert.True(catalog[1].InvalidDefinitionSlot);
+        Assert.Null(catalog[1].LocalDefinitionSlot);
+        Assert.False(catalog[1].CanApplyForSlot(6));
     }
 
     [Theory]
@@ -321,78 +328,6 @@ public sealed class CslolSkinServiceTests
         Assert.Same(result, SkinPackBuilder.RemapLinks(result, moved, paths));
         paths.Remove(XxHash64.HashToUInt64(Encoding.UTF8.GetBytes(movedPath)));
         Assert.Throws<InvalidDataException>(() => SkinPackBuilder.RemapLinks(raw, moved, paths));
-    }
-
-    [Fact]
-    public async Task InvalidPrewarmOutputIsNotPublishedAndRetryBuildsAValidOverlay()
-    {
-        using var fixture = new Fixture(); using var service = fixture.Service();
-        var entry = Assert.Single(await service.LoadCatalogAsync());
-        var store = new ChampionBaseStore(Path.Combine(fixture.Work, "champions"));
-        fixture.Runner.Result = args =>
-        {
-            if (args[0] == "mkoverlay")
-            {
-                Directory.CreateDirectory(args[2]);
-                File.WriteAllBytes(Path.Combine(args[2], "Map11.wad.client"), new byte[1024]);
-            }
-            return new(true, "");
-        };
-        Assert.Equal("mkoverlay", (await service.EnsureBaseAsync(fixture.Game, entry))?.Stage);
-        Assert.Null(store.Read(entry.ChampionKey));
-        Assert.DoesNotContain(fixture.Runner.Calls, args => args[0] == "runoverlay");
-
-        fixture.Runner.Result = null;
-        var applied = await service.ApplyChampionBaseAsync(fixture.Game, entry);
-        Assert.True(applied?.Ok == true, applied?.Message);
-        Assert.Equal(2, fixture.Runner.Calls.Count(args => args[0] == "import"));
-        Assert.Equal(applied!.OverlayPath, store.Read(entry.ChampionKey)?.OverlayDirectory);
-        Assert.NotNull(WadFile.Read(Path.Combine(applied.OverlayPath, "Annie.wad.client")));
-    }
-
-    [Fact]
-    public async Task CancelledPrewarmPreservesPublishedBaseAndRunningOverlay()
-    {
-        using var fixture = new Fixture(); using var service = fixture.Service();
-        var entry = Assert.Single(await service.LoadCatalogAsync());
-        var first = await service.ApplyChampionBaseAsync(fixture.Game, entry);
-        Assert.True(first?.Ok == true, first?.Message);
-        File.SetLastWriteTimeUtc(Path.Combine(fixture.Game, "League of Legends.exe"), DateTime.UtcNow.AddHours(-1));
-        using var cancel = new CancellationTokenSource();
-        fixture.Runner.Result = args =>
-        {
-            if (args[0] == "mkoverlay") cancel.Cancel();
-            return new(true, "");
-        };
-        Assert.Equal("cancelled", (await service.EnsureBaseAsync(fixture.Game, entry, cancel.Token))?.Stage);
-        var store = new ChampionBaseStore(Path.Combine(fixture.Work, "champions"));
-        Assert.Equal(first!.OverlayPath, store.Read(entry.ChampionKey)?.OverlayDirectory);
-        Assert.True(service.IsRunning);
-        Assert.True(File.Exists(Path.Combine(first.OverlayPath, "Annie.wad.client")));
-
-        fixture.Runner.Result = null;
-        var warm = await service.EnsureBaseAsync(fixture.Game, entry);
-        Assert.True(warm?.Ok == true, warm?.Message);
-        Assert.NotEqual(first.OverlayPath, warm!.OverlayPath);
-        Assert.True(service.IsRunning);
-        Assert.True(Directory.Exists(first.OverlayPath));
-        Assert.Single(fixture.Runner.Calls, args => args[0] == "runoverlay");
-    }
-
-    [Fact]
-    public async Task CorruptedPublishedBaseIsRebuiltInsteadOfReused()
-    {
-        using var fixture = new Fixture(); using var service = fixture.Service();
-        var entry = Assert.Single(await service.LoadCatalogAsync());
-        var warm = await service.EnsureBaseAsync(fixture.Game, entry);
-        Assert.True(warm?.Ok == true, warm?.Message);
-        File.WriteAllBytes(Path.Combine(warm!.OverlayPath, "Annie.wad.client"), new byte[1024]);
-
-        var result = await service.ApplyChampionBaseAsync(fixture.Game, entry);
-        Assert.True(result?.Ok == true, result?.Message);
-        Assert.NotEqual(warm.OverlayPath, result!.OverlayPath);
-        Assert.False(Directory.Exists(warm.OverlayPath));
-        Assert.Equal(2, fixture.Runner.Calls.Count(args => args[0] == "mkoverlay"));
     }
 
     [Fact]
@@ -485,7 +420,7 @@ public sealed class CslolSkinServiceTests
     }
 
     [Fact]
-    public async Task AppliesVerifiedPackagesWithArgumentBoundariesAndStopsOnlyOwnedOverlay()
+    public async Task AppliesLegacyPackageWithArgumentBoundariesAndStopsOnlyOwnedOverlay()
     {
         using var fixture = new Fixture(); using var service = fixture.Service();
         var catalog = await service.LoadCatalogAsync();

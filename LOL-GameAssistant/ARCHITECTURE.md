@@ -79,7 +79,7 @@ Bootstrap（单实例协调、装配接口与实现）
 | `FileSkin` | 游戏外文件换肤、资源检查、下载与偏好 |
 | `Foreign` | 外服换肤 |
 | `ChampionSelect` | 选人阶段的选择、状态与联动 |
-| `SkinPacks` | 皮肤包生成、读取和检查 |
+| `SkinPacks` | 皮肤包读取、校验和槽位适配 |
 | `Wad` | WAD 文件处理 |
 | `Shared` | 模式间共用的历史、归属、热度和选择逻辑 |
 
