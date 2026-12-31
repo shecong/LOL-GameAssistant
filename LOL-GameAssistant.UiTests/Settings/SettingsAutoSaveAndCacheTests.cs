@@ -316,7 +316,6 @@ public sealed class SettingsAutoSaveAndCacheTests
             (Path.Combine(data, "settings.json.pending.tmp"), null, 15),
             (Path.Combine(install, "game-settings-backups", "account", "backup.json"), LocalCacheCategory.InstallData, 16),
             (Path.Combine(install, "ranked_debug.log"), LocalCacheCategory.InstallData, 17),
-            (Path.Combine(install, "Tools", "SkinPacks", "build-skin-packs.py"), LocalCacheCategory.BundledResources, 18),
             (Path.Combine(install, "settings.json"), null, 19),
             (Path.Combine(install, "assistant.exe"), null, 20)
         ];

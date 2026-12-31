@@ -83,7 +83,7 @@ Bootstrap（单实例协调、装配接口与实现）
 | `Wad` | WAD 文件处理 |
 | `Shared` | 模式间共用的历史、归属、热度和选择逻辑 |
 
-仓库根目录下的 `LOL-GameAssistant.Tests` 和 `LOL-GameAssistant.UiTests` 按功能分目录。测试类保留原命名空间，UI 测试的程序集配置保留在项目根目录。独立工具 `tools/SkinAudit/SkinAudit.csproj` 单独链接部分换肤源码。
+仓库根目录下的 `LOL-GameAssistant.Tests` 和 `LOL-GameAssistant.UiTests` 按功能分目录。测试类保留原命名空间，UI 测试的程序集配置保留在项目根目录。
 
 发布、资源和诊断脚本的原入口继续可用，具体位置见[工具目录](../tools/README.md)。`.artifacts` 用于本机生成物，随仓库提供的工具依赖存放在 `tools/vendor/python-deps`。
 
