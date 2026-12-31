@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
+using System.Threading;
 using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Infrastructure.Skins;
 
@@ -41,6 +42,7 @@ internal static class RuntimeCopyBootstrap
             string? staged = Stage(directory);
             if (staged is null) return false;
             Launch(staged);
+            WaitForUpdateConfirmation();
             return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException
@@ -165,5 +167,30 @@ internal static class RuntimeCopyBootstrap
         };
         foreach (string argument in Environment.GetCommandLineArgs().Skip(1)) info.ArgumentList.Add(argument);
         Process.Start(info);
+    }
+
+    /// <summary>
+    /// The updater that launched sc助手.exe may be an older build that expects this bootstrap
+    /// process to stay alive for 1.5 seconds after the new instance confirms startup. Keep it
+    /// alive until the confirmation event is set, then leave a safety margin before exiting.
+    /// </summary>
+    private static void WaitForUpdateConfirmation()
+    {
+        string[] args = Environment.GetCommandLineArgs();
+        int index = Array.IndexOf(args, "--update-confirm");
+        if (index < 0 || index + 1 >= args.Length || !Guid.TryParseExact(args[index + 1], "N", out _)) return;
+        try
+        {
+            if (EventWaitHandle.TryOpenExisting("Local\\LOLGameAssistant.Update.Confirm." + args[index + 1], out EventWaitHandle? confirmation))
+            {
+                using (confirmation)
+                {
+                    if (confirmation.WaitOne(TimeSpan.FromSeconds(60))) Thread.Sleep(3000);
+                }
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ObjectDisposedException)
+        {
+        }
     }
 }
