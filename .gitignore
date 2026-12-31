@@ -49,6 +49,7 @@ Generated\ Files/
 
 # MSTest test Results
 [Tt]est[Rr]esult*/
+*.trx
 [Bb]uild[Ll]og.*
 
 # NUnit
@@ -421,3 +422,8 @@ output/
 # Local lounge API publish output.
 /tmp/lounge-version-api/
 /ornn_re
+/LOL-GameAssistant.Next
+
+# Local experiment and generated Windows cache files.
+/tools/rank-spoof-demo/
+/%SystemDrive%/ProgramData/Microsoft/Windows/Caches/
