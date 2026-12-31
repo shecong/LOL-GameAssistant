@@ -24,6 +24,9 @@ namespace LOL_GameAssistant.BaseViewForm
         public bool DrawBorder { get; set; }
 
         [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        internal bool StrongTint { get; set; }
+
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public Color BorderColor { get; set; } = Color.Transparent;
 
         /// <summary>初始化 GradientPanel 的实例状态。</summary>
@@ -58,6 +61,8 @@ namespace LOL_GameAssistant.BaseViewForm
             if (Width <= 1 || Height <= 1) return;
 
             base.OnPaint(e);
+            // 磨砂面板的底色和边缘在 Paint 事件中统一绘制，子控件也取同一层底色。
+            if (BackgroundImage == null && Helper.WallpaperPainter.UsesGlass(this)) return;
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             var rect = new Rectangle(0, 0, Width - 1, Height - 1);
             using var path = RoundedRect(rect, CornerRadius);

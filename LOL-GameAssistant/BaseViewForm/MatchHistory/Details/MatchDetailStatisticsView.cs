@@ -30,6 +30,7 @@ internal sealed class MatchDetailStatisticsView : Control, IThemeAware
     internal event Action<string>? PlayerRequested;
 
     private int S(int n) => n * DeviceDpi / 96;
+    private bool ClassicDark => _palette.IsDark && !WallpaperPainter.UsesGlass(this);
 
     internal int MinimumContentWidth => S(LayoutMode switch
     {
@@ -197,7 +198,12 @@ internal sealed class MatchDetailStatisticsView : Control, IThemeAware
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e); _hits.Clear();
-        WallpaperPainter.DrawBackdrop(this, e);
+        if (WallpaperPainter.DrawBackdrop(this, e) && !ClassicDark)
+        {
+            // 三种布局共用一层衬底，矩阵、表头和禁用信息也有相同的文字对比度。
+            using var tint = new SolidBrush(Color.FromArgb(148, _palette.SurfaceRaised));
+            e.Graphics.FillRectangle(tint, e.ClipRectangle);
+        }
         if (_detail == null || Players.Count == 0) return;
         using var font = new Font(UiMetrics.FontFamily, 9F);
         using var small = new Font(UiMetrics.FontFamily, 8.25F);
@@ -237,15 +243,20 @@ internal sealed class MatchDetailStatisticsView : Control, IThemeAware
     private void TeamHeading(Graphics g, IGrouping<int, MatchParticipant> team, Rectangle bounds, Font font)
     {
         bool own = team.Key == _detail!.GetParticipant(_viewer)?.teamId;
-        if (WallpaperPainter.For(this) == null)
+        var painter = WallpaperPainter.For(this);
+        bool classicDark = ClassicDark;
+        Color heading = own ? _palette.Accent : classicDark ? Color.FromArgb(220, 106, 123) : MatchColors.Loss(_palette);
+        if (painter == null || !classicDark)
         {
-            using var fill = new SolidBrush(_palette.SurfaceMuted);
+            Color background = painter == null ? _palette.SurfaceMuted
+                : Color.FromArgb(176, UiAnimation.LerpColor(_palette.SurfaceMuted, heading, .09));
+            using var fill = new SolidBrush(background);
             g.FillRectangle(fill, bounds);
         }
         string teamName = Teams.Length > 2 ? $"队伍 {team.Key}" : own ? "我方" : "敌方";
         var result = team.Select(p => p.stats).FirstOrDefault(s => s?.HasWinResult == true);
         string outcome = result == null ? "胜负未提供" : result.Win ? "胜利" : "失败";
-        DrawText(g, $"{teamName} · {outcome} · {team.Count()} 人 · {team.Sum(p => p.stats?.kills ?? 0)} 击杀 · {team.Sum(p => (long)(p.stats?.goldEarned ?? 0)):N0} 金币", bounds, font, own ? _palette.Accent : Color.FromArgb(220, 106, 123));
+        DrawText(g, $"{teamName} · {outcome} · {team.Count()} 人 · {team.Sum(p => p.stats?.kills ?? 0)} 击杀 · {team.Sum(p => (long)(p.stats?.goldEarned ?? 0)):N0} 金币", bounds, font, heading);
     }
 
     private void MetricHeader(Graphics g, Rectangle bounds, Font font)
@@ -265,6 +276,11 @@ internal sealed class MatchDetailStatisticsView : Control, IThemeAware
         }
         else if (self)
         {
+            if (!ClassicDark)
+            {
+                using var tint = new SolidBrush(Color.FromArgb(_palette.IsDark ? 28 : 22, _palette.Accent));
+                g.FillRectangle(tint, b);
+            }
             using var marker = new SolidBrush(_palette.Accent);
             g.FillRectangle(marker, b.X, b.Y, S(2), b.Height);
         }
@@ -332,9 +348,10 @@ internal sealed class MatchDetailStatisticsView : Control, IThemeAware
         if (image != null) g.DrawImage(image, b);
         else
         {
-            if (WallpaperPainter.For(this) == null)
+            var painter = WallpaperPainter.For(this);
+            if (painter == null || !ClassicDark)
             {
-                using var fill = new SolidBrush(_palette.SurfaceMuted);
+                using var fill = new SolidBrush(painter == null ? _palette.SurfaceMuted : Color.FromArgb(82, _palette.Border));
                 g.FillRectangle(fill, b);
             }
             using var font = new Font(UiMetrics.FontFamily, 7F);

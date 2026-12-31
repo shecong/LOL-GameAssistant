@@ -273,6 +273,7 @@ namespace LOL_GameAssistant.BaseViewForm
             headerTeam1.Height = headerTeam2.Height = 32;
             infoBar.CornerRadius = headerTeam1.CornerRadius = headerTeam2.CornerRadius = 12;
             infoBar.DrawBorder = headerTeam1.DrawBorder = headerTeam2.DrawBorder = true;
+            headerTeam1.StrongTint = headerTeam2.StrongTint = true;
             lblGameInfo.Font = new Font(UiMetrics.FontFamily, 10F, FontStyle.Bold);
             lblTeamTitle1.Font = lblTeamTitle2.Font = new Font(UiMetrics.FontFamily, 10.5F, FontStyle.Bold);
             _backToTop.Click += (_, _) =>

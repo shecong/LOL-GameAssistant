@@ -20,6 +20,7 @@ internal sealed partial class LiveGameWorkspace
         protected readonly Font Bold = CanvasFont(10.5f, FontStyle.Bold);
         protected ThemePalette Palette { get; private set; } = UiTheme.Palette;
         protected bool HasWallpaper { get; private set; }
+        protected bool Glass { get; private set; }
         protected float W => Width / ScaleFactor;
         protected float H => Height / ScaleFactor;
         protected float ScaleFactor => DeviceDpi / 96f;
@@ -35,6 +36,7 @@ internal sealed partial class LiveGameWorkspace
         {
             Canvas = e.Graphics;
             HasWallpaper = WallpaperPainter.DrawBackdrop(this, e);
+            Glass = HasWallpaper && WallpaperPainter.UsesGlass(this);
             var state = Canvas.Save();
             Canvas.ScaleTransform(ScaleFactor, ScaleFactor);
             Canvas.SmoothingMode = SmoothingMode.AntiAlias;
@@ -69,8 +71,17 @@ internal sealed partial class LiveGameWorkspace
             path.AddArc(x, y, d, d, 180, 90); path.AddArc(x + width - d, y, d, d, 270, 90);
             path.AddArc(x + width - d, y + height - d, d, d, 0, 90); path.AddArc(x, y + height - d, d, d, 90, 90);
             path.CloseFigure();
-            if (!HasWallpaper || (fill.ToArgb() != Palette.Surface.ToArgb() &&
-                fill.ToArgb() != Palette.SurfaceRaised.ToArgb() && fill.ToArgb() != Palette.SurfaceMuted.ToArgb()))
+            bool surface = fill.ToArgb() == Palette.Surface.ToArgb() || fill.ToArgb() == Palette.SurfaceRaised.ToArgb() ||
+                fill.ToArgb() == Palette.SurfaceMuted.ToArgb();
+            if (Glass && surface)
+            {
+                using var glass = new LinearGradientBrush(new RectangleF(x, y, width, height),
+                    GlassStyle.PanelTop(Palette), GlassStyle.PanelBottom(Palette), LinearGradientMode.Vertical);
+                Canvas.FillPath(glass, path);
+                // 本人、悬停和同组高亮沿用各自的描边。
+                if (stroke == null || stroke == Palette.Border) stroke = GlassStyle.Rim(Palette);
+            }
+            else if (!HasWallpaper || !surface)
             {
                 using var brush = new SolidBrush(fill);
                 Canvas.FillPath(brush, path);
@@ -360,16 +371,17 @@ internal sealed partial class LiveGameWorkspace
             _tagHits.Clear();
             _visibleMatches = 0;
             if (Player.IsDisposed || W < 60 || H < 40) return;
-            var background = Color.FromArgb(HasWallpaper ? 210 : 255, Palette.SurfaceRaised);
             var team = _sidesKnown ? TeamColor(RedTeam) : Palette.TextSecondary;
             var accent = _self ? Gold : team;
             var name = _self ? Gold : Palette.TextPrimary;
             var muted = Palette.TextSecondary;
             var highlight = _related && _sameGroup ? Relationship : team;
             bool active = _hover || Focused || _related;
-            Box(.5f, .5f, W - 1, H - 1, background, _self ? Gold : active ? highlight : Palette.Border);
-            if (active) Box(1, 1, W - 2, H - 2, Color.FromArgb(18, highlight));
-            if (_self) Box(1.5f, 1.5f, W - 3, H - 3, Color.Transparent, Gold);
+            float radius = Glass ? 10 : 6;
+            var background = HasWallpaper && !Glass ? Color.FromArgb(210, Palette.SurfaceRaised) : Palette.SurfaceRaised;
+            Box(.5f, .5f, W - 1, H - 1, background, _self ? Gold : active ? highlight : Palette.Border, radius);
+            if (active) Box(1, 1, W - 2, H - 2, Color.FromArgb(18, highlight), radius: radius - .5f);
+            if (_self) Box(1.5f, 1.5f, W - 3, H - 3, Color.Transparent, Gold, radius - 1);
             Box(7, 0, W - 14, 3, team, radius: 1);
             Portrait(Player, 8, 6, 44, accent, _champion.Length > 0 ? _champion : Player.LayoutName);
             if (Player.LayoutPortraitInset is { } profile)

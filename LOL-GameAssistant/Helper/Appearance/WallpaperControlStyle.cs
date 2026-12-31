@@ -4,8 +4,12 @@ namespace LOL_GameAssistant.Helper;
 
 internal static class WallpaperControlStyle
 {
-    internal static Action? Apply(Control control)
+    internal static Action? Apply(Control control, bool useGlass)
     {
+        // 玻璃只替换背景层。保留按钮的主次、菜单选中态和表格原有的高对比度样式。
+        if (useGlass && control is not (AntdUI.Panel or AntdUI.ContainerPanel or AntdUI.PageHeader
+            or AntdUI.Button or AntdUI.Input or Label or PictureBox)) return null;
+
         List<Action> restore = [];
         void Override<T>(T original, T value, Action<T> set)
         {
@@ -17,6 +21,17 @@ internal static class WallpaperControlStyle
         var transparent = Color.Transparent;
         switch (control)
         {
+            case AntdUI.Input input when useGlass && input.BackgroundImage == null:
+                Override(input.BackColor, Color.FromArgb(206, UiTheme.Palette.SurfaceRaised), value => input.BackColor = value);
+                break;
+            case AntdUI.Button button when useGlass:
+                if (button.Type == AntdUI.TTypeMini.Default && !button.Ghost && button.BackgroundImage == null)
+                {
+                    var palette = UiTheme.Palette;
+                    Override(button.DefaultBack, Color.FromArgb(170, palette.SurfaceRaised), value => button.DefaultBack = value);
+                    Override(button.DefaultBorderColor, GlassStyle.Rim(palette), value => button.DefaultBorderColor = value);
+                }
+                break;
             case AntdUI.Input input when input.BackgroundImage == null:
                 Override(input.BackColor, transparent, value => input.BackColor = value);
                 Override(input.BackExtend, null, value => input.BackExtend = value);

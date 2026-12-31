@@ -154,15 +154,38 @@ internal sealed class MatchHistoryListRow : UserControl, IThemeAware
     protected override void OnPaint(PaintEventArgs e)
     {
         var p = UiTheme.Palette; int S(int n) => n * DeviceDpi / 96;
-        if (!WallpaperPainter.DrawBackdrop(this, e))
+        var painter = WallpaperPainter.For(this);
+        bool classicDark = p.IsDark && !WallpaperPainter.UsesGlass(this);
+        bool backdrop = WallpaperPainter.DrawBackdrop(this, e);
+        Color resultColor = ResultText switch
         {
-            using var background = new SolidBrush(_selected ? (p.IsDark ? Color.FromArgb(22, 49, 80) : Color.FromArgb(224, 238, 255)) : _hover ? p.SurfaceRaised : p.Surface);
-            e.Graphics.FillRectangle(background, ClientRectangle);
+            "胜利" => classicDark ? Color.FromArgb(40, 182, 143) : MatchColors.Win(p),
+            "失败" => classicDark ? Color.FromArgb(229, 99, 116) : MatchColors.Loss(p),
+            _ => p.TextSecondary
+        };
+        if (!backdrop || !classicDark)
+        {
+            Color row = _selected ? (p.IsDark ? Color.FromArgb(22, 49, 80) : Color.FromArgb(224, 238, 255))
+                : _hover ? p.SurfaceRaised : p.Surface;
+            if (backdrop)
+            {
+                if (_hover && !_selected) row = UiAnimation.LerpColor(row, p.Accent, .07);
+                row = Color.FromArgb(_selected ? 222 : _hover ? 192 : 140, row);
+            }
+            using var background = new SolidBrush(row);
+            e.Graphics.FillRectangle(background, e.ClipRectangle);
         }
-        Color resultColor = ResultText == "胜利" ? Color.FromArgb(40, 182, 143) : ResultText == "失败" ? Color.FromArgb(229, 99, 116) : p.TextSecondary;
         using var stripe = new SolidBrush(_selected || _hover ? p.Accent : resultColor); e.Graphics.FillRectangle(stripe, 0, S(7), S(3), Height - S(14));
         using var line = new Pen(p.Border); e.Graphics.DrawLine(line, S(10), Height - 1, Width, Height - 1);
         using var bold = new Font(Font, FontStyle.Bold);
+        using var emptySlot = classicDark && painter != null ? null
+            : new SolidBrush(backdrop ? Color.FromArgb(82, p.Border) : p.SurfaceRaised);
+        void DrawIcon(string kind, int id, Rectangle rect)
+        {
+            if (_images.Get(kind, id) is { } image) e.Graphics.DrawImage(image, rect);
+            else if (emptySlot != null) e.Graphics.FillRectangle(emptySlot, rect);
+        }
+
         foreach (var column in MatchListColumns.Get(Width, Height, DeviceDpi))
         {
             var rect = column.Bounds;
@@ -179,7 +202,7 @@ internal sealed class MatchHistoryListRow : UserControl, IThemeAware
 
                 case "英雄":
                     int icon = S(32), y = (Height - icon) / 2;
-                    DrawIcon(e.Graphics, "champion", _mine?.championId ?? 0, new(rect.X, y, icon, icon));
+                    DrawIcon("champion", _mine?.championId ?? 0, new(rect.X, y, icon, icon));
                     bool spells = rect.Width >= S(190);
                     int heroWidth = Math.Max(0, rect.Width - icon - S(spells ? 38 : 14));
                     MatchListColumns.Text(e.Graphics, _champion, bold, p.TextPrimary,
@@ -192,8 +215,8 @@ internal sealed class MatchHistoryListRow : UserControl, IThemeAware
                     }
                     if (spells)
                     {
-                        DrawIcon(e.Graphics, "spell", _mine?.Spell1Id ?? 0, new(rect.Right - S(25), S(7), S(16), S(16)));
-                        DrawIcon(e.Graphics, "spell", _mine?.Spell2Id ?? 0, new(rect.Right - S(25), S(26), S(16), S(16)));
+                        DrawIcon("spell", _mine?.Spell1Id ?? 0, new(rect.Right - S(25), S(7), S(16), S(16)));
+                        DrawIcon("spell", _mine?.Spell2Id ?? 0, new(rect.Right - S(25), S(26), S(16), S(16)));
                     }
                     break;
 
@@ -215,23 +238,13 @@ internal sealed class MatchHistoryListRow : UserControl, IThemeAware
                     if (_mine?.stats is { } stats)
                     {
                         int[] ids = [stats.item0, stats.item1, stats.item2, stats.item3, stats.item4, stats.item5, stats.item6];
-                        for (int i = 0; i < ids.Length; i++) DrawIcon(e.Graphics, "item", ids[i], new(rect.X + i * S(27), (Height - S(23)) / 2, S(23), S(23)));
+                        for (int i = 0; i < ids.Length; i++) DrawIcon("item", ids[i], new(rect.X + i * S(27), (Height - S(23)) / 2, S(23), S(23)));
                     }
                     break;
             }
         }
         MatchListColumns.Text(e.Graphics, "›", Font, _selected ? p.Accent : p.TextSecondary, new(Width - S(22), 0, S(20), Height));
         if (Focused && _keyboardFocus && ShowFocusCues) ControlPaint.DrawFocusRectangle(e.Graphics, Rectangle.Inflate(ClientRectangle, -2, -2), p.Accent, BackColor);
-    }
-
-    private void DrawIcon(Graphics g, string kind, int id, Rectangle rect)
-    {
-        if (_images.Get(kind, id) is { } image) g.DrawImage(image, rect);
-        else if (WallpaperPainter.For(this) == null)
-        {
-            using var brush = new SolidBrush(UiTheme.Palette.SurfaceRaised);
-            g.FillRectangle(brush, rect);
-        }
     }
 
     public void ApplyTheme(ThemePalette palette)

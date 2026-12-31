@@ -270,8 +270,9 @@ namespace LOL_GameAssistant
             _gameClientLauncher = gameClientLauncher;
             _recommendationCoordinator = recommendationCoordinator;
             InitializeComponent();
-            Wallpaper = new WallpaperPainter(new WallpaperFiles(_settingsStore.GetStoragePath()));
-            Wallpaper.Attach(this);
+            Wallpaper = new WallpaperPainter(new WallpaperFiles(_settingsStore.GetStoragePath()),
+                useGlass: !SystemInformation.HighContrast);
+            Wallpaper.Attach(this, glass: !UiTheme.Palette.IsDark);
             PoroShopExchangeCoordinator.For(_clientFeatureService).Changed += PoroShopExchangeChanged;
             AntdWindowChrome.Configure(this);
             Icon = AppIcon.Shared;
@@ -444,6 +445,7 @@ namespace LOL_GameAssistant
         public void ApplyTheme()
         {
             ThemePalette palette = UiTheme.Palette;
+            Wallpaper.SetGlass(this, !palette.IsDark);
             // 与参考实现一致：AntdUI 的全局主题和窗口语义色同时更新，避免混用控件出现两套配色。
             if (_lastAntdDarkMode != palette.IsDark)
             {
@@ -474,6 +476,26 @@ namespace LOL_GameAssistant
             BackColor = palette.Surface;
             ForeColor = palette.TextPrimary;
             UiTheme.Apply(this);
+            if (WallpaperPainter.UsesGlass(this))
+            {
+                if (tabs1.Style is not AntdUI.Tabs.StyleCard2 navigation)
+                {
+                    navigation = new AntdUI.Tabs.StyleCard2 { Radius = 16, Gap = 2, Border = 0 };
+                    tabs1.Style = navigation;
+                    tabs1.Type = AntdUI.TabType.Card2;
+                }
+                navigation.Fill = Color.Transparent;
+                navigation.FillHover = Color.FromArgb(22, palette.Accent);
+                navigation.FillActive = Color.FromArgb(222, Color.White);
+                tabs1.Fill = palette.TextPrimary;
+                tabs1.FillHover = tabs1.FillActive = palette.Accent;
+            }
+            else if (tabs1.Style is AntdUI.Tabs.StyleCard2)
+            {
+                tabs1.Fill = tabs1.FillHover = tabs1.FillActive = null;
+                tabs1.Style = new AntdUI.Tabs.StyleLine();
+                tabs1.Type = AntdUI.TabType.Line;
+            }
             Refresh();
         }
 

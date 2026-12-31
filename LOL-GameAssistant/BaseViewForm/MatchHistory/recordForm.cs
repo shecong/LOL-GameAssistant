@@ -256,9 +256,12 @@ namespace LOL_GameAssistant.BaseViewForm
                 label.ForeColor = palette.TextSecondary;
             }
             game_name.ForeColor = game_msg.ForeColor = palette.TextPrimary;
-            game_win.ForeColor = _isWin == false ? Color.FromArgb(239, 102, 129) : Color.FromArgb(81, 194, 142);
+            bool classicDark = palette.IsDark && !WallpaperPainter.UsesGlass(this);
+            Color loss = classicDark ? Color.FromArgb(239, 102, 129) : MatchColors.Loss(palette);
+            Color win = classicDark ? Color.FromArgb(81, 194, 142) : MatchColors.Win(palette);
+            game_win.ForeColor = _isWin == false ? loss : win;
             lblAlly.ForeColor = palette.Accent;
-            lblEnemy.ForeColor = Color.FromArgb(239, 102, 129);
+            lblEnemy.ForeColor = loss;
             flowAlly.BackColor = flowEnemy.BackColor = Color.Transparent;
             foreach (var entry in flowAlly.Controls.Cast<Control>().Concat(flowEnemy.Controls.Cast<Control>()))
             {
@@ -295,6 +298,8 @@ namespace LOL_GameAssistant.BaseViewForm
             };
         }
 
+        internal Color GlassTint => Color.FromArgb(172, BackColor);
+
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
@@ -303,6 +308,11 @@ namespace LOL_GameAssistant.BaseViewForm
             Color accent = _isWin == false ? Color.FromArgb(239, 102, 129) : Color.FromArgb(81, 194, 142);
             using var border = new Pen(Color.FromArgb(160, accent), 1.5F);
             using var outline = GradientPanel.RoundedRect(new Rectangle(1, 1, Width - 3, Height - 3), 10);
+            if (WallpaperPainter.UsesGlass(this))
+            {
+                using var tint = new SolidBrush(GlassTint);
+                e.Graphics.FillPath(tint, outline);
+            }
             e.Graphics.DrawPath(border, outline);
             using var strip = new SolidBrush(accent);
             e.Graphics.FillRectangle(strip, 2, 12, 4, Height - 24);

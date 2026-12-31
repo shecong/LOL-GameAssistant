@@ -42,6 +42,9 @@ namespace LOL_GameAssistant.BaseViewForm
         private Color _hoverBack = Color.FromArgb(235, 242, 252);
         private Color _accent = Color.FromArgb(150, 150, 150);
 
+        // 子控件单独取窗口背景时也使用当前动画帧的行底色。
+        internal Color GlassTint => Color.FromArgb(162, BackColor);
+
         private readonly System.Windows.Forms.Timer _hoverTimer;
         private Color _hoverFrom;
         private Color _hoverTo;
@@ -376,8 +379,16 @@ namespace LOL_GameAssistant.BaseViewForm
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
 
+            var painter = WallpaperPainter.For(this);
+            bool glass = painter != null && (!UiTheme.Palette.IsDark || WallpaperPainter.UsesGlass(this));
             if (_referenceLayout)
             {
+                if (glass)
+                {
+                    using var tint = new SolidBrush(GlassTint);
+                    using var corners = GradientPanel.RoundedRect(ClientRectangle, Math.Min(8, Math.Min(Width, Height) / 2));
+                    g.FillPath(tint, corners);
+                }
                 using var separator = new Pen(Color.FromArgb(70, UiTheme.Palette.Border));
                 using var stripe = new SolidBrush(_accent);
                 g.DrawLine(separator, 8, Height - 1, Width - 8, Height - 1);
@@ -387,9 +398,9 @@ namespace LOL_GameAssistant.BaseViewForm
 
             var rect = new Rectangle(1, 1, Width - 3, Height - 3);
             using var path = GradientPanel.RoundedRect(rect, 8);
-            if (WallpaperPainter.For(this) == null)
+            if (painter == null || glass)
             {
-                using var fill = new SolidBrush(BackColor);
+                using var fill = new SolidBrush(glass ? GlassTint : BackColor);
                 g.FillPath(fill, path);
             }
 
@@ -407,20 +418,21 @@ namespace LOL_GameAssistant.BaseViewForm
             _hoverTimer.Stop();
             _hoverActive = false;
             _isHovered = false;
-            _baseBack = palette.IsDark ? (_referenceLayout ? Color.FromArgb(25, 38, 47) : palette.SurfaceRaised) : _isWin
+            _baseBack = palette.IsDark || !_hasWinResult ? palette.SurfaceRaised : _isWin
                 ? Color.FromArgb(236, 247, 238) : Color.FromArgb(253, 238, 238);
-            _accent = !_hasWinResult ? palette.TextSecondary : _isWin ? Color.FromArgb(76, 175, 80) : Color.FromArgb(229, 57, 53);
+            bool classicRow = !_referenceLayout && palette.IsDark && !WallpaperPainter.UsesGlass(this);
+            _accent = !_hasWinResult ? palette.TextSecondary
+                : classicRow ? (_isWin ? Color.FromArgb(76, 175, 80) : Color.FromArgb(229, 57, 53))
+                : _isWin ? MatchColors.Win(palette) : MatchColors.Loss(palette);
             if (_referenceLayout)
             {
-                _accent = !_hasWinResult ? palette.TextSecondary : _isWin
-                    ? palette.IsDark ? Color.FromArgb(107, 221, 184) : Color.FromArgb(8, 119, 94)
-                    : palette.IsDark ? Color.FromArgb(255, 164, 175) : Color.FromArgb(177, 63, 80);
                 _baseBack = UiAnimation.LerpColor(palette.Surface, _accent, palette.IsDark ? .055 : .04);
             }
             _hoverBack = UiAnimation.LerpColor(_baseBack, _accent, palette.IsDark ? .14 : .08);
             BackColor = _baseBack;
             _honorBadges.BackColor = _baseBack;
             _honorBadges.Invalidate();
+            lblResult.ForeColor = classicRow ? palette.TextPrimary : _accent;
             if (_referenceLayout)
             {
                 foreach (AntdUI.Label label in Controls.OfType<AntdUI.Label>()) label.BackColor = Color.Transparent;
@@ -428,7 +440,6 @@ namespace LOL_GameAssistant.BaseViewForm
                 lblChampion.ForeColor = lblKda.ForeColor = palette.TextPrimary;
                 lblDuration.ForeColor = lblMode.ForeColor = palette.TextSecondary;
                 lblResult.BackColor = UiAnimation.LerpColor(_baseBack, _accent, .10);
-                lblResult.ForeColor = _accent;
                 if (_detailArrow != null) _detailArrow.ForeColor = palette.TextSecondary;
             }
         }

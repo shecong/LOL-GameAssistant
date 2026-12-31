@@ -12,7 +12,8 @@ internal sealed class LocalCacheManagementService(string? root = null,
     private readonly string _appDataRoot = Normalize(appDataRoot ?? root ?? Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant"));
     private readonly string? _installRoot = installRoot is not null ? Normalize(installRoot)
-        : root is null && appDataRoot is null ? Normalize(AppContext.BaseDirectory) : null;
+        : root is null && appDataRoot is null
+            ? Normalize(AppContext.BaseDirectory) : null;
 
     private static string Normalize(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
 
