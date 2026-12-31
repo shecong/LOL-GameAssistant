@@ -30,64 +30,67 @@ internal sealed partial class BattleOverlayController
         // 524 × 110。分开玩家近况、指定英雄样本和按玩家计算的六维分。
         DrawPortrait(c, row, accent, 10, 5, 36);
         DrawIdentity(c, row, party, 55, 3, 269, false);
-        c.Text(Season(row, false), 55, 22, 271, 20, 11.5f, Soft);
+        c.Text(Season(row, false), 55, 22, 271, 20, 11.5f, c.Soft);
         DrawRecent(c, row, 334, 3);
-        c.Fill(454, 8, 1, 30, Rule);
+        c.Fill(454, 8, 1, 30, c.Rule);
         DrawScore(c, row, 458, 2, false);
         DrawHeroSample(c, row);
         DrawEvidence(c, row, encounter, 10, 63, 504);
-        c.Fill(10, 85, 504, 1, Rule);
+        c.Fill(10, 85, 504, 1, c.Rule);
         DrawAxes(c, row, 10, 86, 504, accent, false);
     }
 
     private void DrawQuickRow(BoardCanvas c, BattleBoardRow row, BattleParty? party,
         BattleEncounter? encounter, Color accent, int width)
     {
-        DrawPortrait(c, row, accent, 7, 4, 31);
-        DrawIdentity(c, row, party, 45, 0, width - 270, true);
-        c.Text(Season(row, true), width - 220, 0, 96, 19, 11.5f, Soft, true);
-        c.Text(RecentText(row, true), width - 122, 0, 75, 19, 11.5f, Soft, true, StringAlignment.Center);
+        DrawPortrait(c, row, accent, 8, 4, 31);
+        // 段位右对齐，较短的段位把横向空间留给英雄名和组队标记。
+        string rank = Season(row, true);
+        float rankWidth = Math.Min(103, c.Measure(rank, 11, true) + 3);
+        float recentWidth = UiLanguage.IsEnglish ? 82 : 76;
+        float recentX = width - 47 - recentWidth;
+        float rankX = recentX - 5 - rankWidth;
+        DrawIdentity(c, row, party, 46, 0, rankX - 52, true);
+        c.Text(rank, rankX, 0, rankWidth, 20, 11, c.Soft, true, StringAlignment.Far);
+        c.Text(RecentText(row, true), recentX, 0, recentWidth, 20, 11.5f, c.Soft, true, StringAlignment.Center);
         DrawScore(c, row, width - 47, 0, true);
         var data = row.Player?.History.Intel;
         string sample = HeroRecord(row, true);
         string text = Local("本英雄 ", "Pick ") + sample;
         float span = Math.Min(202, c.Measure(text, 11.5f, true) + 6);
-        c.Text(text, 45, 18, span, 19, 11.5f, Ink, true);
+        c.Text(text, 46, 18, span, 19, 11.5f, c.Ink, true);
         string fact = Evidence(row);
         if (data is { Frequent: true } && row.Player?.HistoryFromCache == false)
             fact = Local("常用", "Main") + (fact.Length > 0 ? " · " + fact : "");
         string met = EncounterText(encounter, true);
         if (met.Length > 0) fact = met + (fact.Length > 0 ? " · " + fact : "");
-        c.Text(fact, 45 + span, 18, width - span - 53, 19, 11.5f, Soft, align: StringAlignment.Far);
-        DrawAxes(c, row, 7, 37, width - 14, accent, true);
+        c.Text(fact, 46 + span, 18, width - span - 54, 19, 11.5f, c.Soft, align: StringAlignment.Far);
+        DrawAxes(c, row, 8, 37, width - 16, accent, true);
     }
 
     private void DrawPortrait(BoardCanvas c, BattleBoardRow row, Color accent, int x, int y, int size)
     {
-        if (_icons.TryGetValue(row.Member.ChampionId, out var icon))
-            c.Graphics.DrawImage(icon, x, y, size, size);
-        else
-        {
-            c.Fill(x, y, size, size, Rule);
-            c.Text("—", x, y, size, size, 13, Soft, align: StringAlignment.Center);
-        }
-        c.Border(x, y, size, size, row.Self ? Mine : accent);
+        _icons.TryGetValue(row.Member.ChampionId, out var icon);
+        c.Portrait(icon, x, y, size, row.Self ? c.Mine : accent);
     }
 
     private void DrawIdentity(BoardCanvas c, BattleBoardRow row, BattleParty? party,
         float x, float y, float width, bool quick)
     {
         float right = x + width;
-        float size = quick ? 13 : 14.5f;
+        float size = quick ? 12.5f : 14.5f;
         string hero = HeroName(row);
-        float chipWidth = party == null ? 0 : c.Measure(PartyText(party, true), 11.5f, true) + 17;
-        float room = width - chipWidth - (row.Self ? 35 : 0) - 40;
-        float heroWidth = Math.Min(Math.Max(room, 35), c.Measure(hero, size, true) + 4);
-        c.Text(hero, x, y, heroWidth, 20, size, row.Self ? Mine : Ink, true);
+        string me = row.Self ? Local("我", "Me") : "";
+        string group = party == null ? "" : PartyText(party, true);
+        float selfSpan = row.Self ? Math.Min(34, c.Measure(me, 11.5f, true) + 12) + 5 : 0;
+        float groupSpan = party == null ? 0 : Math.Min(c.Measure(group, 11.5f, true) + 17, width - selfSpan - 66);
+        float available = width - selfSpan - groupSpan - 3;
+        float heroWidth = Math.Min(available - Math.Min(44, available * .42f), c.Measure(hero, size, true) + 3);
+        c.Text(hero, x, y, heroWidth, 20, size, row.Self ? c.Mine : c.Ink, true);
         x += heroWidth + 3;
-        if (row.Self) x += DrawBadge(c, Local("我", "Me"), x, y + 1, Mine, 34);
-        if (party != null) x += DrawBadge(c, PartyText(party, true), x, y + 1, PartyColor(party), chipWidth);
-        c.Text(PlayerName(row), x, y, right - x, 20, 12, Muted);
+        if (row.Self) x += DrawBadge(c, me, x, y + 1, c.Mine, selfSpan - 5);
+        if (party != null) x += DrawBadge(c, group, x, y + 1, PartyColor(c, party), groupSpan - 5);
+        c.Text(PlayerName(row), x, y, right - x, 20, quick ? 11.5f : 12, c.Muted);
     }
 
     internal static string Season(BattleBoardRow row, bool quick)
@@ -109,14 +112,20 @@ internal sealed partial class BattleOverlayController
         var rating = BattleBrief.Rating(row);
         string score = rating?.Score.ToString() ?? "—";
         string label = rating?.IsComposite == false ? "KDA" : Local("综合", "Form");
-        var color = rating?.Score >= 85 ? Teal : rating == null ? Muted : Ink;
+        var color = rating?.Score >= 85 ? c.Teal : rating == null ? c.Muted : c.Ink;
+        if (rating != null)
+        {
+            var tint = Color.FromArgb(c.Dark ? 37 : 24, rating.Score >= 85 ? c.Teal : c.Muted);
+            if (quick) c.Pill(x + 3, y + 2, 36, 16, tint);
+            else c.Pill(x + 6, y + 1, 48, 24, tint);
+        }
         if (quick)
         {
-            c.Text(score, x, y, 42, 20, 14, color, true, StringAlignment.Center);
+            c.Text(score, x, y, 42, 20, 13, color, true, StringAlignment.Center);
             return;
         }
-        c.Text(score, x, y, 60, 25, 20, color, true, StringAlignment.Center);
-        c.Text(label, x, y + 23, 60, 17, 11, Muted, align: StringAlignment.Center);
+        c.Text(score, x, y, 60, 26, 18, color, true, StringAlignment.Center);
+        c.Text(label, x, y + 25, 60, 16, 11, c.Muted, align: StringAlignment.Center);
     }
 
     private static void DrawRecent(BoardCanvas c, BattleBoardRow row, int x, int y)
@@ -124,13 +133,14 @@ internal sealed partial class BattleOverlayController
         var results = row.Player?.History.Intel?.Recent;
         if (results == null && row.Player is { HistoryLoaded: true, History.Intel: null } legacy)
             results = legacy.RecentResults.Take(BattleHistoryStatistics.RecentLimit).Select(win => (bool?)win).ToArray();
-        c.Text(RecentText(row, false), x, y, 113, 20, 11.5f, Soft, true);
+        c.Text(RecentText(row, false), x, y, 113, 20, 11.5f, c.Soft, true, StringAlignment.Center);
         // 最新一场在最右侧。未知胜负保留槽位，不能跨过它拼接连胜。
         for (int i = 0; i < BattleHistoryStatistics.RecentLimit; i++)
         {
             bool? win = results != null && i < results.Count ? results[i] : null;
-            int height = win == true ? 11 : win == false ? 6 : 2;
-            c.Fill(x + (9 - i) * 11, y + 34 - height, 8, height, win == true ? Teal : win == false ? Red : Rule);
+            int height = win == true ? 12 : win == false ? 6 : 2;
+            int slot = BattleHistoryStatistics.RecentLimit - 1 - i;
+            c.Pill(x + 3 + slot * 11, y + 34 - height, 8, height, win == true ? c.Teal : win == false ? c.Red : c.Rule);
         }
     }
 
@@ -156,29 +166,29 @@ internal sealed partial class BattleOverlayController
     private static void DrawHeroSample(BoardCanvas c, BattleBoardRow row)
     {
         var intel = row.Player?.History.Intel;
-        c.Text(Local("本英雄", "Pick"), 10, 41, 45, 21, 12, Muted);
+        c.Text(Local("本英雄", "Pick"), 10, 41, 43, 21, 12, c.Muted);
         string record = HeroRecord(row, false);
         float width = Math.Min(255, c.Measure(record, 13, true) + 8);
-        c.Text(record, 58, 41, width, 21, 13, Ink, true);
+        c.Text(record, 55, 41, width, 21, 13, c.Ink, true);
         if (!CanReadHistory(row) || row.Player?.HistoryLoaded != true || row.Member.ChampionId <= 0 ||
             intel is not { HeroGames: > 0, Reference: false }) return;
         if (intel.HeroKnown >= 10 && intel.HeroKnown == intel.HeroGames)
         {
             double rate = 100d * intel.HeroWins / intel.HeroKnown;
-            c.Text($"{rate:0.#}%", 58 + width, 41, 55, 21, 13,
-                rate >= 60 && !row.Player.HistoryFromCache && intel.HeroSlice?.CanDescribe == true ? Teal : Soft, true);
+            c.Text($"{rate:0.#}%", 55 + width, 41, 55, 21, 13,
+                rate >= 60 && !row.Player.HistoryFromCache && intel.HeroSlice?.CanDescribe == true ? c.Teal : c.Soft, true);
             width += 57;
         }
         if (intel.HeroKda is double kda && intel.HeroKdaGames >= 5)
         {
             string denominator = intel.HeroKdaGames == intel.HeroGames ? "" : Local($" ({intel.HeroKdaGames}场)", $" ({intel.HeroKdaGames}G)");
-            c.Text($"KDA {kda:0.00}{denominator}", 58 + width, 42, 326 - width, 20, 12, Soft);
+            c.Text($"KDA {kda:0.00}{denominator}", 55 + width, 41, 328 - width, 21, 12, c.Soft);
         }
         if (intel.HeroLastPlayed is long last)
         {
             string date = DateTimeOffset.FromUnixTimeMilliseconds(last).ToLocalTime().ToString("MM-dd HH:mm");
-            c.Text(Local($"上次 {date}", $"Last {date}"), 386, 42, 128, 20, 11.5f,
-                Muted, align: StringAlignment.Far);
+            c.Text(Local($"上次 {date}", $"Last {date}"), 386, 41, 128, 21, 11.5f,
+                c.Muted, align: StringAlignment.Far);
         }
     }
 
@@ -216,12 +226,12 @@ internal sealed partial class BattleOverlayController
         {
             var rating = BattleBrief.Rating(row);
             if (intel.HeroSlice?.CanDescribe == true && rating?.Tags.Contains("绝活哥") == true)
-                x += DrawBadge(c, intel.Frequent ? Local("常用强项", "Main pick") : Local("本英雄突出", "Strong pick"), x, y, Teal, 94);
-            else if (intel.Frequent) x += DrawBadge(c, Local("常用", "Main"), x, y, Blue, 70);
+                x += DrawBadge(c, intel.Frequent ? Local("常用强项", "Main pick") : Local("本英雄突出", "Strong pick"), x, y, c.Teal, 94);
+            else if (intel.Frequent) x += DrawBadge(c, Local("常用", "Main"), x, y, c.Blue, 70);
             if (intel.Streak >= 3)
-                x += DrawBadge(c, Local($"{intel.Streak} 连胜", $"{intel.Streak} wins"), x, y, Teal, 96);
+                x += DrawBadge(c, Local($"{intel.Streak} 连胜", $"{intel.Streak} wins"), x, y, c.Teal, 96);
             else if (intel.Streak <= -3)
-                x += DrawBadge(c, Local($"{-intel.Streak} 连败", $"{-intel.Streak} losses"), x, y, Red, 96);
+                x += DrawBadge(c, Local($"{-intel.Streak} 连败", $"{-intel.Streak} losses"), x, y, c.Red, 96);
             else if (rating is { Confidence: "中" or "高" } && end - x - reserve - c.Measure(evidence, 12) >= 104)
             {
                 string? tag = rating.Tags.Select(name => name switch
@@ -233,13 +243,13 @@ internal sealed partial class BattleOverlayController
                     "状态低迷" => Local("表现回落", "Form down"),
                     _ => null
                 }).FirstOrDefault(t => t != null);
-                if (tag != null) x += DrawBadge(c, tag, x, y, Soft, 96);
+                if (tag != null) x += DrawBadge(c, tag, x, y, c.Soft, 96);
             }
         }
         bool muted = player?.HistoryFromCache == true || intel?.HeroSlice?.CanDescribe != true;
-        c.Text(evidence, x, y - 1, end - reserve - x, 20, 12, muted ? Muted : Soft);
+        c.Text(evidence, x, y - 1, end - reserve - x, 20, 12, muted ? c.Muted : c.Soft);
         if (reserve > 0)
-            c.Text(met, end - reserve, y - 1, reserve, 20, 11.5f, Soft, align: StringAlignment.Far);
+            c.Text(met, end - reserve, y - 1, reserve, 20, 11.5f, c.Soft, align: StringAlignment.Far);
     }
 
     internal static string Evidence(BattleBoardRow row)
@@ -297,25 +307,31 @@ internal sealed partial class BattleOverlayController
     private static void DrawAxes(BoardCanvas c, BattleBoardRow row, float x, float y, float width, Color accent, bool quick)
     {
         var stats = row.Player is { HistoryLoaded: true, HistoryFromCache: false } p ? p.History.Performance : null;
-        float cell = width / 6;
+        float gap = quick ? 7 : 10;
+        float cell = (width + gap) / 6;
         int best = -1, known = 0;
         if (stats != null)
             for (int i = 0; i < 6; i++)
                 if (stats[i] is int value) { best = Math.Max(best, value); known++; }
         float labelWidth = UiLanguage.IsEnglish ? 30 : 25;
-        float track = cell - labelWidth - 30;
+        float track = Math.Max(0, cell - gap - labelWidth - 24);
         int height = quick ? 18 : 20;
+        float trackY = y + height / 2f - 2;
         for (int i = 0; i < 6; i++)
         {
             float start = x + cell * i;
             int? score = stats?[i];
             bool leading = known > 1 && score == best;
-            var color = leading ? Teal : Soft;
-            c.Text(Local(AxisNames[i], AxisNamesEn[i]), start, y, labelWidth, height, 11, Muted);
-            c.Fill(start + labelWidth, y + height / 2 - 2, track, 4, Rule);
-            if (score is > 0)
-                c.Fill(start + labelWidth, y + height / 2 - 2, track * score.Value / 100f, 4, leading ? Teal : accent);
-            c.Text(score?.ToString() ?? "—", start + cell - 29, y, 22, height, 11, score == null ? Muted : color,
+            var color = leading ? c.Teal : c.Soft;
+            c.Text(Local(AxisNames[i], AxisNamesEn[i]), start, y, labelWidth, height, 11, leading ? c.Teal : c.Muted);
+            if (track > 0)
+            {
+                c.Pill(start + labelWidth, trackY, track, 4, c.Rule);
+                if (score is > 0)
+                    c.Pill(start + labelWidth, trackY, Math.Min(track, Math.Max(1, track * score.Value / 100f)),
+                        4, leading ? c.Teal : accent);
+            }
+            c.Text(score?.ToString() ?? "—", start + cell - gap - 22, y, 22, height, 11, score == null ? c.Muted : color,
                 leading, StringAlignment.Far);
         }
     }
