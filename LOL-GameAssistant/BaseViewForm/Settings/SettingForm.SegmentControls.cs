@@ -5,18 +5,31 @@ namespace LOL_GameAssistant.BaseViewForm
 {
     public partial class SettingForm
     {
-        private void SizeInteractiveControls(Control root)
+        private void ConfigureInteractiveControls(Control root)
         {
             foreach (Control child in root.Controls)
             {
+                if (child is AntdUI.Select select)
+                {
+                    // 收起后即使焦点仍在下拉框，也让滚轮继续滚动设置页，避免误改并自动保存。
+                    select.WheelModifyEnabled = select.ExpandDrop;
+                    // DPI 改变时会重新遍历控件，避免重复订阅。
+                    select.ExpandDropChanged -= OnSettingsDropDownChanged;
+                    select.ExpandDropChanged += OnSettingsDropDownChanged;
+                }
                 if (child == _performanceMode || child == _ratingMode || child == _battleOverlayLayout)
                     child.Size = new Size(WindowLayout.Px(this, 280), WindowLayout.Px(this, UiMetrics.ControlHeight + 4));
                 if (child is AntdUI.Input or AntdUI.InputNumber or AntdUI.Select or AntdUI.SelectMultiple or AntdUI.Button)
                     child.Height = Math.Max(child.Height, (child is AntdUI.SelectMultiple ? 48 : UiMetrics.ControlHeight) * DeviceDpi / 96);
-                SizeInteractiveControls(child);
+                ConfigureInteractiveControls(child);
                 if (child is FlowLayoutPanel flow && flow.Controls.Cast<Control>().Any(c => c is AntdUI.Input or AntdUI.InputNumber or AntdUI.Button))
                     flow.Height = Math.Max(flow.Height, flow.Controls.Cast<Control>().Max(c => c.Bottom + c.Margin.Bottom) + flow.Padding.Bottom);
             }
+        }
+
+        private static void OnSettingsDropDownChanged(object? sender, AntdUI.BoolEventArgs e)
+        {
+            if (sender is AntdUI.Select select) select.WheelModifyEnabled = e.Value;
         }
 
         /// <summary>向设置布局追加分组标题。</summary>

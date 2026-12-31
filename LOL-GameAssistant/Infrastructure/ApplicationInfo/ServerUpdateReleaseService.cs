@@ -39,7 +39,7 @@ internal sealed class ServerUpdateReleaseService : IUpdateReleaseService
         foreach (var item in index.ReleaseHistory ?? [])
         {
             if (item != null && !string.IsNullOrWhiteSpace(item.Notes)
-                && Version.TryParse(item.Version, out var version) && version.Build >= 0
+                && AppVersion.TryParseRelease(item.Version, out var version)
                 && version.Revision == -1 && version <= latest)
                 entries[version] = item.Notes.Trim();
         }
@@ -101,7 +101,7 @@ internal sealed class ServerUpdateReleaseService : IUpdateReleaseService
                 byte[] bytes = await UpdatePackageService.ReadLimitedAsync(response.Content, 64 * 1024, deadline.Token).ConfigureAwait(false);
                 var config = JsonSerializer.Deserialize<UpdateIndex>(bytes, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
                     ?? throw new InvalidDataException("服务器更新配置为空。");
-                if (config.SchemaVersion != 1 || !Version.TryParse(config.Version, out var version) || version.Build < 0 || version.Revision > 0)
+                if (config.SchemaVersion != 1 || !AppVersion.TryParseRelease(config.Version, out var version))
                     throw new InvalidDataException("服务器索引格式或版本号无效。");
                 var release = CreateRelease(config, version);
                 return release with { ServerManifestUrl = VersionManifest(server, version), AllowHttpServer = allowHttp };

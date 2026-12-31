@@ -59,8 +59,7 @@ public sealed class GitHubUpdateReleaseService : IUpdateReleaseService
         string? tagName = data["tag_name"]?.ToString();
         if (string.IsNullOrWhiteSpace(tagName)) return null;
 
-        string versionText = tagName.TrimStart('v', 'V');
-        if (!Version.TryParse(versionText, out Version? version)) return null;
+        if (!AppVersion.TryParseTag(tagName, out var version)) return null;
 
         return new UpdateRelease(
             version,
@@ -83,7 +82,7 @@ public sealed class GitHubUpdateReleaseService : IUpdateReleaseService
             return null;
 
         string tagName = Uri.UnescapeDataString(finalUrl.AbsolutePath[tagPath.Length..]);
-        if (!Version.TryParse(tagName.TrimStart('v', 'V'), out Version? version)) return null;
+        if (!AppVersion.TryParseTag(tagName, out var version)) return null;
         return new UpdateRelease(version, tagName, finalUrl.AbsoluteUri, "");
     }
 

@@ -32,6 +32,13 @@ try {
             [IO.File]::WriteAllBytes($path, $bytes)
             $resolve = { Resolve-UpdateUpdater -Repository $repository -Runtime $runtime -UpdaterPath $path }
             if ($name -eq $entry) {
+                # Existing entry name alone must not allow an updater with missing recovery features.
+                Assert-Rejected $resolve 'rollback.sha256'
+                [Text.Encoding]::Unicode.GetBytes('rollback.sha256' + [char]0).CopyTo($bytes, 0x131)
+                [IO.File]::WriteAllBytes($path, $bytes)
+                Assert-Rejected $resolve 'install.lock'
+                [Text.Encoding]::Unicode.GetBytes('install.lock' + [char]0).CopyTo($bytes, 0x161)
+                [IO.File]::WriteAllBytes($path, $bytes)
                 if ((& $resolve) -ne $path) { throw 'Incorrect updater selected.' }
                 $otherRuntime = if ($runtime -eq 'win-x64') { 'win-x86' } else { 'win-x64' }
                 Assert-Rejected { Resolve-UpdateUpdater -Repository $repository -Runtime $otherRuntime -UpdaterPath $path } '与目标'
@@ -43,7 +50,7 @@ try {
     [BitConverter]::GetBytes([uint16]0xaa64).CopyTo($bytes, 0x84)
     [IO.File]::WriteAllBytes($path, $bytes)
     Assert-Rejected { Resolve-UpdateUpdater -Repository $repository -Runtime 'win-x86' -UpdaterPath $path } 'Unsupported executable architecture'
-    Write-Host 'PASS: all architectures reject old entry names, accept the current entry, and reject wrong architectures.'
+    Write-Host 'PASS: both architectures reject old entries, incomplete rollback protocols and wrong architectures.'
     # A complete app EXE is insufficient: an incomplete package would delete managed cores.
     $dependencyRoot = Join-Path $testDirectory 'dependencies'
     $hybridMarker = Join-Path $dependencyRoot 'LOL-GameAssistant/Tools/SkinCoreHybrid/league-skin-hybrid-host.exe'
@@ -73,6 +80,27 @@ try {
     Assert-UpdatePayloadDependencies -Repository $repository -PublishDirectory (Join-Path $repository 'LOL-GameAssistant')
     Write-Host 'PASS: complete payload accepted; every missing or empty runtime dependency rejected.'
 
+    $runtimeFolder = Join-Path $testDirectory 'portable-runtime'
+    New-Item -ItemType Directory -Path $runtimeFolder | Out-Null
+    $runtimeConfig = Join-Path $runtimeFolder ([IO.Path]::ChangeExtension($entry, 'runtimeconfig.json'))
+    $checkPortable = { Assert-UpdatePortableRuntime -Directory $runtimeFolder -EntryExecutable $entry }
+    foreach ($key in 'framework','frameworks') {
+        $options = @{}
+        $options[$key] = @{ name = 'Microsoft.WindowsDesktop.App'; version = '11.0.0' }
+        [IO.File]::WriteAllText($runtimeConfig, (@{ runtimeOptions = $options } | ConvertTo-Json -Depth 5))
+        Assert-Rejected $checkPortable '共享框架'
+    }
+    [IO.File]::WriteAllText($runtimeConfig, '{"runtimeOptions":{"tfm":"net11.0","includedFrameworks":[]}}')
+    foreach ($dll in 'coreclr.dll','hostpolicy.dll','hostfxr.dll','System.Private.CoreLib.dll','System.Windows.Forms.dll') {
+        $path = Join-Path $runtimeFolder $dll
+        Assert-Rejected $checkPortable $dll
+        [IO.File]::WriteAllText($path, '')
+        Assert-Rejected $checkPortable $dll
+        [IO.File]::WriteAllText($path, 'fixture')
+    }
+    & $checkPortable
+    Write-Host 'PASS: portable folder mode requires a self-contained application with nonempty runtime components.'
+
     # The public preflight must reject incomplete VS publish folders before
     # writing output, not defer the failure until actual ZIP creation.
     $incompleteSource = Join-Path $testDirectory 'incomplete-publish'
@@ -93,6 +121,16 @@ try {
     }
     if (Test-Path -LiteralPath $preflightOutput) { throw 'CheckOnly created output for an invalid package.' }
     Write-Host 'PASS: public CheckOnly rejects incomplete publish folders without creating output.'
+
+    # The names in a legacy single-file executable used to bypass OCR checks.
+    [IO.File]::WriteAllText((Join-Path $dependencyRoot $entry),
+        'Sdcb.SimdPaddleOCR.Models.ChineseV6Small.dll Sdcb.SimdPaddleOCR.Models.TextLineOrientation.dll')
+    $legacyResult = & $shellPath -NoProfile -File (Join-Path $repository 'tools/publish-update-menu.ps1') `
+        x64 -CheckOnly -SkipInstaller -PublishDirectory $dependencyRoot -OutputRoot $preflightOutput 2>&1
+    if ($LASTEXITCODE -eq 0 -or ($legacyResult | Out-String) -notmatch 'Resources/OCR' -or (Test-Path -LiteralPath $preflightOutput)) {
+        throw "CheckOnly failed to reject legacy embedded OCR before packaging: $legacyResult"
+    }
+    Write-Host 'PASS: public CheckOnly requires an external Resources/OCR folder even with legacy bundle markers.'
 
     $project = Join-Path $repository 'LOL-GameAssistant/LOL-GameGUI.csproj'
     $guardArgs = @('msbuild', $project, '-nologo', '-t:RejectInPlacePublish', "-p:PublishDir=$incompleteSource")

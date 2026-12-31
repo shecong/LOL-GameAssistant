@@ -22,7 +22,7 @@ internal static class TaskbarApplicationIdentity
         {
             WithStore(handle, store =>
             {
-                Set(store, 2, $"\"{Environment.ProcessPath ?? System.Windows.Forms.Application.ExecutablePath}\"");
+                Set(store, 2, $"\"{Path.Combine(AppContext.BaseDirectory, "sc助手.exe")}\"");
                 Set(store, 3, IconResource.Value);
                 Set(store, 4, "sc助手");
                 // 最后设置 ID：Shell 此时会重新读取窗口的图标和启动信息。

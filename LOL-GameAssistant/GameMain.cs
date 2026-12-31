@@ -936,24 +936,10 @@ namespace LOL_GameAssistant
         }
 
         /// <summary>
-        /// 真正退出应用
+        /// 关闭请求可能因正在交接更新而取消。托盘由实际关闭分支统一释放。
         /// </summary>
         private void ExitApp()
         {
-            NotifyIcon? trayIcon = _trayIcon;
-            _trayIcon = null;
-            try
-            {
-                if (trayIcon != null)
-                {
-                    trayIcon.Visible = false;
-                    trayIcon.Dispose();
-                }
-            }
-            catch (Exception ex)
-            {
-                RuntimeDiagnostics.WriteException(ex);
-            }
             System.Windows.Forms.Application.Exit();
         }
 
@@ -962,9 +948,10 @@ namespace LOL_GameAssistant
         /// </summary>
         private void GameMain_FormClosing(object? sender, FormClosingEventArgs e)
         {
-            if (_downloads?.IsInstallingAppUpdate == true && e.CloseReason is CloseReason.UserClosing or CloseReason.ApplicationExitCall)
+            if (UpdateInstaller.IsHandingOff && e.CloseReason is CloseReason.UserClosing or CloseReason.ApplicationExitCall)
             {
                 e.Cancel = true;
+                if (!Visible) ShowWindow();
                 return;
             }
             if (e.CloseReason == CloseReason.UserClosing && _settingsStore.Load().MinimizeToTray)

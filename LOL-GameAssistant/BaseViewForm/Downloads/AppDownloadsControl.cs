@@ -22,7 +22,6 @@ internal sealed class AppDownloadsControl : UserControl
     private AppUpdateTransferControl? _transfer;
     private bool _checking;
 
-    internal bool IsInstalling => _transfer?.IsInstalling == true;
 
     internal AppDownloadsControl(IUpdateReleaseService updates)
     {
@@ -64,21 +63,21 @@ internal sealed class AppDownloadsControl : UserControl
 
     private void ShowModels(string? result = null)
     {
-        var status = OcrModelFiles.GetStatus();
+        var status = OcrModelFiles.GetStatus(verifyManifest: true);
         string size = $"{status.TotalBytes / 1048576d:F1} MiB";
         bool en = UiLanguage.IsEnglish;
-        _repair.Text = status switch
-        {
-            { IsAvailable: true } => en ? "Verify and repair" : "校验并修复",
-            { HasManifest: true } => en ? "Download OCR models" : "下载 OCR 模型",
-            _ => en ? "Get full package" : "下载完整包"
-        };
+        _repair.Text = !status.HasManifest ? (en ? "Get full package" : "下载完整包")
+            : status.IsAvailable ? (en ? "Verify and repair" : "校验并修复")
+            : (en ? "Download OCR models" : "下载 OCR 模型");
         string state = status.IsAvailable ? (en ? "Installed" : "本机已安装") : (en ? "Unavailable" : "文件缺失或不可用");
         string hint = result ?? (status switch
         {
+            { HasManifest: false, IsAvailable: true } => en ? "Local models can still be used. Get the full package to restore verification."
+                : "本机模型可继续使用。安装清单缺失或无效，需完整解压对应架构的便携包或重新安装后才能校验。",
+            { HasManifest: false } => en ? "Missing or invalid file manifest. Download and extract the full ZIP."
+                : "安装清单缺失或无效，请下载对应架构的完整便携包并完整解压。",
             { IsAvailable: true } => en ? "Downloads only if files are missing or damaged." : "仅在模型缺失或损坏时下载。",
-            { HasManifest: true } => en ? "Download the models, then scan again in game." : "下载模型后，回到游戏再次点击「识别」。",
-            _ => en ? "Missing file manifest. Download and extract the full ZIP." : "缺少安装清单，请下载对应架构的完整便携包并完整解压。"
+            _ => en ? "Download the models, then scan again in game." : "下载模型后，回到游戏再次点击「识别」。"
         });
         _models.Text = $"{(en ? "OCR model" : "OCR 模型")} v{OcrModelFiles.Version} · {size} · {state}\n{hint}";
     }
@@ -93,7 +92,7 @@ internal sealed class AppDownloadsControl : UserControl
             return;
         }
 
-        if (OcrModelFiles.GetStatus() is { IsAvailable: false, HasManifest: false })
+        if (!OcrModelFiles.GetStatus(verifyManifest: true).HasManifest)
         {
             ShowModels();
             DownloadLocationControl.Open(this, ReleasesUrl);
@@ -105,15 +104,21 @@ internal sealed class AppDownloadsControl : UserControl
         _models.Text = en ? "Verifying OCR models…" : "正在校验 OCR 模型…";
         try
         {
+            bool loadingModels = false;
             var progress = new Progress<UpdateDownloadProgress>(value =>
             {
-                if (!request.IsCurrent || IsDisposed) return;
+                if (loadingModels || !request.IsCurrent || IsDisposed) return;
                 _models.Text = value.Total > 0 ? $"{value.Stage}  {value.Percent}%" : value.Stage;
             });
             bool repaired = await new UpdatePackageService().RepairOcrModelsAsync(progress, request.Token);
+            if (!request.IsCurrent) return;
+            loadingModels = true;
+            _models.Text = en ? "Loading verified OCR models…" : "正在加载已校验的 OCR 模型…";
+            if (OcrModelFiles.GetStatus() is { IsAvailable: false } missing) throw new InvalidDataException(missing.Message);
+            await GameOcrClient.EnsureModelsLoadedAsync(request.Token);
             if (request.IsCurrent) ShowModels(repaired
-                ? (en ? "Models ready. Scan again in game. Restart to reload previously opened models." : "模型已就绪，请回到游戏再次点击「识别」。已加载的旧模型重启助手后更新。")
-                : (en ? "Verified. No download needed." : "校验通过，无需下载。"));
+                ? (en ? "Models repaired and loaded. Scan again in game." : "模型已修复并加载，请回到游戏再次点击「识别」。")
+                : (en ? "Models verified and loaded. No download needed." : "模型已校验并加载，无需下载。"));
         }
         catch (OperationCanceledException) when (request.Token.IsCancellationRequested) { }
         catch (Exception error)

@@ -1,4 +1,5 @@
 using Sdcb.SimdPaddleOCR;
+using LOL_GameAssistant.Infrastructure.ApplicationInfo;
 using System.Reflection;
 
 namespace LOL_GameAssistant.Infrastructure.GameData;
@@ -13,14 +14,19 @@ internal static class OcrModelFiles
 
     internal static string Version { get; } = typeof(AugmentOcrEngine).Assembly
         .GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "OcrModelsVersion").Value!;
-    internal static string DirectoryPath { get; } = Path.Combine(AppContext.BaseDirectory, "Resources", "OCR", Version);
+    // 清单和 ZIP 统一使用正斜杠。加载、独立修复及精简更新从同一相对目录解析。
+    internal const string Root = "Resources/OCR/";
+    internal static string RelativeDirectory(string version) => Root + version;
+    internal static string DirectoryPath { get; } = Path.GetFullPath(RelativeDirectory(Version), AppContext.BaseDirectory);
     internal static IReadOnlyList<string> FileNames { get; } = [Detection, Classification, Recognition, Dictionary];
 
     internal readonly record struct Status(bool IsAvailable, long TotalBytes, string Message, bool HasManifest);
 
-    internal static Status GetStatus()
+    internal static Status GetStatus(bool verifyManifest = false)
     {
-        bool hasManifest = File.Exists(Path.Combine(AppContext.BaseDirectory, "update-files.txt"));
+        bool hasManifest;
+        try { hasManifest = new FileInfo(Path.Combine(AppContext.BaseDirectory, "update-files.txt")) is { Exists: true, Length: > 0 }; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { hasManifest = false; }
         long total = 0;
         List<string> unavailable = [];
         foreach (string name in FileNames)
@@ -36,10 +42,13 @@ internal static class OcrModelFiles
                 unavailable.Add(name);
             }
         }
+        // 正常扫描不重复解析整份安装清单。只有显示维护入口或提示缺件时才检查能否修复。
+        if (hasManifest && (verifyManifest || unavailable.Count != 0))
+            hasManifest = UpdatePackageService.HasOcrManifest(AppContext.BaseDirectory);
         if (unavailable.Count == 0) return new(true, total, "本机 OCR 模型已就绪。", hasManifest);
         string recovery = hasManifest
             ? "请在「下载中心 → 助手更新」点击「下载 OCR 模型」。"
-            : "安装清单缺失，请在「下载中心 → 助手更新」下载完整包并完整解压。";
+            : "安装清单缺失或无效，请在「下载中心 → 助手更新」下载完整包并完整解压。";
         return new(false, total, $"[OCR-01] 需要下载 OCR 模型。{recovery}缺失或不可用的文件：{string.Join("、", unavailable)}。", hasManifest);
     }
 

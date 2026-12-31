@@ -12,7 +12,7 @@ internal sealed partial class UpdatePackageService
     // 固定仓库和版本。只取附件名和校验数据，下载 URL 由本机构造。
     private async Task<GithubFiles> ReadGithubFilesAsync(UpdateRelease release, CancellationToken ct)
     {
-        if (!Version.TryParse(release.TagName.TrimStart('v', 'V'), out var version) ||
+        if (!AppVersion.TryParseTag(release.TagName, out var version) ||
             AppVersion.Normalize(version) != AppVersion.Normalize(release.Version))
             throw new InvalidDataException("GitHub 标签与目标版本不匹配。");
         var url = "https://api.github.com/repos/shecong/LOL-GameAssistant/releases/tags/" +
@@ -43,7 +43,7 @@ internal sealed partial class UpdatePackageService
             ?? throw new InvalidDataException("GitHub 尚未提供当前架构的完整便携包，请选择服务器下载。");
         if (file.Digest is not { Length: 71 } digest || !digest.StartsWith("sha256:", StringComparison.Ordinal))
             throw new InvalidDataException("GitHub 便携包缺少 SHA256，请选择服务器下载。");
-        return new(1, release.Version.ToString(), UpdatePlatform.Current, file.Name, file.Size, digest[7..], "sc助手.exe");
+        return new(1, AppVersion.Normalize(release.Version).ToString(3), UpdatePlatform.Current, file.Name, file.Size, digest[7..], "sc助手.exe");
     }
 
     // 下载中心同时展示安装包和便携包直链。兼容 GitHub 改写的文件名和历史发行。

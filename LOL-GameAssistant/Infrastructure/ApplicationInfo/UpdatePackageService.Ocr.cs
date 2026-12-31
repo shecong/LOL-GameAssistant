@@ -7,7 +7,40 @@ namespace LOL_GameAssistant.Infrastructure.ApplicationInfo;
 internal sealed partial class UpdatePackageService
 {
     private static HashSet<string> ModelPaths(string version) =>
-        OcrModelFiles.FileNames.Select(name => $"Resources/OCR/{version}/{name}").ToHashSet(StringComparer.Ordinal);
+        OcrModelFiles.FileNames.Select(name => $"{OcrModelFiles.RelativeDirectory(version)}/{name}").ToHashSet(StringComparer.Ordinal);
+
+    // GitHub 完整包没有独立的 OCR 节点。按目标包的唯一模型目录校验，不能沿用当前客户端的版本。
+    private static HashSet<string> RequiredStageModels(IEnumerable<string> files, OcrUpdateAsset? ocr)
+    {
+        HashSet<string>? expected = ocr == null ? null : ModelPaths(ocr.Version);
+        foreach (string path in files)
+        {
+            if (!path.StartsWith(OcrModelFiles.Root, StringComparison.OrdinalIgnoreCase)) continue;
+            if (expected == null)
+            {
+                int separator = path.IndexOf('/', OcrModelFiles.Root.Length);
+                if (separator < 0 || !IsThreePartVersion(path[OcrModelFiles.Root.Length..separator]))
+                    throw new InvalidDataException($"OCR 模型版本目录无效：{path}。");
+                expected = ModelPaths(path[OcrModelFiles.Root.Length..separator]);
+            }
+            if (!expected.Contains(path))
+                throw new InvalidDataException($"OCR 模型路径与目标版本不一致：{path}。");
+        }
+        return expected ?? throw new InvalidDataException("完整更新包缺少 OCR 模型目录。");
+    }
+
+    internal static bool HasOcrManifest(string installDirectory)
+    {
+        try
+        {
+            var files = ReadFileList(installDirectory, CancellationToken.None);
+            return ModelPaths(OcrModelFiles.Version).All(files.ContainsKey);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return false;
+        }
+    }
 
     private static List<string> InvalidModels(string root, HashSet<string> paths, Dictionary<string, string> hashes,
         CancellationToken ct)
@@ -70,15 +103,16 @@ internal sealed partial class UpdatePackageService
         var ct = deadline.Token;
         string root = Path.Combine(_installDirectory, ".update");
         RejectReparsePoints(root);
-        if (File.Exists(Path.Combine(root, "active-job.txt"))) throw new IOException("请先完成助手更新或恢复。");
+        UpdateRecovery.EnsureIdle(_installDirectory);
         if (!File.Exists(Path.Combine(_installDirectory, ManifestFile)))
             throw new InvalidDataException("当前目录缺少安装文件清单，请从完整包恢复。");
         var paths = ModelPaths(OcrModelFiles.Version);
-        var hashes = ReadFileList(_installDirectory, ct);
+        var hashes = await Task.Run(() => ReadFileList(_installDirectory, ct), ct).ConfigureAwait(false);
         var invalid = await Task.Run(() => InvalidModels(_installDirectory, paths, hashes, ct), ct).ConfigureAwait(false);
         if (invalid.Count == 0) return false;
 
         string temp = Path.Combine(root, "ocr-" + Guid.NewGuid().ToString("N"));
+        bool keepBackup = false;
         Directory.CreateDirectory(temp);
         try
         {
@@ -87,11 +121,11 @@ internal sealed partial class UpdatePackageService
             async Task FetchAsync(UpdateRelease source, bool server)
             {
                 var manifest = await ReadManifestAsync(source, server, ct, requireNewer: false).ConfigureAwait(false);
-                if (!server && manifest.Ocr == null)
+                if (manifest.Ocr == null)
                 {
-                    // GitHub 完整包可使用英文或中文名。仅提取所需模型，仍按本地安装清单逐个校验。
+                    // 纯便携发行只有完整 ZIP。保持当前下载源，仅提取模型，再对照本地安装清单校验。
                     string zip = Path.Combine(temp, "ocr.zip");
-                    await DownloadAsync(AssetUrl(source, manifest.Package), zip, manifest, progress, ct,
+                    await DownloadAsync(AssetUrl(source, manifest.Package, server), zip, manifest, progress, ct,
                         "正在下载同版本便携包以修复 OCR").ConfigureAwait(false);
                     await Task.Run(() => Extract(zip, stage, ct, paths, modelsFromFullPackage: true), ct).ConfigureAwait(false);
                     return;
@@ -121,16 +155,69 @@ internal sealed partial class UpdatePackageService
             // 以本地安装时记录的哈希约束修复内容。校验全部成功之前不触碰安装中的模型。
             if (InvalidModels(stage, paths, hashes, ct).Count > 0)
                 throw new InvalidDataException("下载的 OCR 模型与已安装版本不一致。");
-            ct.ThrowIfCancellationRequested();
-            foreach (string relative in invalid)
+            progress?.Report(new(0, 0, "正在安装并复核 OCR 模型"));
+            await GameOcrClient.ReplaceModelsAsync(() =>
             {
-                string target = Path.Combine(_installDirectory, relative);
-                RejectReparsePoints(target);
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                File.Move(Path.Combine(stage, relative), target, overwrite: true);
-            }
+                // 只替换已确认损坏或缺失的文件。进入提交后即使窗口关闭也完成本次替换与复核。
+                using var lease = UpdateRecovery.Lock(root);
+                UpdateRecovery.EnsureIdle(_installDirectory);
+                var installedHashes = ReadFileList(_installDirectory, CancellationToken.None);
+                if (paths.Any(path => !installedHashes.TryGetValue(path, out var hash) ||
+                    !string.Equals(hash, hashes[path], StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidDataException("下载期间安装清单已变化，请重新校验 OCR 模型。");
+                // 下载期间文件可能已有变化。持有安装锁后重新判定，只回滚本次成功改动的文件。
+                var changed = new Stack<(string Target, string? Original)>();
+                try
+                {
+                    foreach (string relative in InvalidModels(_installDirectory, paths, installedHashes, CancellationToken.None))
+                    {
+                        string target = Path.Combine(_installDirectory, relative);
+                        RejectReparsePoints(target);
+                        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                        string? original = null;
+                        if (File.Exists(target))
+                        {
+                            original = Path.Combine(temp, Path.GetFileName(target) + ".bak");
+                            File.Copy(target, original);
+                        }
+                        File.Move(Path.Combine(stage, relative), target, overwrite: original != null);
+                        changed.Push((target, original));
+                    }
+                    if (InvalidModels(_installDirectory, paths, installedHashes, CancellationToken.None).Count > 0)
+                        throw new InvalidDataException("安装后的 OCR 模型校验失败，请重试或从完整包恢复。");
+                }
+                catch (Exception error)
+                {
+                    List<Exception> failures = [error];
+                    foreach (var (target, original) in changed)
+                    {
+                        try
+                        {
+                            RejectReparsePoints(target);
+                            if (original == null) File.Delete(target);
+                            else File.Move(original, target, overwrite: true);
+                        }
+                        catch (Exception restore) when (restore is IOException or UnauthorizedAccessException)
+                        {
+                            keepBackup = true;
+                            failures.Add(restore);
+                        }
+                    }
+                    if (keepBackup)
+                        throw new IOException($"OCR 模型回滚未完成。请保留 {temp}，关闭占用文件的程序后重试。", new AggregateException(failures));
+                    throw;
+                }
+            }, ct).ConfigureAwait(false);
             return true;
         }
-        finally { Directory.Delete(temp, recursive: true); }
+        finally
+        {
+            if (!keepBackup)
+            {
+                try { Directory.Delete(temp, recursive: true); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                { LOL_GameAssistant.Helper.RuntimeDiagnostics.WriteException(ex); }
+            }
+        }
     }
 }

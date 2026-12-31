@@ -204,22 +204,23 @@ public sealed class UpdatePackageServiceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task PortableUpdateDownloadsOcrOnlyWhenLocalFilesDifferFromNewManifest(bool damaged)
+    public async Task InstalledUpdateDownloadsOcrOnlyWhenLocalFilesDifferFromNewManifest(bool damaged)
     {
         using var fixture = new PackageFixture(split: true);
+        var service = fixture.CreateService(_ => true);
         string installed = Path.Combine(fixture.Install, PackageFixture.Detector);
         if (damaged) File.WriteAllText(installed, "bad.onnx"); // 同版本、同长度，只有内容不同。
 
-        var ready = await fixture.Service.PrepareAsync(fixture.Release, null, default);
+        var ready = await service.PrepareAsync(fixture.Release, null, default);
 
-        Assert.EndsWith("-portable.zip", fixture.Requests[1].AbsolutePath);
+        Assert.EndsWith("-fdd.zip", fixture.Requests[1].AbsolutePath);
         if (damaged) Assert.EndsWith("/" + fixture.Config.Ocr!.Package, fixture.Requests[2].AbsolutePath);
         string staged = Path.Combine(ready.Directory, "stage", PackageFixture.Detector);
         Assert.Equal("det.onnx", File.ReadAllText(staged));
         Assert.Equal(damaged ? "bad.onnx" : "det.onnx", File.ReadAllText(installed));
-        Assert.Equal(ready, await fixture.CreateService().TryRestoreAsync(fixture.Release, null, default));
+        Assert.Equal(ready, await service.TryRestoreAsync(fixture.Release, null, default));
         File.WriteAllText(staged, "bad.onnx");
-        Assert.Null(await fixture.CreateService().TryRestoreAsync(fixture.Release, null, default));
+        Assert.Null(await service.TryRestoreAsync(fixture.Release, null, default));
         Assert.Equal(damaged ? 3 : 2, fixture.Requests.Count);
     }
 
@@ -227,13 +228,7 @@ public sealed class UpdatePackageServiceTests
     public async Task InstalledUpdateRechecksFrameworkBeforeReusingCache()
     {
         using var fixture = new PackageFixture(split: true);
-        var portable = fixture.Config.PortableUpdate!;
-        string fdd = $"LOL-GameAssistant-{fixture.Config.Runtime}-fdd.zip";
-        fixture.Packages[fdd] = fixture.Packages[portable.Package];
-        fixture.Config = fixture.Config with
-        {
-            FrameworkDependent = new(fdd, portable.Size, portable.Sha256, "11.0.0")
-        };
+        string fdd = fixture.Config.FrameworkDependent!.Package;
         var installed = fixture.CreateService(minimum => minimum == new Version(11, 0, 0));
         var ready = await installed.PrepareAsync(fixture.Release, null, default);
         Assert.EndsWith("/" + fdd, fixture.Requests[1].AbsolutePath);
@@ -241,7 +236,90 @@ public sealed class UpdatePackageServiceTests
         var missingRuntime = fixture.CreateService(_ => false);
         Assert.Null(await missingRuntime.TryRestoreAsync(fixture.Release, null, default));
         await missingRuntime.PrepareAsync(fixture.Release, null, default);
-        Assert.EndsWith("/" + portable.Package, fixture.Requests[^1].AbsolutePath);
+        Assert.EndsWith("/" + fixture.Config.Package, fixture.Requests[^1].AbsolutePath);
+    }
+
+    [Theory]
+    [InlineData("", null, false)]
+    [InlineData("1.02.3", null, false)]
+    [InlineData("2.1.0", "rec.onnx", false)]
+    [InlineData("2.1.0", "dict.txt", true)]
+    [InlineData("2.1.0", "extra-version", false)]
+    [InlineData("2.1.0", "extra-file", false)]
+    public async Task FullPackageRejectsMissingOrInvalidModelDirectory(string version, string? defect, bool empty)
+    {
+        using var fixture = new PackageFixture(empty: empty, fullModelVersion: version, modelDefect: defect);
+        Assert.Null(fixture.Config.Ocr);
+        await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Service.PrepareAsync(fixture.Release, null, default));
+        Assert.Equal("existing app", File.ReadAllText(Path.Combine(fixture.Install, "sc助手.exe")));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(fixture.Install, ".update")));
+    }
+
+    [Fact]
+    public async Task FullPackageCanUpgradeModelsWithoutAnOcrAsset()
+    {
+        using var fixture = new PackageFixture(fullModelVersion: "2.1.0");
+        var ready = await fixture.Service.PrepareAsync(fixture.Release, null, default);
+        Assert.Null(fixture.Config.Ocr);
+        Assert.Equal(ready, await fixture.Service.TryRestoreAsync(fixture.Release, null, default));
+        Assert.Equal("rec.onnx", File.ReadAllText(Path.Combine(ready.Directory, "stage", "Resources/OCR/2.1.0/rec.onnx")));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public async Task BothChannelsRejectUnfinishedJobsWithoutChangingFilesOrStartingDownloads(bool installed, bool checksumOnly)
+    {
+        using var fixture = new PackageFixture(split: true);
+        var service = fixture.CreateService(_ => installed);
+        var ready = await service.PrepareAsync(fixture.Release, null, default);
+        Assert.EndsWith(installed ? "-fdd.zip" : "/" + fixture.Config.Package, fixture.Requests[1].AbsolutePath);
+        string record = Path.Combine(ready.Directory, checksumOnly ? "rollback.sha256" : "rollback.tsv");
+        File.WriteAllText(record, "retain");
+        Assert.Null(await service.TryRestoreAsync(fixture.Release, null, default));
+        await Assert.ThrowsAsync<IOException>(() => service.PrepareAsync(fixture.Release, null, default));
+        Assert.Equal(2, fixture.Requests.Count);
+        Assert.Equal("retain", File.ReadAllText(record));
+        Assert.Equal("existing app", File.ReadAllText(Path.Combine(fixture.Install, "sc助手.exe")));
+        Assert.Equal("user settings", File.ReadAllText(Path.Combine(fixture.Install, "settings.json")));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task OnlyAMissingInstallerVariantMayFallBackToTheFullZip(bool installed, bool missing)
+    {
+        using var fixture = new PackageFixture(split: true);
+        var chosen = installed ? fixture.Config.FrameworkDependent!.Package : fixture.Config.Package;
+        if (missing) fixture.Packages.Remove(chosen);
+        else fixture.Packages[chosen][^1] ^= 1;
+        var service = fixture.CreateService(_ => installed);
+        if (missing && installed)
+        {
+            var ready = await service.PrepareAsync(fixture.Release, null, default);
+            Assert.Equal(ready, await service.TryRestoreAsync(fixture.Release, null, default));
+            Assert.EndsWith("/" + fixture.Config.Package, fixture.Requests[2].AbsolutePath);
+            Assert.Equal("det.onnx", File.ReadAllText(Path.Combine(ready.Directory, "stage", PackageFixture.Detector)));
+        }
+        else if (missing)
+        {
+            var error = await Assert.ThrowsAsync<HttpRequestException>(() => service.PrepareAsync(fixture.Release, null, default));
+            Assert.Equal(HttpStatusCode.NotFound, error.StatusCode);
+            Assert.Null(await service.TryRestoreAsync(fixture.Release, null, default));
+        }
+        else
+        {
+            await Assert.ThrowsAsync<InvalidDataException>(() => service.PrepareAsync(fixture.Release, null, default));
+            Assert.Null(await service.TryRestoreAsync(fixture.Release, null, default));
+        }
+        Assert.EndsWith("/" + chosen, fixture.Requests[1].AbsolutePath);
+        Assert.Equal(missing && installed ? 3 : 2, fixture.Requests.Count);
+        Assert.Equal("existing app", File.ReadAllText(Path.Combine(fixture.Install, "sc助手.exe")));
+        Assert.Equal("user settings", File.ReadAllText(Path.Combine(fixture.Install, "settings.json")));
     }
 
     [Fact]
@@ -273,7 +351,7 @@ public sealed class UpdatePackageServiceTests
         string package = fixture.Config.Ocr!.Package;
         fixture.Packages[package][^1] ^= 1;
 
-        var error = await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Service.PrepareAsync(fixture.Release, null, default));
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() => fixture.CreateService(_ => true).PrepareAsync(fixture.Release, null, default));
 
         Assert.Contains("SHA256", error.Message);
         Assert.Equal(3, fixture.Requests.Count);
@@ -282,19 +360,45 @@ public sealed class UpdatePackageServiceTests
         Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(fixture.Install, ".update")));
     }
 
-    [Fact]
-    public async Task MissingPortableZipFallsBackToVerifiedFullPackage()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task PortableAlwaysDownloadsOneFullZipEvenWhenInstallerAssetsExist(bool useServer, bool damaged)
     {
         using var fixture = new PackageFixture(split: true);
-        fixture.Packages.Remove(fixture.Config.PortableUpdate!.Package);
+        fixture.Packages.Remove(fixture.Config.Ocr!.Package);
+        string installed = Path.Combine(fixture.Install, PackageFixture.Detector);
+        if (damaged) File.WriteAllText(installed, "bad.onnx");
+        var release = fixture.Release with { ServerManifestUrl = new Uri("https://updates.example.com/app/update.json") };
+        var service = fixture.CreateService(_ => false);
 
-        var ready = await fixture.Service.PrepareAsync(fixture.Release, null, default);
+        var ready = await service.PrepareAsync(release, null, default, useServer);
 
-        Assert.Equal(3, fixture.Requests.Count);
-        Assert.EndsWith("-portable.zip", fixture.Requests[1].AbsolutePath);
-        Assert.EndsWith("/" + fixture.Config.Package, fixture.Requests[2].AbsolutePath);
+        Assert.All(fixture.Requests, url => Assert.Equal(useServer ? "updates.example.com" : "github.com", url.Host));
+        Assert.EndsWith("/" + fixture.Config.Package, fixture.Requests[1].AbsolutePath);
         Assert.Equal(fixture.Package, File.ReadAllBytes(Path.Combine(ready.Directory, "package.zip")));
-        Assert.Equal(ready, await fixture.CreateService().TryRestoreAsync(fixture.Release, null, default));
+        Assert.Equal("det.onnx", File.ReadAllText(Path.Combine(ready.Directory, "stage", PackageFixture.Detector)));
+        Assert.Equal(damaged ? "bad.onnx" : "det.onnx", File.ReadAllText(installed));
+        Assert.Equal(ready, await service.TryRestoreAsync(release, null, default));
+        Assert.Equal(2, fixture.Requests.Count);
+    }
+
+    [Fact]
+    public async Task PortableOnlyServerRepairsModelsFromTheSameFullZipWithoutContactingGithub()
+    {
+        using var fixture = new PackageFixture();
+        fixture.Config = fixture.Config with { Version = AppVersion.Current.ToString(3) };
+        File.WriteAllText(Path.Combine(fixture.Install, "update-source.json"), """{"serverBaseUrl":"https://updates.example.com/app/"}""");
+        using (var zip = new ZipArchive(new MemoryStream(fixture.Package), ZipArchiveMode.Read))
+            zip.GetEntry("update-files.txt")!.ExtractToFile(Path.Combine(fixture.Install, "update-files.txt"));
+        Assert.True(await fixture.Service.RepairOcrModelsAsync(null, default));
+        Assert.Equal("det.onnx", File.ReadAllText(Path.Combine(fixture.Install, PackageFixture.Detector)));
+        Assert.Equal("existing app", File.ReadAllText(Path.Combine(fixture.Install, "sc助手.exe")));
+        Assert.All(fixture.Requests, url => Assert.Equal("updates.example.com", url.Host));
+        Assert.EndsWith("/" + fixture.Config.Package, fixture.Requests[1].AbsolutePath);
+        Assert.Equal(2, fixture.Requests.Count);
     }
 
     [Fact]
@@ -305,7 +409,8 @@ public sealed class UpdatePackageServiceTests
         var framework = new FrameworkUpdateAsset($"LOL-GameAssistant-{config.Runtime}-fdd.zip", 10, config.Sha256, "11.0.0");
         UpdatePackageService.ValidateManifest(config with { FrameworkDependent = framework }, fixture.Release);
         Assert.Throws<InvalidDataException>(() => UpdatePackageService.ValidateManifest(config with { Ocr = null }, fixture.Release));
-        Assert.Throws<InvalidDataException>(() => UpdatePackageService.ValidateManifest(config with { PortableUpdate = framework }, fixture.Release));
+        Assert.Throws<InvalidDataException>(() => UpdatePackageService.ValidateManifest(
+            config with { FrameworkDependent = framework with { Package = config.Package } }, fixture.Release));
     }
 
     [Fact]
@@ -367,6 +472,16 @@ public sealed class UpdatePackageServiceTests
         fixture.ConfigStatus = HttpStatusCode.NotFound;
         await Assert.ThrowsAsync<HttpRequestException>(() => fixture.Service.PrepareAsync(fixture.Release, null, default));
         Assert.False(Directory.Exists(Path.Combine(fixture.Install, ".update")));
+    }
+
+    [Fact]
+    public void InvalidManifestVersionCannotBeNormalizedToMatchRelease()
+    {
+        using var fixture = new PackageFixture();
+        string version = fixture.Config.Version;
+        foreach (string invalid in new[] { "0" + version, version + " ", "+" + version })
+            Assert.Throws<InvalidDataException>(() => UpdatePackageService.ValidateManifest(
+                fixture.Config with { Version = invalid }, fixture.Release));
     }
 
     [Fact]
@@ -455,7 +570,8 @@ public sealed class UpdatePackageServiceTests
         public UpdatePackageService CreateService(Func<Version, bool>? canUseFramework = null) =>
             new(_client, Install, canUseFramework: canUseFramework);
 
-        public PackageFixture(string? incompleteDependency = null, bool empty = false, bool split = false)
+        public PackageFixture(string? incompleteDependency = null, bool empty = false, bool split = false,
+            string? fullModelVersion = null, string? modelDefect = null)
         {
             Directory.CreateDirectory(Install);
             File.WriteAllText(Path.Combine(Install, "sc助手.exe"), "existing app");
@@ -495,15 +611,19 @@ public sealed class UpdatePackageServiceTests
                 files[relative] = relative == incompleteDependency ? [] : "fixture"u8.ToArray();
             }
             var models = new Dictionary<string, byte[]>();
-            if (split)
+            string modelVersion = fullModelVersion ?? OcrModelFiles.Version;
+            if (modelVersion.Length != 0)
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(Install, Detector))!);
-                foreach (string name in new[] { "det.onnx", "cls.onnx", "rec.onnx", "dict.txt" })
+                if (split) Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(Install, Detector))!);
+                foreach (string name in OcrModelFiles.FileNames)
                 {
-                    string relative = $"Resources/OCR/{OcrModelFiles.Version}/{name}";
-                    models[relative] = Encoding.UTF8.GetBytes(name);
-                    File.WriteAllBytes(Path.Combine(Install, relative), models[relative]);
+                    if (name == modelDefect && !empty) continue;
+                    string relative = $"Resources/OCR/{modelVersion}/{name}";
+                    models[relative] = name == modelDefect ? [] : Encoding.UTF8.GetBytes(name);
+                    if (split) File.WriteAllBytes(Path.Combine(Install, relative), models[relative]);
                 }
+                if (modelDefect == "extra-version") models["Resources/OCR/1.0.0/rec.onnx"] = [1];
+                if (modelDefect == "extra-file") models[$"Resources/OCR/{modelVersion}/det.old"] = [1];
             }
             string list = string.Concat(files.Concat(models).Select(pair =>
                 Convert.ToHexString(SHA256.HashData(pair.Value)) + "\t" + pair.Key + "\n"));
@@ -514,9 +634,10 @@ public sealed class UpdatePackageServiceTests
             if (split)
             {
                 var ocr = Pack(prefix + $"-ocr-{OcrModelFiles.Version}.zip", models);
+                var framework = Pack(prefix + "-fdd.zip", files);
                 Config = Config with
                 {
-                    PortableUpdate = Pack(prefix + "-portable.zip", files),
+                    FrameworkDependent = new(framework.Package, framework.Size, framework.Sha256, "11.0.0"),
                     Ocr = new(ocr.Package, ocr.Size, ocr.Sha256, OcrModelFiles.Version)
                 };
             }

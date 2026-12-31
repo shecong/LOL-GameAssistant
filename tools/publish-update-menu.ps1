@@ -30,9 +30,10 @@ try {
     if ($releaseVersion -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
         throw '请先在 build/Version.props 设置正确的 SoftwareVersion，例如 1.0.2。'
     }
+    if (-not $CheckOnly) { Assert-UpdateReleaseVersion -Repository $releaseRepository -Version $releaseVersion }
     $releaseInteractive = -not $Architecture
     if ($releaseInteractive) {
-        Write-Host "更新包与安装包    v$releaseVersion"
+        Write-Host "助手发布    v$releaseVersion"
         Write-Host '1=x64，2=x86（32 位），3=x64 和 x86，0=退出'
         $releaseChoice = (Read-Host '请选择架构').Trim()
         if ($releaseChoice -eq '0') { exit 0 }
@@ -66,7 +67,6 @@ try {
     foreach ($releaseArch in $releaseArchitectures) {
         $releaseRuntime = 'win-' + $releaseArch
         $releaseSource = $null
-        $modelVersion = $releaseModelVersion
         if ($Mode -eq 'Existing') {
             $releaseCandidates = @()
             if ($PublishDirectory) { $releaseCandidates += $PublishDirectory }
@@ -88,8 +88,8 @@ try {
             }
             $releaseSource = [IO.Path]::GetFullPath($releaseSource)
             Assert-UpdatePayloadDependencies -Repository $releaseRepository -PublishDirectory $releaseSource
-            $models = @(Get-UpdateOcrPaths -Directory $releaseSource -ModelVersion $modelVersion -AllowLegacy)
-            if ($models.Count -eq 0) { $modelVersion = $null }
+            Get-UpdateOcrPaths -Directory $releaseSource -ModelVersion $releaseModelVersion | Out-Null
+            Assert-UpdatePortableRuntime -Directory $releaseSource -EntryExecutable $releaseEntryName
             foreach ($releaseUserPath in @('.update','logs','cache','userdata','settings.json')) {
                 if (Test-Path -LiteralPath (Join-Path $releaseSource $releaseUserPath)) {
                     throw "发布目录包含运行数据 $releaseUserPath，不能直接打包。请用 VS 发布到干净目录，或改用 -Mode Build 自动构建；不要删除正在使用的更新事务或个人配置。"
@@ -114,7 +114,7 @@ try {
         if (-not $SkipInstaller) {
             & (Join-Path $PSScriptRoot 'publishing/build-installer.ps1') -Runtime $releaseRuntime -CompilerPath $InstallerCompilerPath -CheckOnly
         }
-        $releaseTasks += [pscustomobject]@{ Runtime=$releaseRuntime; Source=$releaseSource; Updater=$releaseExistingUpdater; ModelVersion=$modelVersion }
+        $releaseTasks += [pscustomobject]@{ Runtime=$releaseRuntime; Source=$releaseSource; Updater=$releaseExistingUpdater; ModelVersion=$releaseModelVersion }
     }
 
     $releaseRunRoot = [IO.Path]::GetFullPath((Join-Path $OutputRoot $releaseVersion))
@@ -133,6 +133,8 @@ try {
     Assert-UpdateReleaseAvailable -Directory $releaseRunRoot -Version $releaseVersion -Runtime $releaseRuntimes `
         -ServerOnly:$ServerOnly -SkipInstaller:$SkipInstaller
     Write-Host "版本：$releaseVersion；入口：$releaseEntryName；方式：$Mode；服务器：$($releaseSettings.serverBaseUrl)"
+    Write-Host '便携版每个架构只生成一个完整 ZIP，含主程序、运行时和 OCR 模型。'
+    if (-not $SkipInstaller) { Write-Host '同时生成安装器和安装版专用的程序、OCR 更新包。' }
     Write-Host '改名前仍运行 LOL-GameGUI.exe 的旧客户端需先下载一次完整包，无法直接自动更新到新入口。'
     $releaseTasks | Format-Table Runtime,Source,Updater,ModelVersion -AutoSize | Out-Host
     Write-Host "本次输出目录：$releaseRunRoot"

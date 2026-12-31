@@ -24,6 +24,8 @@ if ($version -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
     throw 'Invalid SoftwareVersion in build/Version.props.'
 }
 
+if (-not $CheckOnly) { Assert-UpdateReleaseVersion -Repository $repo -Version $version }
+
 if ($CompilerPath) {
     if (-not (Test-Path -LiteralPath $CompilerPath -PathType Leaf)) {
         throw "指定的 Inno Setup 编译器不存在，请指定 ISCC.exe 的完整路径：$CompilerPath"
@@ -52,7 +54,8 @@ if (-not $CheckOnly) { Write-Host "Inno Setup 编译器：$CompilerPath" }
 $runtimeConfig = Join-Path $repo "installer/runtime-$runtimeArch.json"
 $runtimePackage = Get-Content -LiteralPath $runtimeConfig -Raw | ConvertFrom-Json
 $runtimeUri = [Uri]$runtimePackage.url
-if ($runtimePackage.version -notmatch '^11\.0\.[0-9]+$' -or $runtimePackage.sha256 -notmatch '^[0-9a-f]{64}$' -or
+if ($runtimePackage.version -notmatch '^11\.0\.(0|[1-9][0-9]*)$' -or !($runtimePackage.version -as [version]) -or
+    $runtimePackage.sha256 -notmatch '^[0-9a-f]{64}$' -or
     -not $runtimeUri.IsAbsoluteUri -or $runtimeUri.Scheme -ne 'https' -or
     $runtimeUri.Host -notin @('download.microsoft.com', 'builds.dotnet.microsoft.com', 'dotnetcli.blob.core.windows.net')) {
     throw "Invalid Microsoft Desktop Runtime configuration in $runtimeConfig."

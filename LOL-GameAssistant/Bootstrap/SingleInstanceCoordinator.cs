@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO.Pipes;
+using LOL_GameAssistant.Helper;
 
 namespace LOL_GameAssistant;
 
@@ -14,29 +15,34 @@ internal sealed class SingleInstanceCoordinator : IDisposable
     private SingleInstanceCoordinator(NamedPipeServerStream server, Action onReplace)
     {
         _server = server;
-        _ = ListenAsync(onReplace);
+        _ = ListenAsync(onReplace, _lifetime.Token);
     }
 
     /// <summary>取得单实例运行资格，必要时通知已有实例退出。</summary>
-    public static SingleInstanceCoordinator? StartOrReplace(Action onReplace)
+    public static SingleInstanceCoordinator? StartOrReplace(Action onReplace, bool requestReplacement = true) =>
+        StartOrReplace(PipeName, onReplace, requestReplacement);
+
+    internal static SingleInstanceCoordinator? StartOrReplace(string pipeName, Action onReplace, bool requestReplacement)
     {
         var timeout = Stopwatch.StartNew();
         while (timeout.Elapsed < TimeSpan.FromSeconds(15))
         {
             try
             {
-                var server = new NamedPipeServerStream(PipeName, PipeDirection.In, 1,
+                var server = new NamedPipeServerStream(pipeName, PipeDirection.In, 1,
                     PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 return new SingleInstanceCoordinator(server, onReplace);
             }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
 
+            if (!requestReplacement) return null;
+
             // Another instance still owns the server. Ask it to exit, including
             // when its main window is hidden in the system tray.
             try
             {
-                using var client = new NamedPipeClientStream(".", PipeName, PipeDirection.Out,
+                using var client = new NamedPipeClientStream(".", pipeName, PipeDirection.Out,
                     PipeOptions.CurrentUserOnly);
                 client.Connect(150);
                 client.WriteByte(1);
@@ -51,16 +57,36 @@ internal sealed class SingleInstanceCoordinator : IDisposable
     }
 
     /// <summary>等待其他实例发来的替换通知，并响应生命周期取消。</summary>
-    private async Task ListenAsync(Action onReplace)
+    private async Task ListenAsync(Action onReplace, CancellationToken lifetime)
     {
-        try
+        byte[] request = new byte[1];
+        while (!lifetime.IsCancellationRequested)
         {
-            await _server.WaitForConnectionAsync(_lifetime.Token);
-            if (_server.ReadByte() == 1) onReplace();
+            try
+            {
+                await _server.WaitForConnectionAsync(lifetime).ConfigureAwait(false);
+                using var read = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+                read.CancelAfter(TimeSpan.FromSeconds(2));
+                if (await _server.ReadAsync(request, read.Token).ConfigureAwait(false) == 1 &&
+                    request[0] == 1 && !UpdateInstaller.IsHandingOff)
+                    onReplace();
+            }
+            catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { return; }
+            catch (OperationCanceledException) { /* 连接未发送请求，释放后继续监听。 */ }
+            catch (IOException) { /* 发送方提前退出。 */ }
+            catch (ObjectDisposedException) { return; }
+
+            // EOF、无效请求或退出被取消，都不能使后续实例永久连不上。
+            try { _server.Disconnect(); }
+            catch (ObjectDisposedException) { return; }
+            catch (InvalidOperationException) { /* 连接尚未建立。 */ }
+            catch (IOException ex)
+            {
+                if (lifetime.IsCancellationRequested) return;
+                RuntimeDiagnostics.WriteException(ex);
+                await Task.Delay(100).ConfigureAwait(false);
+            }
         }
-        catch (OperationCanceledException) { }
-        catch (IOException) { }
-        catch (ObjectDisposedException) { }
     }
 
     /// <summary>释放当前对象持有的资源，结束相关事件订阅或后台任务。</summary>

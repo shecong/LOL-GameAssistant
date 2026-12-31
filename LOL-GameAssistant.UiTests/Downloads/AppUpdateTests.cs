@@ -19,6 +19,21 @@ public sealed class AppUpdateTests
     public void VersionsAreComparedNumericallyWithMissingSegmentsAsZero(string remote, string local, bool expected) =>
         Assert.Equal(expected, AppVersion.IsNewer(Version.Parse(remote), Version.Parse(local)));
 
+    [Theory]
+    [InlineData("26.1231.1", true, true)]
+    [InlineData("26.1231.1.0", true, true)]
+    [InlineData("26.1231", false, true)]
+    [InlineData("V26.1231.1", false, true)]
+    [InlineData("65534.0.1", true, true)]
+    [InlineData("65535.0.1", false, false)]
+    [InlineData("v26.1231.1.2", false, false)]
+    [InlineData(null, false, false)]
+    public void ReleaseMetadataCanOnlyRepresentValidApplicationVersions(string? text, bool manifest, bool tag)
+    {
+        Assert.Equal(manifest, AppVersion.TryParseRelease(text, out _));
+        Assert.Equal(tag, AppVersion.TryParseTag(text, out _));
+    }
+
     [Fact]
     public void NewVersionOffersBothSourcesAndCanBeDismissedWithoutDisablingOwner() => MatchListScrollingTests.OnUiThread(() =>
             {

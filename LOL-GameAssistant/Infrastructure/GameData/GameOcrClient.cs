@@ -37,13 +37,35 @@ internal static class GameOcrClient
 
     private static async Task WarmUpAsync()
     {
-        try { await SendAsync(new(Operation.Warmup), null, default).ConfigureAwait(false); }
+        try { await EnsureModelsLoadedAsync(default).ConfigureAwait(false); }
         catch (Exception ex)
         {
             try { RuntimeDiagnostics.Report("增幅 OCR", "预加载失败", ex.Message); }
             catch { /* Diagnostics are optional. */ }
         }
         finally { Volatile.Write(ref _warming, 0); }
+    }
+
+    // 下载中心需要真实的模型加载结果，不能把后台预热捕获到的错误当成成功。
+    internal static Task EnsureModelsLoadedAsync(CancellationToken token) =>
+        SendAsync(new(Operation.Warmup), null, token);
+
+    // 仅在落盘时排他。下载期间仍可正常识别，切换前等待当前请求结束并释放旧模型。
+    internal static async Task ReplaceModelsAsync(Action replace, CancellationToken token)
+    {
+        await Gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            lock (Lifecycle)
+            {
+                if (_stopped) throw new OperationCanceledException("助手正在退出。");
+                _session?.CloseIdleInput();
+                DiscardLocked();
+            }
+            token.ThrowIfCancellationRequested();
+            replace();
+        }
+        finally { Gate.Release(); }
     }
 
     internal static Task<AugmentScanResult> ScanAsync(GameOverlayPixels frame, GameOcrWorker.Label[] names, CancellationToken token) =>

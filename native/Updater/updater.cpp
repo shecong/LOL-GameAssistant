@@ -48,10 +48,19 @@ std::wstring Lower(std::wstring text) {
     return text;
 }
 void Status(const wchar_t* text) { if (statusWindow) SetWindowTextW(statusWindow, text); }
+// 临时后缀和备份层级会把原本合法的文件名推过 MAX_PATH。只在文件系统边界使用扩展路径，
+// 避免改变清单相对路径、任务归属以及进程路径的比较结果。扩展路径必须用反斜杠。
+fs::path DiskPath(const fs::path& path) {
+    if (path.native().size() < 240) return path;
+    auto full = fs::absolute(path).lexically_normal().make_preferred().wstring();
+    if (full.starts_with(L"\\\\?\\")) return full;
+    if (full.starts_with(L"\\\\")) return L"\\\\?\\UNC\\" + full.substr(2);
+    return L"\\\\?\\" + full;
+}
 void Guard(const fs::path& path) {
     fs::path current = fs::absolute(path).lexically_normal();
     for (;;) {
-        DWORD flags = GetFileAttributesW(current.c_str());
+        DWORD flags = GetFileAttributesW(DiskPath(current).c_str());
         Require(flags == INVALID_FILE_ATTRIBUTES || !(flags & FILE_ATTRIBUTE_REPARSE_POINT), "Reparse points are not allowed");
         fs::path parent = current.parent_path();
         if (parent == current || parent.empty()) break;
@@ -92,7 +101,7 @@ std::wstring Hash(const fs::path& path) {
     BCRYPT_HASH_HANDLE hash = nullptr;
     Require(BCryptCreateHash(algorithm, &hash, object.data(), size, nullptr, 0, 0) >= 0, "SHA256 initialization failed");
     struct HashGuard { BCRYPT_HASH_HANDLE h; ~HashGuard() { BCryptDestroyHash(h); } } hashGuard{hash};
-    Handle input(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
+    Handle input(CreateFileW(DiskPath(path).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
     Require(input.value != INVALID_HANDLE_VALUE, "Cannot open file for verification: " + Utf8(path.wstring()));
     std::array<UCHAR, 65536> buffer;
     DWORD read = 0;
@@ -108,29 +117,33 @@ std::wstring Hash(const fs::path& path) {
     for (UCHAR byte : digest) { result += hex[byte >> 4]; result += hex[byte & 15]; }
     return result;
 }
-std::string ReadText(const fs::path& path) {
+std::string ReadText(const fs::path& path, size_t limit = 8 * 1024 * 1024) {
     Guard(path);
-    Require(fs::file_size(path) <= 8 * 1024 * 1024, "Update metadata is too large");
-    std::ifstream input(path, std::ios::binary);
-    Require(input.good(), "Cannot read update metadata");
-    return std::string(std::istreambuf_iterator<char>(input), {});
+    auto length = fs::file_size(DiskPath(path));
+    Require(length <= limit, "Update metadata is too large");
+    std::ifstream input(DiskPath(path), std::ios::binary);
+    std::string text(static_cast<size_t>(length), '\0');
+    Require(input.good() && input.read(text.data(), static_cast<std::streamsize>(length)) &&
+        input.peek() == std::char_traits<char>::eof() && !input.bad(), "Cannot read complete update metadata");
+    return text;
 }
 void DurableWrite(const fs::path& path, const std::string& text) {
     Guard(path);
     fs::path temp = path; temp += L".tmp";
     Guard(temp);
     {
-        Handle file(CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
+        Handle file(CreateFileW(DiskPath(temp).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
         Require(file.value != INVALID_HANDLE_VALUE, "Cannot write update state");
         DWORD written = 0;
         Require(WriteFile(file.value, text.data(), (DWORD)text.size(), &written, nullptr) && written == text.size(), "Cannot save update state");
         Require(FlushFileBuffers(file.value), "Cannot flush update state");
     }
-    Require(MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH), "Cannot commit update state");
+    Require(MoveFileExW(DiskPath(temp).c_str(), DiskPath(path).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH), "Cannot commit update state");
 }
 struct File { std::wstring hash; fs::path relative; };
 std::vector<File> ReadList(const fs::path& path, bool journal = false) {
-    std::istringstream input(ReadText(path));
+    // 回滚日志是新旧清单的并集，另含 update-files.txt 本身。
+    std::istringstream input(ReadText(path, journal ? 17 * 1024 * 1024 : 8 * 1024 * 1024));
     std::string line;
     std::vector<File> result;
     std::set<std::wstring> seen;
@@ -143,7 +156,7 @@ std::vector<File> ReadList(const fs::path& path, bool journal = false) {
         fs::path relative = Relative(Wide(line.substr(tab + 1)));
         Require(seen.insert(Lower(relative.wstring())).second, "Duplicate update path");
         result.push_back({ hash, relative });
-        Require(result.size() <= 20000, "Too many update files");
+        Require(result.size() <= (journal ? 40001u : 20000u), "Too many update files");
     }
     Require(!result.empty(), "Empty file list");
     return result;
@@ -156,7 +169,7 @@ struct Job {
 };
 std::wstring Value(const fs::path& path, const wchar_t* key) {
     std::array<wchar_t, 32768> buffer;
-    DWORD length = GetPrivateProfileStringW(L"update", key, L"", buffer.data(), (DWORD)buffer.size(), path.c_str());
+    DWORD length = GetPrivateProfileStringW(L"update", key, L"", buffer.data(), (DWORD)buffer.size(), DiskPath(path).c_str());
     Require(length < buffer.size() - 1, "Update parameter too long");
     return std::wstring(buffer.data(), length);
 }
@@ -182,26 +195,32 @@ Job Load(const fs::path& path) {
 }
 void State(const Job& job, const std::string& value) { DurableWrite(job.root / L"state.txt", value); }
 void Log(const Job& job, const std::string& value) {
-    std::ofstream log(job.root / L"updater.log", std::ios::app);
+    std::ofstream log(DiskPath(job.root / L"updater.log"), std::ios::app);
     log << GetTickCount64() << " " << value << "\n";
     log.flush();
 }
 void ClearActive(const Job& job) {
     fs::path active = job.install / L".update" / L"active-job.txt";
-    if (fs::exists(active) && ReadText(active) == Utf8(job.token)) fs::remove(active);
+    Require(ReadText(active, 32) == Utf8(job.token), "Active update task changed; preserve the recovery marker");
+    Require(fs::remove(DiskPath(active)), "Cannot clear active update marker");
 }
-void AtomicCopy(const fs::path& source, const fs::path& target, const std::wstring& token) {
+void AtomicCopy(const fs::path& source, const fs::path& target, const std::wstring& token,
+        const std::wstring& expectedHash = {}) {
     Guard(source); Guard(target);
-    fs::create_directories(target.parent_path());
+    fs::create_directories(DiskPath(target.parent_path()));
     fs::path temp = target; temp += L".updating-" + token;
     Guard(temp);
-    Require(CopyFileW(source.c_str(), temp.c_str(), FALSE), "Cannot prepare replacement: " + Utf8(target.wstring()));
+    const auto temporary = DiskPath(temp);
+    const auto destination = DiskPath(target);
+    Require(CopyFileW(DiskPath(source).c_str(), temporary.c_str(), FALSE), "Cannot prepare replacement: " + Utf8(target.wstring()));
     {
-        Handle file(CreateFileW(temp.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr));
+        Handle file(CreateFileW(temporary.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr));
         Require(file.value != INVALID_HANDLE_VALUE && FlushFileBuffers(file.value), "Cannot flush replacement file");
     }
+    // 首次校验后仍有备份耗时。替换前核实将提交的副本，防止源文件中途变化。
+    if (!expectedHash.empty()) Require(Hash(temp) == expectedHash, "Replacement verification failed: " + Utf8(target.wstring()));
     for (int attempt = 0; attempt < 100; ++attempt) {
-        if (MoveFileExW(temp.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return;
+        if (MoveFileExW(temporary.c_str(), destination.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return;
         DWORD error = GetLastError();
         if (error != ERROR_SHARING_VIOLATION && error != ERROR_ACCESS_DENIED) break;
         Sleep(100);
@@ -222,7 +241,7 @@ void Verify(const Job& job, const std::vector<File>& files) {
 std::vector<File> Backup(const Job& job, const std::vector<File>& files) {
     std::map<std::wstring, fs::path> paths;
     for (const auto& file : files) paths.emplace(Lower(file.relative.wstring()), file.relative);
-    if (fs::exists(job.install / L"update-files.txt")) {
+    if (fs::exists(DiskPath(job.install / L"update-files.txt"))) {
         for (const auto& file : ReadList(job.install / L"update-files.txt"))
             paths.emplace(Lower(file.relative.wstring()), file.relative);
     }
@@ -234,25 +253,26 @@ std::vector<File> Backup(const Job& job, const std::vector<File>& files) {
         fs::path target = job.install / relative;
         Guard(target);
         std::wstring hash = L"-";
-        if (fs::exists(target)) {
-            Require(fs::is_regular_file(target), "Target is not a regular file");
+        if (fs::exists(DiskPath(target))) {
+            Require(fs::is_regular_file(DiskPath(target)), "Target is not a regular file");
             hash = Hash(target);
             fs::path backup = job.backup / relative;
             Guard(backup);
-            fs::create_directories(backup.parent_path());
             AtomicCopy(target, backup, job.token);
             Require(Hash(backup) == hash, "Backup verification failed");
         }
         journal.push_back({ hash, relative });
         text += Utf8(hash) + "\t" + Utf8(relative.generic_wstring()) + "\n";
     }
+    Require(text.size() <= 17 * 1024 * 1024, "Rollback journal too large; no installed files were changed");
     DurableWrite(job.root / L"rollback.tsv", text);
+    DurableWrite(job.root / L"rollback.sha256", Utf8(Hash(job.root / L"rollback.tsv")));
     return journal;
 }
 void Apply(const Job& job, const std::vector<File>& files, const std::vector<File>& journal) {
     std::set<std::wstring> keep{ L"update-files.txt" };
     for (const auto& file : files) {
-        AtomicCopy(job.stage / file.relative, job.install / file.relative, job.token);
+        AtomicCopy(job.stage / file.relative, job.install / file.relative, job.token, file.hash);
         keep.insert(Lower(file.relative.wstring()));
     }
     // 仅删除上个安装清单管理的旧文件，绝不清空目录或删除用户自行添加的文件。
@@ -260,13 +280,16 @@ void Apply(const Job& job, const std::vector<File>& files, const std::vector<Fil
         if (!keep.count(Lower(old.relative.wstring()))) {
             fs::path path = job.install / old.relative;
             Guard(path);
-            if (fs::exists(path)) Require(DeleteFileW(path.c_str()), "Cannot remove obsolete managed file");
+            if (fs::exists(DiskPath(path))) Require(DeleteFileW(DiskPath(path).c_str()), "Cannot remove obsolete managed file");
         }
     }
-    AtomicCopy(job.stage / L"update-files.txt", job.install / L"update-files.txt", job.token);
+    AtomicCopy(job.stage / L"update-files.txt", job.install / L"update-files.txt", job.token, job.manifestHash);
 }
 void Rollback(const Job& job) {
     Status(L"正在恢复旧版本，请勿关闭…");
+    // 不能只检查逐行格式。丢失了后半部分的日志也可能恰好在完整的记录处结束。
+    Require(ReadText(job.root / L"rollback.sha256", 64) == Utf8(Hash(job.root / L"rollback.tsv")),
+        "Rollback journal is damaged; keep .update and restore the installation manually");
     const auto files = ReadList(job.root / L"rollback.tsv", true);
     // 先验证所有备份再动文件，损坏或缺失时保留现场。
     for (const auto& file : files)
@@ -275,36 +298,42 @@ void Rollback(const Job& job) {
         fs::path target = job.install / file.relative;
         Guard(target);
         if (file.hash == L"-") {
-            if (fs::exists(target)) Require(DeleteFileW(target.c_str()), "Cannot remove newly installed file during recovery");
-        } else if (!fs::exists(target) || Hash(target) != file.hash) {
-            AtomicCopy(job.backup / file.relative, target, job.token);
+            if (fs::exists(DiskPath(target))) Require(DeleteFileW(DiskPath(target).c_str()), "Cannot remove newly installed file during recovery");
+        } else if (!fs::exists(DiskPath(target)) || Hash(target) != file.hash) {
+            AtomicCopy(job.backup / file.relative, target, job.token, file.hash);
         }
         fs::path temp = target; temp += L".updating-" + job.token;
         Guard(temp);
-        if (fs::exists(temp)) fs::remove(temp);
+        if (fs::exists(DiskPath(temp))) fs::remove(DiskPath(temp));
     }
 }
 bool ApplicationRunning(const Job& job) {
     Handle snapshot(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
     Require(snapshot.value != INVALID_HANDLE_VALUE, "Cannot enumerate processes");
     PROCESSENTRY32W entry{sizeof(entry)};
-    if (!Process32FirstW(snapshot.value, &entry)) return false;
+    Require(Process32FirstW(snapshot.value, &entry), "Cannot read process snapshot");
     do {
         if (_wcsicmp(entry.szExeFile, job.entry.c_str()) != 0) continue;
         Handle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID));
-        if (!process.value) return true; // 无法确认位置时保守停止，避免覆盖运行中的程序。
+        if (!process.value) continue;
         std::array<wchar_t, 32768> name;
         DWORD size = (DWORD)name.size();
-        if (!QueryFullProcessImageNameW(process.value, 0, name.data(), &size)) return true;
-        if (Lower(std::wstring(name.data(), size)) == Lower((job.install / job.entry).wstring())) return true;
+        if (QueryFullProcessImageNameW(process.value, 0, name.data(), &size) &&
+            Lower(std::wstring(name.data(), size)) == Lower((job.install / job.entry).wstring())) return true;
     } while (Process32NextW(snapshot.value, &entry));
-    return false;
+    // 其他用户会话的进程路径可能不可读。只检查本安装的入口有无被占用，不按同名进程推断。
+    fs::path executable = job.install / job.entry;
+    Guard(executable);
+    if (!fs::exists(DiskPath(executable))) return false;
+    Handle probe(CreateFileW(DiskPath(executable).c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr));
+    return probe.value == INVALID_HANDLE_VALUE;
 }
 PROCESS_INFORMATION Launch(const Job& job, bool confirm) {
     fs::path entry = job.install / job.entry;
     Guard(entry);
     std::wstring command = L"\"" + entry.wstring() + L"\"";
     if (confirm) command += L" --update-confirm " + job.token;
+    else command += L" --update-rollback";
     STARTUPINFOW startup{sizeof(startup)};
     PROCESS_INFORMATION process{};
     Require(CreateProcessW(entry.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, job.install.c_str(), &startup, &process), "Cannot start application");
@@ -314,37 +343,108 @@ void LaunchOld(const Job& job) {
     auto process = Launch(job, false);
     CloseHandle(process.hThread); CloseHandle(process.hProcess);
 }
+
 void ConfirmNew(const Job& job) {
     std::wstring name = L"Local\\LOLGameAssistant.Update.Confirm." + job.token;
     Handle confirmed(CreateEventW(nullptr, TRUE, FALSE, name.c_str()));
     Require(confirmed.value != nullptr, "Cannot create startup confirmation event");
-    ResetEvent(confirmed.value);
+    Require(ResetEvent(confirmed.value), "Cannot reset startup confirmation event");
     auto info = Launch(job, true);
     Handle process(info.hProcess), thread(info.hThread);
     HANDLE waits[] = { confirmed.value, process.value };
     DWORD result = WaitForMultipleObjects(2, waits, FALSE, 60000);
     if (result == WAIT_OBJECT_0 && WaitForSingleObject(process.value, 1500) == WAIT_TIMEOUT) return;
-    // 只结束本次更新器刚启动且未通过确认的进程，不触碰游戏或其他用户程序。
+    // 仅能结束本次 CreateProcess 返回的进程。已退出的实例直接走恢复流程。
     if (WaitForSingleObject(process.value, 0) == WAIT_TIMEOUT) {
         Require(TerminateProcess(process.value, 1), "Cannot stop unconfirmed new application");
         Require(WaitForSingleObject(process.value, 15000) == WAIT_OBJECT_0, "New application is still using installed files");
     }
     throw std::runtime_error("New application did not confirm startup; restoring previous version");
 }
+// 文件排他锁按实际安装目录生效，也覆盖同机不同登录会话和路径别名。
+Handle LockInstallation(const fs::path& install) {
+    fs::path path = install / L".update" / L"install.lock";
+    Guard(path);
+    HANDLE file = CreateFileW(DiskPath(path).c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    Require(file != INVALID_HANDLE_VALUE, "Another updater is running or the installation cannot be locked");
+    return Handle(file);
+}
+bool NeedsRollback(const fs::path& directory) {
+    fs::path path = directory / L"state.txt";
+    Guard(path);
+    if (!fs::exists(DiskPath(path))) {
+        Require(!fs::exists(DiskPath(directory / L"rollback.tsv")) && !fs::exists(DiskPath(directory / L"rollback.sha256")),
+            "Missing transaction state with a rollback journal; preserve .update for manual recovery");
+        return false;
+    }
+    std::string state = ReadText(path, 64);
+    if (state == "applying" || state == "starting" || state == "recovery_failed") return true;
+    Require(state == "ready" || state == "backing_up" || state == "completed" || state == "rolledback" || state == "failed",
+        "Unknown transaction state; preserve .update for manual recovery");
+    return false;
+}
+// 必须持有目录锁。无活动标记时也检查已经进入替换阶段的任务，不凭目录时间猜测回滚对象。
+fs::path InterruptedJob(const fs::path& root) {
+    fs::path interrupted;
+    for (const auto& entry : fs::directory_iterator(DiskPath(root))) {
+        if (!IsHex(entry.path().filename().wstring(), 32)) continue;
+        auto directory = root / entry.path().filename();
+        Guard(directory);
+        if (!entry.is_directory() || !NeedsRollback(directory)) continue;
+        Require(interrupted.empty(), "Multiple interrupted updates; keep all backups and recover manually");
+        interrupted = directory / L"job.ini";
+    }
+    return interrupted;
+}
+fs::path ResolveRecovery(const fs::path& install, const fs::path& requested) {
+    const fs::path root = install / L".update";
+    const fs::path active = root / L"active-job.txt";
+    Guard(active);
+    auto interrupted = InterruptedJob(root);
+    const bool hasMarker = fs::exists(DiskPath(active));
+    std::wstring token;
+    if (hasMarker) {
+        Require(fs::is_regular_file(DiskPath(active)), "The active marker is not a file");
+        if (fs::file_size(DiskPath(active)) == 32) {
+            auto marker = ReadText(active, 32);
+            token.assign(marker.begin(), marker.end());
+        }
+    }
+    if (IsHex(token, 32)) {
+        fs::path path = root / token / L"job.ini";
+        Require(interrupted.empty() || interrupted == path, "Active marker conflicts with an interrupted update; preserve .update");
+        Require(requested.empty() || requested == path, "This recovery job is not active");
+        Load(path);
+        return path;
+    }
+    Require(requested.empty() || requested == interrupted, "The selected job is not awaiting rollback");
+    if (!interrupted.empty()) Load(interrupted);
+    if (hasMarker) {
+        // 标记损坏时首先保留原件。只有确认不存在未决/不明事务才能直接解除阻断。
+        auto damaged = root / (L"active-job.invalid-" + std::to_wstring(GetTickCount64()));
+        Require(MoveFileExW(DiskPath(active).c_str(), DiskPath(damaged).c_str(), MOVEFILE_WRITE_THROUGH), "Cannot preserve invalid active marker");
+    }
+    if (!interrupted.empty()) {
+        // 与助手同样采用无覆盖提交。若期间出现新任务，保留两边现场。
+        const fs::path pending = root / L"active-job.recovery";
+        DurableWrite(pending, Utf8(interrupted.parent_path().filename().wstring()));
+        Require(MoveFileExW(DiskPath(pending).c_str(), DiskPath(active).c_str(), MOVEFILE_WRITE_THROUGH), "Cannot restore active marker");
+    }
+    return interrupted;
+}
 void Recover(const Job& job) {
     Require(!ApplicationRunning(job), "Close the assistant before running recovery");
-    fs::path statePath = job.root / L"state.txt";
-    std::string state = fs::exists(statePath) ? ReadText(statePath) : "ready";
-    if (state == "applying" || state == "starting" || state == "recovery_failed") {
+    if (NeedsRollback(job.root)) {
         Rollback(job);
         State(job, "rolledback");
-    } else Require(state == "ready" || state == "backing_up" || state == "completed" || state == "rolledback" || state == "failed", "Unknown transaction state; preserve files for manual recovery");
+    }
     ClearActive(job);
     LaunchOld(job);
 }
 void Install(const Job& job) {
     Require(ReadText(job.install / L".update" / L"active-job.txt") == Utf8(job.token), "Active update task mismatch");
-    Require(!fs::exists(job.root / L"state.txt"), "This transaction was already started; use recovery");
+    Require(InterruptedJob(job.install / L".update").empty(), "Recover the previous update before continuing");
+    Require(!fs::exists(DiskPath(job.root / L"state.txt")), "This transaction was already started; use recovery");
     Handle parent(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, job.parentPid));
     Require(parent.value != nullptr, "Original process is no longer available; do not install automatically");
     FILETIME created{}, exited{}, kernel{}, user{};
@@ -357,10 +457,14 @@ void Install(const Job& job) {
     Handle ready(OpenEventW(EVENT_MODIFY_STATE, FALSE, (L"Local\\LOLGameAssistant.Update.Ready." + job.token).c_str()));
     Require(ready.value != nullptr && SetEvent(ready.value), "Main application is not waiting for this update");
     Status(L"等待助手退出，最长 60 秒…");
-    Require(WaitForSingleObject(parent.value, 60000) == WAIT_OBJECT_0, "Assistant did not exit; no installed files were changed");
+    if (WaitForSingleObject(parent.value, 60000) != WAIT_OBJECT_0) {
+        ClearActive(job);
+        throw std::runtime_error("Assistant did not exit; no installed files were changed");
+    }
     bool modifying = false;
     bool confirmed = false;
     try {
+        Require(ReadText(job.install / L".update" / L"active-job.txt", 32) == Utf8(job.token), "Update was cancelled");
         Require(!ApplicationRunning(job), "Another assistant instance is still running");
         Status(L"正在再次验证更新文件…");
         Verify(job, files);
@@ -381,43 +485,96 @@ void Install(const Job& job) {
     } catch (const std::exception& error) {
         Log(job, error.what());
         if (confirmed) throw; // 已确认运行的新程序不能再被清理阶段的异常触发回滚。
-        try {
-            if (modifying) { Rollback(job); State(job, "rolledback"); }
-            else State(job, "failed");
-            ClearActive(job);
-            if (!ApplicationRunning(job)) LaunchOld(job);
-        } catch (const std::exception& recoveryError) {
-            State(job, "recovery_failed");
-            Log(job, std::string("Recovery failed: ") + recoveryError.what());
-            throw std::runtime_error(std::string(error.what()) + "\nRecovery failed: " + recoveryError.what());
+        if (modifying) {
+            try {
+                Require(!ApplicationRunning(job), "Close the assistant before restoring files");
+                Rollback(job);
+                State(job, "rolledback");
+            } catch (const std::exception& recoveryError) {
+                Log(job, std::string("Recovery failed: ") + recoveryError.what());
+                State(job, "recovery_failed");
+                throw std::runtime_error(std::string(error.what()) + "\nRecovery failed: " + recoveryError.what());
+            }
+        } else {
+            State(job, "failed");
         }
+        // 清标记或重启失败不能把已经恢复的事务重新标记为待回滚。
+        ClearActive(job);
+        if (!ApplicationRunning(job)) LaunchOld(job);
         throw;
     }
+}
+std::wstring ErrorDetail(const std::exception& error) {
+    try { return Wide(error.what()); }
+    catch (...) { return L"无法读取错误详情，请查看更新日志。"; }
 }
 int Run(const fs::path& path, bool recovery, bool interactive) {
     try {
         Job job = Load(path);
-        std::wstring name;
-        // 安装目录级锁，不同任务也不能同时修改同一安装。
-        std::wstring installName = Lower(job.install.wstring());
-        for (auto& c : installName) if (c == L'\\' || c == L'/' || c == L':') c = L'_';
-        name = L"Local\\LOLGameAssistant.Update." + installName;
-        Handle mutex(CreateMutexW(nullptr, FALSE, name.c_str()));
-        Require(mutex.value != nullptr, "Cannot create update lock");
-        DWORD locked = WaitForSingleObject(mutex.value, 0);
-        Require(locked == WAIT_OBJECT_0 || locked == WAIT_ABANDONED, "Another updater is already running");
-        struct Release { HANDLE h; ~Release() { ReleaseMutex(h); } } release{mutex.value};
-        if (recovery) Recover(job); else Install(job);
+        auto lock = LockInstallation(job.install);
+        if (recovery) {
+            ResolveRecovery(job.install, job.path);
+            Recover(job);
+        } else Install(job);
         return 0;
     } catch (const std::exception& error) {
-        try { Job job = Load(path); Log(job, error.what()); } catch (...) {}
+        std::wstring message = L"请关闭本目录的助手后运行 Updater.exe 恢复。若仍失败，请保留 .update 目录中的备份及日志，在新目录安装完整包。";
+        try {
+            Job job = Load(path);
+            Log(job, error.what());
+            if (!fs::exists(DiskPath(job.install / L".update" / L"active-job.txt"))) {
+                auto state = ReadText(job.root / L"state.txt", 64);
+                if (state == "rolledback") message = L"更新未完成，已恢复原版本。如未自动打开，请重新启动助手。";
+                if (state == "failed") message = L"更新未完成，安装文件未被替换。请确认有足够磁盘空间并关闭占用文件的程序后重试。";
+            }
+        } catch (...) {}
         if (interactive) {
-            std::wstring message = L"更新未完成。旧文件备份和日志保留在安装目录的 .update 文件夹。\n关闭助手后可再次运行 Updater.exe 恢复。\n\n" + Wide(error.what());
+            message += L"\n\n" + ErrorDetail(error);
             MessageBoxW(nullptr, message.c_str(), L"LOL 对局小助手更新", MB_OK | MB_ICONERROR);
         }
         return 1;
     }
 }
+#ifndef UPDATER_TEST
+bool SamePath(const fs::path& a, const fs::path& b) {
+    return _wcsicmp(a.c_str(), b.c_str()) == 0;
+}
+// 安装目录中的 Updater.exe 也是回滚目标。先复制当前程序再退出，由副本等待本进程退出后执行恢复。
+void StartRecovery(const fs::path& executable, const fs::path& requested) {
+    Require(SamePath(executable.filename(), L"Updater.exe"), "Run Updater.exe in the installation directory");
+    auto install = executable.parent_path();
+    auto root = install / L".update";
+    Guard(root);
+    if (fs::exists(DiskPath(root))) {
+        auto lock = LockInstallation(install);
+        auto path = ResolveRecovery(install, requested);
+        if (!path.empty()) {
+            auto job = Load(path);
+            Require(!ApplicationRunning(job), "Close the assistant before running recovery");
+            fs::path runner = job.root / L"runner" / L"Recovery.exe";
+            AtomicCopy(executable, runner, job.token);
+            Require(Hash(runner) == Hash(executable), "Recovery runner copy is damaged");
+            std::wstring command = L"\"" + runner.wstring() + L"\" --recover \"" + path.wstring() + L"\" --wait " +
+                std::to_wstring(GetCurrentProcessId());
+            STARTUPINFOW startup{sizeof(startup)};
+            PROCESS_INFORMATION process{};
+            Require(CreateProcessW(runner.c_str(), command.data(), nullptr, nullptr, FALSE, 0, nullptr, job.root.c_str(),
+                &startup, &process), "Cannot start recovery runner");
+            CloseHandle(process.hThread);
+            CloseHandle(process.hProcess);
+            return;
+        }
+    }
+    MessageBoxW(nullptr, L"未发现需要回滚的更新。若存在无效标记，已将其隔离在 .update 目录中。请重新启动助手。",
+        L"LOL 对局小助手更新", MB_OK | MB_ICONINFORMATION);
+}
+void WaitForLauncher(const wchar_t* pid) {
+    Handle parent(OpenProcess(SYNCHRONIZE, FALSE, std::stoul(pid)));
+    if (!parent.value && GetLastError() == ERROR_INVALID_PARAMETER) return; // 启动器已退出
+    Require(parent.value && WaitForSingleObject(parent.value, 15000) == WAIT_OBJECT_0,
+        "Recovery launcher is still running; close it and try again");
+}
+#endif
 } // namespace updater
 
 #ifndef UPDATER_TEST
@@ -432,23 +589,33 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     LPWSTR* args = CommandLineToArgvW(GetCommandLineW(), &count);
     fs::path job;
     bool recovery = false;
-    if (count == 3 && (std::wstring(args[1]) == L"--job" || std::wstring(args[1]) == L"--recover")) {
-        job = args[2]; recovery = std::wstring(args[1]) == L"--recover";
-    } else if (count == 1) {
+    try {
+        Require(args && count >= 1, "Invalid update arguments");
         std::array<wchar_t, 32768> executable;
-        GetModuleFileNameW(nullptr, executable.data(), (DWORD)executable.size());
-        fs::path install = fs::path(executable.data()).parent_path();
-        try {
-            std::wstring token = Wide(ReadText(install / L".update" / L"active-job.txt"));
-            Require(IsHex(token, 32), "Invalid active update marker");
-            job = install / L".update" / token / L"job.ini";
-            recovery = true;
-        } catch (...) {
-            MessageBoxW(nullptr, L"没有检测到需要恢复的更新任务。请从助手内下载并安装更新。", L"LOL 对局小助手更新", MB_OK);
+        DWORD length = GetModuleFileNameW(nullptr, executable.data(), (DWORD)executable.size());
+        Require(length > 0 && length < executable.size(), "Cannot locate updater executable");
+        fs::path self = fs::path(executable.data()).lexically_normal();
+        Guard(self);
+        if (count == 1) {
+            StartRecovery(self, {});
             LocalFree(args); return 0;
         }
-    } else {
-        MessageBoxW(nullptr, L"用法：Updater.exe --job <job.ini> 或 --recover <job.ini>", L"更新器", MB_OK);
+        recovery = std::wstring(args[1]) == L"--recover";
+        bool launched = count == 5 && recovery && std::wstring(args[3]) == L"--wait";
+        Require(launched || (count == 3 && (recovery || std::wstring(args[1]) == L"--job")), "Invalid update arguments");
+        auto task = Load(args[2]);
+        job = task.path;
+        if (recovery && !launched && SamePath(self, task.install / L"Updater.exe")) {
+            StartRecovery(self, job);
+            LocalFree(args); return 0;
+        }
+        Require(SamePath(self, task.root / L"runner" / (launched ? L"Recovery.exe" : L"Updater.exe")),
+            "Updater does not belong to this installation or transaction");
+        if (launched) WaitForLauncher(args[4]);
+    } catch (const std::exception& error) {
+        std::wstring message = L"无法安全处理更新。请关闭本目录的助手和更新器后重试。若仍失败，请保留安装目录下的 .update 文件夹和日志，"
+            L"使用完整安装包在新目录恢复，不要覆盖原备份。\n\n" + ErrorDetail(error);
+        MessageBoxW(nullptr, message.c_str(), L"LOL 对局小助手更新", MB_OK | MB_ICONERROR);
         LocalFree(args); return 2;
     }
     LocalFree(args);

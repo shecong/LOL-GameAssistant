@@ -63,8 +63,10 @@ chinesesimp.RuntimeFailed=无法准备 .NET 11 桌面运行时（{#RuntimeArch}�
 english.RuntimeFailed=Setup could not prepare the .NET 11 Desktop Runtime ({#RuntimeArch}). Check your connection or install the runtime from Microsoft and try again.%n%n%1
 chinesesimp.RuntimeExitCode=运行时安装程序返回错误 %1。
 english.RuntimeExitCode=The runtime installer returned error %1.
-chinesesimp.RuntimeMissing=运行时安装完成后仍未检测到所需版本。
-english.RuntimeMissing=The required runtime was not detected after installation.
+chinesesimp.RuntimeMissing=仍未检测到架构匹配的完整运行时。请检查 DOTNET_ROOT 环境变量及桌面运行时安装目录。
+english.RuntimeMissing=The runtime is still missing, incomplete or for the wrong architecture. Check the DOTNET_ROOT variables and the Desktop Runtime installation directory.
+chinesesimp.RuntimePolicy=当前 DOTNET_ROLL_FORWARD 策略与助手不兼容。请取消该环境变量或设为 Minor 或 LatestPatch，再重新启动安装程序。
+english.RuntimePolicy=The current DOTNET_ROLL_FORWARD setting is unsupported. Unset it or use Minor or LatestPatch, then restart Setup.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopShortcut}"
@@ -94,24 +96,48 @@ var
   RuntimePage: TDownloadWizardPage;
   RuntimeRestartRequired: Boolean;
 
-function HasFramework(const Root, FrameworkName, RequiredLibrary: String): Boolean;
+{ Match InstalledUpdateChannel. Select the latest release before checking its
+  files, so a damaged newer version cannot be hidden by an older installation. }
+function ParseRelease(const Name: String; var Major, Minor, Patch: Integer): Boolean;
 var
-  FrameworkDir: String;
-  Entry: TFindRec;
-  Patch: Integer;
+  I: Integer;
+  Tail: String;
 begin
   Result := False;
-  FrameworkDir := AddBackslash(Root) + 'shared\' + FrameworkName + '\';
-  if not FindFirst(FrameworkDir + '11.0.*', Entry) then Exit;
+  I := Pos('.', Name);
+  if I < 2 then Exit;
+  Major := StrToIntDef(Copy(Name, 1, I - 1), -1);
+  Tail := Copy(Name, I + 1, Length(Name));
+  I := Pos('.', Tail);
+  if I < 2 then Exit;
+  Minor := StrToIntDef(Copy(Tail, 1, I - 1), -1);
+  Patch := StrToIntDef(Copy(Tail, I + 1, Length(Tail)), -1);
+  Result := (Major >= 0) and (Minor >= 0) and (Patch >= 0) and
+    (IntToStr(Major) + '.' + IntToStr(Minor) + '.' + IntToStr(Patch) = Name);
+end;
+
+function LatestRuntimeDir(const Parent: String; MinPatch: Integer; AllowNewerHost: Boolean;
+  var SelectedPatch: Integer): String;
+var
+  Entry: TFindRec;
+  Major, Minor, Patch, BestMajor, BestMinor: Integer;
+begin
+  Result := '';
+  BestMajor := 11;
+  BestMinor := 0;
+  SelectedPatch := MinPatch;
+  if not FindFirst(Parent + '\*', Entry) then Exit;
   try
     repeat
-      if (Entry.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then begin
-        Patch := StrToIntDef(Copy(Entry.Name, 6, Length(Entry.Name)), -1);
-        if (Patch >= {#RuntimeMinimumPatch}) and
-          FileExists(FrameworkDir + Entry.Name + '\' + RequiredLibrary) then begin
-          Result := True;
-          Exit;
-        end;
+      if ((Entry.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0) and
+        ParseRelease(Entry.Name, Major, Minor, Patch) and
+        (AllowNewerHost or ((Major = 11) and (Minor = 0))) and
+        ((Major > BestMajor) or ((Major = BestMajor) and
+          ((Minor > BestMinor) or ((Minor = BestMinor) and (Patch >= SelectedPatch))))) then begin
+        Result := Parent + '\' + Entry.Name + '\';
+        BestMajor := Major;
+        BestMinor := Minor;
+        SelectedPatch := Patch;
       end;
     until not FindNext(Entry);
   finally
@@ -119,11 +145,66 @@ begin
   end;
 end;
 
-function HasDesktopRuntimeAt(const Root: String): Boolean;
+{ Read only the DOS and PE headers. Never load runtime binaries into Setup. }
+function MatchesRuntimeMachine(const FileName: String): Boolean;
+var
+  Stream: TFileStream;
+  Header: AnsiString;
+  Offset, Machine, Magic: Integer;
 begin
-  Result := (Root <> '') and
-    HasFramework(Root, 'Microsoft.WindowsDesktop.App', 'PresentationFramework.dll') and
-    HasFramework(Root, 'Microsoft.NETCore.App', 'coreclr.dll');
+  Result := False;
+  if not FileExists(FileName) then Exit;
+  try
+    Stream := TFileStream.Create(FileName, fmOpenRead or fmShareDenyNone);
+    try
+      SetLength(Header, 64);
+      Stream.ReadBuffer(Header, Length(Header));
+      if (Ord(Header[1]) <> $4D) or (Ord(Header[2]) <> $5A) or (Ord(Header[64]) >= $80) then Exit;
+      Offset := Ord(Header[61]) + (Ord(Header[62]) shl 8) +
+        (Ord(Header[63]) shl 16) + (Ord(Header[64]) shl 24);
+      if (Offset < 64) or (Offset > Stream.Size - 26) then Exit;
+      Stream.Seek(Offset, 0);
+      SetLength(Header, 26);
+      Stream.ReadBuffer(Header, Length(Header));
+      if (Ord(Header[1]) <> $50) or (Ord(Header[2]) <> $45) or
+        (Ord(Header[3]) <> 0) or (Ord(Header[4]) <> 0) then Exit;
+      Machine := Ord(Header[5]) + (Ord(Header[6]) shl 8);
+      Magic := Ord(Header[25]) + (Ord(Header[26]) shl 8);
+#if RuntimeArch == "x86"
+      Result := (Machine = $014C) and (Magic = $010B);
+#else
+      Result := (Machine = $8664) and (Magic = $020B);
+#endif
+    finally
+      Stream.Free;
+    end;
+  except
+    Log('Cannot read .NET runtime file ' + FileName + ' (' + GetExceptionMessage + ')');
+  end;
+end;
+
+function HasDesktopRuntimeAt(const Root: String): Boolean;
+var
+  Base, Desktop, Core, Host: String;
+  DesktopPatch, OtherPatch: Integer;
+begin
+  Result := False;
+  Base := Root;
+  StringChangeEx(Base, '/', '\', True);
+  if Length(Base) < 3 then Exit;
+  if (Copy(Base, 1, 2) <> '\\') and
+    ((Copy(Base, 2, 2) <> ':\') or (Pos(Uppercase(Copy(Base, 1, 1)), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') = 0)) then Exit;
+  Base := AddBackslash(Base);
+  Desktop := LatestRuntimeDir(Base + 'shared\Microsoft.WindowsDesktop.App', {#RuntimeMinimumPatch}, False, DesktopPatch);
+  if Desktop = '' then Exit;
+  if not FileExists(Desktop + 'System.Windows.Forms.dll') or
+    not FileExists(Desktop + 'PresentationFramework.dll') then Exit;
+  Core := LatestRuntimeDir(Base + 'shared\Microsoft.NETCore.App', DesktopPatch, False, OtherPatch);
+  if Core = '' then Exit;
+  if not FileExists(Core + 'hostpolicy.dll') then Exit;
+  Host := LatestRuntimeDir(Base + 'host\fxr', {#RuntimeMinimumPatch}, True, OtherPatch);
+  if Host = '' then Exit;
+  Result := MatchesRuntimeMachine(Core + 'coreclr.dll') and MatchesRuntimeMachine(Host + 'hostfxr.dll');
 end;
 
 function HasDesktopRuntime: Boolean;
@@ -157,8 +238,14 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ExitCode: Integer;
+  Policy: String;
 begin
   Result := '';
+  Policy := Uppercase(GetEnv('DOTNET_ROLL_FORWARD'));
+  if (Policy <> '') and (Policy <> 'MINOR') and (Policy <> 'LATESTPATCH') then begin
+    Result := CustomMessage('RuntimePolicy');
+    Exit;
+  end;
   if HasDesktopRuntime then begin
     Log('Compatible .NET Desktop Runtime already installed.');
     Exit;

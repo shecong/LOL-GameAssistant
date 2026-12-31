@@ -21,8 +21,6 @@ internal sealed partial class DownloadCenterForm : UserControl, IThemeAware
     private readonly UiRequestScope _lifetime = new();
     private int _selected = -1;
 
-    internal bool IsInstallingAppUpdate => _pages[(int)DownloadCategory.App] is AppDownloadsControl { IsInstalling: true };
-
     internal DownloadCenterForm(IUpdateReleaseService updates, IFileSkinResourceInstaller? skins, IPenguLocalLoaderService loader,
         IPenguPluginService plugin, IClientFeatureService features, Action resourcesInstalled, Task? penguInitialization = null,
         Task<PenguGiteeRelease?>? penguStartupCheck = null, Action<bool>? penguUpdateChanged = null,

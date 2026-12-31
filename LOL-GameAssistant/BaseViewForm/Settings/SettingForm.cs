@@ -195,8 +195,8 @@ namespace LOL_GameAssistant.BaseViewForm
             AttachCommonSegmentTips();
             InitializeSegmentedSettings();
             BindBooleanAutoSave();
-            SizeInteractiveControls(this);
-            DpiChangedAfterParent += (_, _) => SizeInteractiveControls(this);
+            ConfigureInteractiveControls(this);
+            DpiChangedAfterParent += (_, _) => ConfigureInteractiveControls(this);
             Disposed += (_, _) => { _lifetime.Dispose(); toolTip1.Dispose(); _featureTip.Dispose(); };
         }
 

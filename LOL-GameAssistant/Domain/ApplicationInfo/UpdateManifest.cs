@@ -8,11 +8,10 @@ public sealed record FrameworkUpdateAsset(string Package, long Size, string Sha2
 public sealed record OcrUpdateAsset(string Package, long Size, string Sha256, string Version)
     : UpdateAsset(Package, Size, Sha256);
 
-/// <summary>顶层始终是旧客户端可直接安装的完整包。可选更新包仅省略能独立校验的 OCR 资源。</summary>
+/// <summary>顶层为包含运行时和 OCR 的完整便携包。安装版可另提供依赖共享框架的程序包和模型包。</summary>
 public sealed record UpdateManifest(int SchemaVersion, string Version, string Runtime,
     string Package, long Size, string Sha256, string EntryExecutable) : UpdateAsset(Package, Size, Sha256)
 {
-    public UpdateAsset? PortableUpdate { get; init; }
     public FrameworkUpdateAsset? FrameworkDependent { get; init; }
     public OcrUpdateAsset? Ocr { get; init; }
 }

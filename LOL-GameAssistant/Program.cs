@@ -32,13 +32,16 @@ namespace LOL_GameAssistant
             using var processStartup = new StartupDiagnostics("主窗口就绪前");
             TaskbarApplicationIdentity.InitializeProcess();
             ApplicationConfiguration.Initialize();
-            if (UpdateInstaller.HasPendingRecovery())
+            if (!UpdateInstaller.TryBeginStartup(out var confirmation, out string startupError))
             {
+                // 更新器已有进度和错误提示。此时弹出阻塞窗口会占用主程序，妨碍替换和回滚。
+                if (Infrastructure.ApplicationInfo.UpdateRecovery.IsLocked(AppContext.BaseDirectory)) return;
                 AntdUI.Modal.open(new AntdUI.Modal.Config("更新恢复",
-                    "检测到未完成的更新。请关闭助手，运行程序目录中的 Updater.exe 恢复后再启动。", AntdUI.TType.Warn)
+                    startupError, AntdUI.TType.Warn)
                 { CancelText = null });
                 return;
             }
+            using var startupConfirmation = confirmation;
 
             int replaceRequested = 0;
             using var singleInstance = SingleInstanceCoordinator.StartOrReplace(() =>
@@ -49,9 +52,11 @@ namespace LOL_GameAssistant
                     try { main.BeginInvoke(new Action(System.Windows.Forms.Application.Exit)); }
                     catch (InvalidOperationException) { }
                 }
-            });
+            }, requestReplacement: confirmation == null && !Environment.GetCommandLineArgs().Contains("--update-rollback"));
             if (singleInstance == null)
             {
+                // 更新器只等待本次启动的进程，禁止在此期间替换其他安装的实例。
+                if (confirmation != null) return;
                 AntdUI.Modal.open(new AntdUI.Modal.Config("sc助手",
                     "前一个实例未能在 15 秒内退出，请手动关闭后重试。", AntdUI.TType.Warn)
                 { CancelText = null });
@@ -92,7 +97,8 @@ namespace LOL_GameAssistant
                 GameMain.BeginInvoke(new Action(() =>
                 {
                     processStartup.Dispose();
-                    UpdateInstaller.ConfirmStartup();
+                    if (Volatile.Read(ref replaceRequested) == 0 && !GameMain.IsDisposed)
+                        startupConfirmation?.Set();
                 }));
                 GameMain.ScheduleStartupMaintenance();
             };

@@ -48,6 +48,22 @@ public sealed class GitHubUpdateReleaseServiceTests
     }
 
     [Theory]
+    [InlineData("vv99.0.0")]
+    [InlineData("v099.0.0")]
+    [InlineData("v99.0.0.1")]
+    [InlineData("v99.65536.0")]
+    [InlineData("v99.0.0 ")]
+    public async Task InvalidVersionTagsDoNotAdvertiseAnUpdate(string tag)
+    {
+        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(new { tag_name = tag }))
+        }));
+        Assert.Null(await new GitHubUpdateReleaseService(client).GetLatestAsync());
+    }
+
+    [Theory]
+    [InlineData("https://github.com/shecong/LOL-GameAssistant/releases/tag/vv99.0.0")]
     [InlineData("https://github.com/shecong/LOL-GameAssistant/releases")]
     [InlineData("https://github.com/shecong/LOL-GameAssistant/releases/tag/preview")]
     [InlineData("https://example.com/shecong/LOL-GameAssistant/releases/tag/v99.0")]

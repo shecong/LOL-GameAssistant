@@ -16,8 +16,9 @@
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ImplicitUsings>enable</ImplicitUsings>
     <Platforms>AnyCPU;x64;x86</Platforms>
-    <UpdaterRuntime Condition="'$(RuntimeIdentifier)' == ''">win-x64</UpdaterRuntime>
     <UpdaterRuntime Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</UpdaterRuntime>
+    <UpdaterRuntime Condition="'$(UpdaterRuntime)' == '' And ('$(Platform)' == 'x86' Or '$(PlatformTarget)' == 'x86')">win-x86</UpdaterRuntime>
+    <UpdaterRuntime Condition="'$(UpdaterRuntime)' == ''">win-x64</UpdaterRuntime>
     <ApplicationIcon>Resources\Brand\sc-icon.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <EnableCompressionInSingleFile Condition="'$(PublishSingleFile)' == 'true' and '$(SelfContained)' == 'true'">true</EnableCompressionInSingleFile>

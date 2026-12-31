@@ -44,7 +44,59 @@ try {
     Export-UpdateServerLayout -AssetDirectory $assets | Out-Null
     Write-Host 'PASS: both architectures, installers, manifests and repeated export preserve original bytes.'
 
-    # Simulate the new server-first build with a full ZIP and distinct per-purpose update archives.
+    # Preparing an IIS layout from an old, already-built release must not roll back the root index.
+    $newer = Join-Path $testRoot 'newer-server'
+    New-Item -ItemType Directory -Path $newer | Out-Null
+    $existingIndex = Join-Path $newer 'update.json'
+    [IO.File]::WriteAllText($existingIndex, (New-UpdateIndexJson -Version '1.10.0'))
+    $before = (Get-FileHash -LiteralPath $existingIndex).Hash
+    Assert-Fails { Export-UpdateServerLayout -AssetDirectory $assets -OutputDirectory $newer }
+    if ((Get-FileHash -LiteralPath $existingIndex).Hash -ne $before -or (Test-Path -LiteralPath (Join-Path $newer "v$version"))) {
+        throw 'A rejected downgrade changed the existing output.'
+    }
+    Write-Host 'PASS: older prebuilt releases cannot overwrite a newer server index.'
+
+    $multi = Join-Path $testRoot 'dual-server'
+    $dualIndex = Join-Path $multi 'update.json'
+    foreach ($arch in $runtimes) {
+        $previous = Join-Path $multi "v1.2.2/$arch"
+        New-Item -ItemType Directory -Force -Path $previous | Out-Null
+        [IO.File]::WriteAllText((Join-Path $previous 'update.json'), '{}')
+    }
+    [IO.File]::WriteAllText($dualIndex, (New-UpdateIndexJson -Version '1.2.2'))
+    Assert-Fails { Export-UpdateServerLayout -AssetDirectory $assets -OutputDirectory $multi -Runtime win-x64 }
+    if ((Get-Content -LiteralPath $dualIndex -Raw | ConvertFrom-Json).version -ne '1.2.2') { throw 'Lost x86 channel.' }
+    Export-UpdateServerLayout -AssetDirectory $assets -OutputDirectory $multi | Out-Null
+    if ((Get-Content -LiteralPath $dualIndex -Raw | ConvertFrom-Json).version -ne $version) { throw 'Dual update blocked.' }
+    Write-Host 'PASS: existing dual-architecture targets require both architectures before advancing.'
+
+    # When the installer is skipped there must be just one self-contained ZIP per architecture.
+    $portableRelease = Join-Path $testRoot 'portable-release'
+    $portableServer = Join-Path $portableRelease 'server'
+    Export-UpdateServerLayout -AssetDirectory $assets -OutputDirectory $portableServer -SkipInstaller | Out-Null
+    $portableIndex = Get-Content -LiteralPath (Join-Path $portableServer 'update.json') -Raw
+    Complete-UpdateRelease -Directory $portableRelease -IndexJson $portableIndex -Runtime $runtimes -SkipInstaller
+    foreach ($runtime in $runtimes) {
+        $folder = Join-Path $portableServer "v$version/$runtime"
+        $name = "LOL-GameAssistant-$runtime.zip"
+        $expected = (Get-FileHash -LiteralPath (Join-Path $assets $name)).Hash
+        if (@(Get-ChildItem -LiteralPath $folder -File).Count -ne 2) { throw "Unexpected portable files for $runtime." }
+        foreach ($manifestPath in @((Join-Path $folder 'update.json'), (Join-Path $portableRelease "update-$runtime.json"))) {
+            $data = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable
+            if ($data.package -cne $name -or $data.sha256 -ine $expected -or $data.Contains('portableUpdate') -or
+                $data.Contains('frameworkDependent') -or $data.Contains('ocr')) {
+                throw "Portable-only manifest must reference exactly the full package: $manifestPath"
+            }
+            $zip = Join-Path (Split-Path $manifestPath -Parent) $name
+            if ((Get-FileHash -LiteralPath $zip).Hash -ine $expected) { throw "Incorrect portable package: $zip" }
+        }
+    }
+    if (@(Get-ChildItem -LiteralPath $portableRelease -File -Filter '*.zip').Count -ne $runtimes.Count) {
+        throw 'Public downloads should contain exactly one ZIP per architecture.'
+    }
+    Write-Host 'PASS: the portable-only release references one identical complete ZIP on GitHub and IIS per architecture.'
+
+    # Only the installer channel adds an FDD package and a separate OCR archive.
     $release = Join-Path $testRoot 'release'
     $staged = Join-Path $release 'server'
     Export-UpdateServerLayout -AssetDirectory $assets -OutputDirectory $staged | Out-Null
@@ -53,7 +105,7 @@ try {
         $folder = Join-Path $staged "v$version/$runtime"
         $manifestPath = Join-Path $folder 'update.json'
         $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json -AsHashtable
-        $suffixes = @{ portableUpdate = 'portable'; ocr = 'ocr-1.0.0'; frameworkDependent = 'fdd' }
+        $suffixes = @{ ocr = 'ocr-1.0.0'; frameworkDependent = 'fdd' }
         foreach ($kind in $suffixes.Keys) {
             $name = "LOL-GameAssistant-$runtime-$($suffixes[$kind]).zip"
             $path = Join-Path $folder $name
@@ -87,9 +139,50 @@ try {
     }
     if ((Export-UpdateServerLayout -AssetDirectory $release) -ne $staged) { throw 'Already staged server output was duplicated.' }
     $copy = Export-UpdateServerLayout -AssetDirectory $release -OutputDirectory (Join-Path $testRoot 'staged-copy')
-    if (@(Get-ChildItem -LiteralPath $copy -Recurse -File).Count -ne 15) { throw 'Staged export lost internal archives.' }
+    if (@(Get-ChildItem -LiteralPath $copy -Recurse -File).Count -ne 13) { throw 'Unexpected number of staged files.' }
+    foreach ($runtime in $runtimes) {
+        $folder = Join-Path $copy "v$version/$runtime"
+        $manifest = Get-Content -LiteralPath (Join-Path $folder 'update.json') -Raw | ConvertFrom-Json -AsHashtable
+        if ($manifest.Contains('portableUpdate') -or !$manifest.ocr -or !$manifest.frameworkDependent) {
+            throw "Only installer-specific split assets are allowed for $runtime."
+        }
+        foreach ($asset in @($manifest, $manifest.ocr, $manifest.frameworkDependent)) {
+            $file = Join-Path $folder $asset.package
+            if ((Get-FileHash -LiteralPath $file).Hash -ine $asset.sha256) { throw "Invalid staged payload: $file" }
+        }
+    }
     Assert-Fails { Complete-UpdateRelease -Directory $release -IndexJson $indexJson -Runtime $runtimes }
-    Write-Host 'PASS: GitHub gets full ZIPs, installers, hashes and manifests. IIS keeps every update archive.'
+    Write-Host 'PASS: GitHub gets full ZIPs, installers, hashes and manifests. Only IIS also keeps FDD and OCR ZIPs.'
+
+    $x86Manifest = Join-Path $staged "v$version/win-x86/update.json"
+    $before = (Get-FileHash -LiteralPath $x86Manifest).Hash
+    Assert-Fails { Export-UpdateServerLayout -AssetDirectory $assets -OutputDirectory $staged }
+    if ((Get-FileHash -LiteralPath $x86Manifest).Hash -ne $before) {
+        throw 'A flat manifest replaced an existing server manifest with split packages.'
+    }
+    $original = Get-Content -LiteralPath $x86Manifest -Raw
+    try {
+        foreach ($missing in 'ocr', 'frameworkDependent') {
+            $unpaired = $original | ConvertFrom-Json -AsHashtable
+            $unpaired.Remove($missing)
+            [IO.File]::WriteAllText($x86Manifest, ($unpaired | ConvertTo-Json -Depth 4))
+            Assert-Fails { Export-UpdateServerLayout -AssetDirectory $release }
+        }
+        $legacy = $original | ConvertFrom-Json -AsHashtable
+        $legacyName = 'LOL-GameAssistant-win-x86-portable.zip'
+        $legacyPath = Join-Path (Split-Path $x86Manifest -Parent) $legacyName
+        [IO.File]::WriteAllText($legacyPath, 'legacy split package')
+        $legacy.portableUpdate = @{ package = $legacyName; size = (Get-Item -LiteralPath $legacyPath).Length;
+            sha256 = (Get-FileHash -LiteralPath $legacyPath).Hash }
+        [IO.File]::WriteAllText($x86Manifest, ($legacy | ConvertTo-Json -Depth 4))
+        Assert-Fails { Export-UpdateServerLayout -AssetDirectory $release }
+        Remove-Item -LiteralPath $legacyPath
+        $bad = $original | ConvertFrom-Json
+        $bad.frameworkDependent.minDesktopRuntime = '11.0.01'
+        [IO.File]::WriteAllText($x86Manifest, ($bad | ConvertTo-Json -Depth 4))
+        Assert-Fails { Export-UpdateServerLayout -AssetDirectory $release }
+    } finally { [IO.File]::WriteAllText($x86Manifest, $original) }
+    Write-Host 'PASS: split manifests survive flat exports. Legacy portable splits, unpaired FDD/OCR and malformed runtimes fail validation.'
 
     $setup = Join-Path $assets "sc-assistant-setup-$version-win-x86.exe"
     [IO.File]::WriteAllText($setup, 'tampered installer')

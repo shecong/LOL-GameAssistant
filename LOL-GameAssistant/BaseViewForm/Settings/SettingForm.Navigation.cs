@@ -159,7 +159,7 @@ namespace LOL_GameAssistant.BaseViewForm
             {
                 segment.Dock = DockStyle.Fill;
                 segment.Visible = false;
-                SizeInteractiveControls(segment);
+                ConfigureInteractiveControls(segment);
                 UiTheme.Apply(segment);
             }
             finally { segment.ResumeLayout(false); }

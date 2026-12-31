@@ -38,6 +38,7 @@ if ($Version -and $Version -ne $updateConfiguredVersion) {
     throw "Requested Version differs from build/Version.props ($updateConfiguredVersion). Edit the configuration and republish first."
 }
 $Version = $updateConfiguredVersion
+Assert-UpdateReleaseVersion -Repository $updateRepository -Version $Version
 $updateIndex = New-UpdateIndexJson -Version $Version -ReleaseNotesFile $ReleaseNotesFile
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Version must be a numeric three-part version, for example 6.1.0.' }
 $updateVersion = [Version]::Parse($Version)
@@ -59,8 +60,7 @@ if (-not $FlatOutput -and -not $StageRuntime -and (Test-Path -LiteralPath $updat
 }
 $updateModelVersion = Get-UpdateOcrVersion -Repository $updateRepository
 if ($PublishDirectory) {
-    $existingModels = @(Get-UpdateOcrPaths -Directory ([IO.Path]::GetFullPath($PublishDirectory)) -ModelVersion $updateModelVersion -AllowLegacy)
-    if ($existingModels.Count -eq 0) { $updateModelVersion = $null }
+    Get-UpdateOcrPaths -Directory ([IO.Path]::GetFullPath($PublishDirectory)) -ModelVersion $updateModelVersion | Out-Null
 }
 if ($FlatOutput) {
     Assert-UpdateOutputAvailable -Directory $updateOutput -Runtime $Runtime -Version $Version `
@@ -120,59 +120,27 @@ if ($ServerBaseUrl) {
     [IO.File]::WriteAllText((Join-Path $updateStage 'update-source.json'), $updateSources, [Text.UTF8Encoding]::new($false))
 }
 Assert-UpdatePayloadDependencies -Repository $updateRepository -PublishDirectory $updateStage
+Assert-UpdatePortableRuntime -Directory $updateStage -EntryExecutable $updateEntryName
 Write-UpdateFileList -Directory $updateStage
 New-Item -ItemType Directory -Path $updateVersionFolder -Force | Out-Null
-if ($updateModelVersion) {
-    $updateModelPaths = @(Get-UpdateOcrPaths -Directory $updateStage -ModelVersion $updateModelVersion)
-}
 $installerPayload = $null
 if ($BuildInstaller) {
     & (Join-Path $PSScriptRoot 'build-installer.ps1') -Runtime $Runtime -CompilerPath $InstallerCompilerPath `
         -OutputDirectory $updateVersionFolder -UpdaterPath $updateUpdater -UpdateSourcePath (Join-Path $updateStage 'update-source.json') `
         -PayloadInfo ([ref]$installerPayload)
-    if ($updateModelVersion) {
-        # 便携版和安装版共用一个模型包，两份完整清单中的模型必须完全相同。
-        foreach ($relative in $updateModelPaths) {
-            $portableHash = Get-FileHash -LiteralPath (Join-Path $updateStage $relative) -Algorithm SHA256
-            $installerHash = Get-FileHash -LiteralPath (Join-Path $installerPayload.Directory $relative) -Algorithm SHA256
-            if ($portableHash.Hash -ne $installerHash.Hash) { throw "便携版和安装版 OCR 模型不一致：$relative" }
-        }
-    }
+    if (-not $installerPayload) { throw '安装器未返回安装目录，无法生成安装版更新包。' }
 }
 
-# 顶层仍指向带模型的完整自包含 ZIP，兼容旧客户端及手动解压。新版先下载应用包，再复用或补齐模型。
-$updateBaseName = "LOL-GameAssistant-$Runtime"
-$updateFull = New-UpdateArchive -Directory $updateStage -Path (Join-Path $updateVersionFolder "$updateBaseName.zip")
-$updateManifest = [ordered]@{
-    schemaVersion = 1
-    version = $Version
-    runtime = $Runtime
-    package = $updateFull.package
-    size = $updateFull.size
-    sha256 = $updateFull.sha256
-    entryExecutable = $updateEntryName
-}
-if ($updateModelVersion) {
-    $updateManifest.portableUpdate = New-UpdateArchive -Directory $updateStage -Kind Application `
-        -ModelPaths $updateModelPaths -Path (Join-Path $updateVersionFolder "$updateBaseName-portable.zip")
-    $updateManifest.ocr = New-UpdateArchive -Directory $updateStage -Kind Models `
-        -ModelPaths $updateModelPaths -Path (Join-Path $updateVersionFolder "$updateBaseName-ocr-$updateModelVersion.zip")
-    $updateManifest.ocr.version = $updateModelVersion
-    if ($installerPayload) {
-        $updateManifest.frameworkDependent = New-UpdateArchive -Directory $installerPayload.Directory -Kind Application `
-            -ModelPaths $updateModelPaths -Path (Join-Path $updateVersionFolder "$updateBaseName-fdd.zip")
-        $updateManifest.frameworkDependent.minDesktopRuntime = $installerPayload.MinDesktopRuntime
-    }
-} else {
-    Write-Warning '当前 VS 发布目录采用旧版内嵌 OCR，只生成兼容版完整更新 ZIP。'
-}
+$updateManifest = New-UpdateReleaseManifest -Directory $updateStage -OutputDirectory $updateVersionFolder `
+    -Runtime $Runtime -Version $Version -EntryExecutable $updateEntryName -ModelVersion $updateModelVersion `
+    -InstallerPayload $installerPayload
 $updateJson = $updateManifest | ConvertTo-Json -Depth 4
 $updateVersionManifest = if ($FlatOutput) { Join-Path $updateOutput "update-$Runtime.json" } else { Join-Path $updateVersionFolder 'update.json' }
 [IO.File]::WriteAllText($updateVersionManifest, $updateJson, [Text.UTF8Encoding]::new($false))
 if ($FlatOutput) {
     # 保留旧命令行的平铺输出，供历史自动化脚本整理 IIS 文件。
-    $updateZipNames = @($updateManifest.package, $updateManifest.portableUpdate.package, $updateManifest.ocr.package,
-        $updateManifest.frameworkDependent.package) | Where-Object { $_ }
+    $updateZipNames = @($updateManifest.package)
+    if ($installerPayload) { $updateZipNames += @($updateManifest.frameworkDependent.package, $updateManifest.ocr.package) }
     $updateResultPaths = @($updateZipNames | ForEach-Object { Join-Path $updateVersionFolder $_ })
     Get-Item -LiteralPath ($updateResultPaths + $updateVersionManifest) | Select-Object FullName, Length
 } elseif (-not $StageRuntime) {
@@ -187,5 +155,5 @@ if ($FlatOutput) {
     }
     [IO.File]::WriteAllText((Join-Path $updateOutput 'update.json'), $updateIndex, $encoding)
     Write-Host "IIS：$updateVersionFolder，最后上传根目录的 update.json。"
-    Write-Host "GitHub $Tag 附件：$($updateFull.package) 和 update-$Runtime.json。"
+    Write-Host "GitHub $Tag 附件：$($updateManifest.package) 和 update-$Runtime.json。"
 }

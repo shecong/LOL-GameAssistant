@@ -89,8 +89,7 @@ internal sealed partial class UpdatePackageService
         RejectReparsePoints(_installDirectory);
         string updateRoot = Path.Combine(_installDirectory, ".update");
         RejectReparsePoints(updateRoot);
-        if (File.Exists(Path.Combine(updateRoot, "active-job.txt")))
-            throw new IOException("存在未完成的安装，请先运行程序目录中的 Updater.exe 恢复，再重试。 ");
+        UpdateRecovery.EnsureIdle(_installDirectory);
 
         var cached = await TryRestoreCoreAsync(release, progress, cancellationToken).ConfigureAwait(false);
         if (cached != null) return cached;
@@ -102,7 +101,7 @@ internal sealed partial class UpdatePackageService
         {
             return await PreparePackageAsync(release, config, asset, updateRoot, progress, cancellationToken, useServer).ConfigureAwait(false);
         }
-        catch (HttpRequestException ex) when (asset != config && ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        catch (HttpRequestException ex) when (asset is FrameworkUpdateAsset && ex.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
             // 发布镜像未同步可选附件时仍能升级。下载校验失败不能降级为其他包。
             progress?.Report(new(0, 0, "精简包尚未同步，改用完整包"));
@@ -136,7 +135,7 @@ internal sealed partial class UpdatePackageService
         if (config.FrameworkDependent is { } framework && framework.Size < config.Size &&
             _canUseFramework(Version.Parse(framework.MinDesktopRuntime)))
             return framework;
-        if (config.PortableUpdate is { } portable && portable.Size < config.Size) return portable;
+        // 便携版的首次下载、自动更新和缓存恢复始终使用同一个完整 ZIP。
         return config;
     }
 
@@ -149,27 +148,18 @@ internal sealed partial class UpdatePackageService
         try
         {
             string zip = Path.Combine(transaction, "package.zip");
-            string label = asset switch
-            {
-                FrameworkUpdateAsset => "正在下载安装版更新",
-                UpdateManifest => "正在下载完整包",
-                _ => "正在下载便携版更新"
-            };
+            string label = asset is FrameworkUpdateAsset ? "正在下载安装版更新" : "正在下载完整包";
             await DownloadAsync(AssetUrl(release, asset.Package, useServer), zip, asset, progress, cancellationToken, label).ConfigureAwait(false);
             string stage = Path.Combine(transaction, "stage");
             progress?.Report(new(asset.Size, asset.Size, "正在解压并验证文件"));
             await Task.Run(() => Extract(zip, stage, cancellationToken), cancellationToken).ConfigureAwait(false);
-            if (asset != config)
+            if (asset is FrameworkUpdateAsset)
                 await CompleteOcrStageAsync(config.Ocr!, release, useServer, stage, progress, cancellationToken).ConfigureAwait(false);
             await Task.Run(() => VerifyStage(stage, cancellationToken, config.Ocr), cancellationToken).ConfigureAwait(false);
             ValidateStagedExecutable(stage, config);
             var prepared = await WriteJobAsync(transaction, config, cancellationToken).ConfigureAwait(false);
             // 缓存只保留实际选中的变体。恢复时仍重新确认安装目录和运行时。
-            var cached = config with
-            {
-                FrameworkDependent = asset as FrameworkUpdateAsset,
-                PortableUpdate = asset == config.PortableUpdate ? config.PortableUpdate : null
-            };
+            var cached = asset is FrameworkUpdateAsset ? config : config with { FrameworkDependent = null, Ocr = null };
             await File.WriteAllBytesAsync(Path.Combine(transaction, "manifest.json"),
                 JsonSerializer.SerializeToUtf8Bytes(cached), cancellationToken).ConfigureAwait(false);
             return prepared;
@@ -188,7 +178,13 @@ internal sealed partial class UpdatePackageService
         cancellationToken.ThrowIfCancellationRequested();
         if (!Operation.Wait(0)) return null;
         using var operation = new OperationLease();
-        return await TryRestoreCoreAsync(release, progress, cancellationToken).ConfigureAwait(false);
+        // 打开下载页时只探测缓存。待恢复的事务不能充当缓存，实际安装和下载仍应明确报错。
+        try { return await TryRestoreCoreAsync(release, progress, cancellationToken).ConfigureAwait(false); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return null;
+        }
     }
 
     private async Task<PreparedUpdate?> TryRestoreCoreAsync(UpdateRelease release,
@@ -197,7 +193,8 @@ internal sealed partial class UpdatePackageService
         cancellationToken.ThrowIfCancellationRequested();
         string root = Path.Combine(_installDirectory, ".update");
         RejectReparsePoints(root);
-        if (!Directory.Exists(root) || File.Exists(Path.Combine(root, "active-job.txt"))) return null;
+        if (!Directory.Exists(root) || File.Exists(Path.Combine(root, UpdateRecovery.Marker))) return null;
+        UpdateRecovery.EnsureIdle(_installDirectory);
         foreach (string transaction in Directory.EnumerateDirectories(root))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -206,7 +203,8 @@ internal sealed partial class UpdatePackageService
             {
                 RejectReparsePoints(transaction);
                 // Started transactions belong to native updater recovery, never to the download cache.
-                if (File.Exists(Path.Combine(transaction, "state.txt")) || Directory.Exists(Path.Combine(transaction, "backup"))) continue;
+                if (File.Exists(Path.Combine(transaction, "state.txt")) || UpdateRecovery.HasJournal(transaction) ||
+                    Directory.Exists(Path.Combine(transaction, "backup"))) continue;
                 string metadata = Path.Combine(transaction, "manifest.json");
                 RejectReparsePoints(metadata);
                 if (!File.Exists(metadata) || new FileInfo(metadata).Length > 64 * 1024) continue;
@@ -250,8 +248,10 @@ internal sealed partial class UpdatePackageService
 
     private async Task<PreparedUpdate> WriteJobAsync(string transaction, UpdateManifest config, CancellationToken ct)
     {
-        if (File.Exists(Path.Combine(_installDirectory, ".update", "active-job.txt")))
-            throw new IOException("已有更新任务正在安装或等待恢复。");
+        using var lease = UpdateRecovery.Lock(Path.Combine(_installDirectory, ".update"));
+        UpdateRecovery.EnsureIdle(_installDirectory);
+        if (File.Exists(Path.Combine(transaction, "state.txt")) || UpdateRecovery.HasJournal(transaction))
+            throw new IOException("更新任务已经进入安装阶段，不能覆盖其恢复信息。");
         string token = Path.GetFileName(transaction);
         string runner = Path.Combine(transaction, "runner", "Updater.exe");
         RejectReparsePoints(runner);
@@ -273,14 +273,14 @@ internal sealed partial class UpdatePackageService
         bool allowPublicPackage = false)
     {
         if (config.SchemaVersion != 1 || config.Runtime != UpdatePlatform.Current ||
-            !Version.TryParse(config.Version, out var version) ||
+            !AppVersion.TryParseRelease(config.Version, out var version) ||
             AppVersion.Normalize(version) != AppVersion.Normalize(release.Version) ||
             (requireNewer && !AppVersion.IsNewer(version, AppVersion.Current)) ||
             config.EntryExecutable != "sc助手.exe")
             throw new InvalidDataException("更新配置与目标版本或平台不匹配。");
         if (allowPublicPackage && UpdatePlatform.MatchesPublicFile(config.Package, installer: false))
         {
-            if (config.Ocr != null || config.FrameworkDependent != null || config.PortableUpdate != null)
+            if (config.Ocr != null || config.FrameworkDependent != null)
                 throw new InvalidDataException("GitHub 完整便携包不能同时声明更新分包。");
             ValidateAssetMetadata(config);
             return;
@@ -291,19 +291,17 @@ internal sealed partial class UpdatePackageService
             if (!IsThreePartVersion(ocr.Version)) throw new InvalidDataException("OCR 模型版本无效。");
             ValidateAsset(ocr, $"LOL-GameAssistant-{config.Runtime}-ocr-{ocr.Version}.zip");
         }
-        else if (config.FrameworkDependent != null || config.PortableUpdate != null)
+        else if (config.FrameworkDependent != null)
             throw new InvalidDataException("精简包缺少 OCR 模型配置。");
-        if (config.PortableUpdate is { } portable)
-            ValidateAsset(portable, $"LOL-GameAssistant-{config.Runtime}-portable.zip");
         if (config.FrameworkDependent is { } framework)
         {
             if (!IsThreePartVersion(framework.MinDesktopRuntime)) throw new InvalidDataException("桌面运行时版本无效。");
             ValidateAsset(framework, $"LOL-GameAssistant-{config.Runtime}-fdd.zip");
         }
-
-        static bool IsThreePartVersion(string text) => Version.TryParse(text, out var parsed) &&
-            parsed.Build >= 0 && parsed.Revision == -1 && parsed.ToString() == text;
     }
+
+    private static bool IsThreePartVersion(string text) => Version.TryParse(text, out var parsed) &&
+        parsed.Build >= 0 && parsed.Revision == -1 && parsed.ToString() == text;
 
     private static void ValidateAsset(UpdateAsset asset, string expectedName)
     {
@@ -468,7 +466,7 @@ internal sealed partial class UpdatePackageService
             throw new InvalidDataException("更新包缺少主程序或更新器。");
         // An incomplete manifest is still hash-valid, but would make the updater
         // remove these files as obsolete from the previous installation.
-        IEnumerable<string> required = ocr == null ? RequiredRuntimeFiles : RequiredRuntimeFiles.Concat(ModelPaths(ocr.Version));
+        var required = RequiredRuntimeFiles.Concat(RequiredStageModels(listed.Keys, ocr));
         foreach (string relative in required)
             if (!listed.ContainsKey(relative) ||
                 new FileInfo(Path.Combine(destination, relative.Replace('/', Path.DirectorySeparatorChar))).Length == 0)

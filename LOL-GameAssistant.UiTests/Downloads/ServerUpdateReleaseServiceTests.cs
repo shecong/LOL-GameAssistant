@@ -73,6 +73,19 @@ public sealed class ServerUpdateReleaseServiceTests
     }
 
     [Theory]
+    [InlineData("099.0.0")]
+    [InlineData("99.0.0 ")]
+    [InlineData("99.65536.0")]
+    [InlineData("99.0.0.1")]
+    public async Task InvalidIndexVersionsFallBackToGithub(string version)
+    {
+        using var fixture = new Fixture { ResponseJson = JsonSerializer.Serialize(new UpdateIndex(1, version)) };
+        var release = await fixture.Service.GetLatestAsync();
+        Assert.Equal(new Version(98, 0, 0), release!.Version);
+        Assert.Equal(1, fixture.Github.Calls);
+    }
+
+    [Theory]
     [InlineData("")]
     [InlineData("http://public.example.com/app/")]
     [InlineData("https://user:secret@example.com/")]
