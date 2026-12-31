@@ -43,7 +43,7 @@ internal sealed class AppDownloadsControl : UserControl
         DownloadCenterForm.FitDownloadViewport(this, () => _transfer is null ? 0 :
             WindowLayout.LogicalWidth(this) < 640 ? 410 : 360);
         _releaseLocation.SetLocation(ReleasesUrl);
-        _installLocation.SetLocation(AppContext.BaseDirectory);
+        _installLocation.SetLocation(LOL_GameAssistant.Infrastructure.Skins.RuntimeIdentity.InstallRoot);
         uninstall.Click += (_, _) => Uninstall();
         _status.Text = $"当前版本 {AppVersion.Current.ToString(3)}";
         _check.Click += async (_, _) => await CheckAsync();
@@ -140,7 +140,7 @@ internal sealed class AppDownloadsControl : UserControl
         if (_checking || _transfer?.IsBusy == true) return;
         try
         {
-            var uninstaller = AppUninstall.Find(AppContext.BaseDirectory);
+            var uninstaller = AppUninstall.Find(LOL_GameAssistant.Infrastructure.Skins.RuntimeIdentity.InstallRoot);
             if (uninstaller == null)
             {
                 _status.Text = "当前目录没有注册的卸载程序。若使用便携版，退出助手后可删除该目录。";

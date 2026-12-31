@@ -6,12 +6,18 @@
 #include <cstring>
 #include <cstdarg>
 #include <cstdlib>
-constexpr DWORD Protocol = 2, Magic = 0x4c53434b;
+#include "runtime_scope.h"
+constexpr DWORD Protocol = 2;
 // Older hook DLLs consume the v1 message even when they cannot open its request.
 // A separate message and namespace prevent a resident older app claiming new work.
-constexpr UINT BridgeMessage = WM_APP + 0x53a;
 constexpr size_t ReplySize = 1024 * 1024;
 #include "hook_diagnostics.h"
+#include "module_cloak.h"
+#ifndef BUILD_HOST
+// Ordinal-only exports: the export table carries no hook/protocol function names.
+#pragma comment(linker, "/EXPORT:StudioHookProc,@1,NONAME")
+#pragma comment(linker, "/EXPORT:StudioBridgeProtocol,@2,NONAME")
+#endif
 struct Request {
 	DWORD magic, version, command, pid;
 	uint64_t nonce, deadline;
@@ -39,8 +45,8 @@ static void fail(Request* r, const char* error, const char* stage = "validation"
 	sprintf_s(r->result, "{\"ok\":false,\"error\":\"%s\",\"stage\":\"%s\",\"invoked\":%s,\"request_id\":\"%016llx\"}", error, stage, invoked ? "true" : "false", r->nonce);
 }
 static void names(DWORD pid, uint64_t nonce, wchar_t* mapping, wchar_t* event) {
-	swprintf_s(mapping, 128, L"Local\\LeagueSkinCore.Auto.v1.Request.%lu.%016llx", pid, nonce);
-	swprintf_s(event, 128, L"Local\\LeagueSkinCore.Auto.v1.Result.%lu.%016llx", pid, nonce);
+	swprintf_s(mapping, 128, L"Local\\%s.R.%lu.%016llx", skinNamespace(), pid, nonce);
+	swprintf_s(event, 128, L"Local\\%s.E.%lu.%016llx", skinNamespace(), pid, nonce);
 }
 static uint64_t digest(uint64_t h, const void* data, size_t size) {
 	for (size_t i = 0;i < size;i++) { h ^= ((const unsigned char*)data)[i];h *= 0x100000001b3ULL; }return h;
@@ -68,7 +74,7 @@ static bool span(BYTE* first, BYTE* end, BYTE* capacity, size_t stride, size_t m
 }
 #include "standalone_core.h"
 static bool claim(Request* r, DWORD pid, uint64_t nonce) {
-	return r->magic == Magic && r->version == Protocol && r->pid == pid && r->nonce == nonce &&
+	return r->magic == skinMagic() && r->version == Protocol && r->pid == pid && r->nonce == nonce &&
 		(r->command >= 6 && r->command <= 27) && memchr(r->session, 0, sizeof(r->session)) && InterlockedCompareExchange(&r->phase, 1, 0) == 0;
 }
 static void process(Request* r) { independentProcess(r); }
@@ -91,11 +97,10 @@ static void finishRequest(Request* r) {
 // Off by default: the classic (Tencent/ACE) path keeps the stock hook delivery.
 // Only the hybrid/foreign build defines SKIN_CORE_SELF_DRIVEN.
 #ifdef SKIN_CORE_SELF_DRIVEN
-constexpr DWORD MailboxMagic = 0x4c53434d;	// "LSKCM"
 struct Mailbox { DWORD magic, version, pid, reserved; uint64_t nonce; };
 static void mailboxNames(DWORD pid, wchar_t* mapping, wchar_t* event) {
-	swprintf_s(mapping, 128, L"Local\\LeagueSkinCore.Auto.v1.MailboxData.%lu", pid);
-	swprintf_s(event, 128, L"Local\\LeagueSkinCore.Auto.v1.Mailbox.%lu", pid);
+	swprintf_s(mapping, 128, L"Local\\%s.M.%lu", skinNamespace(), pid);
+	swprintf_s(event, 128, L"Local\\%s.W.%lu", skinNamespace(), pid);
 }
 #if !defined(BUILD_HOST) || defined(SKIN_CORE_MAILBOX_HELPERS)
 static bool serveNonce(uint64_t nonce) {
@@ -123,10 +128,10 @@ static DWORD WINAPI mailWorker(LPVOID parameter) {
 	if (!signal || !file) { if (signal) CloseHandle(signal);if (file) CloseHandle(file);return 0; }
 	auto box = (Mailbox*)MapViewOfFile(file, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(Mailbox));
 	if (!box) { CloseHandle(signal);CloseHandle(file);return 0; }
-	box->magic = MailboxMagic;box->version = Protocol;box->pid = GetCurrentProcessId();box->nonce = 0;
+	box->magic = skinMailboxMagic();box->version = Protocol;box->pid = GetCurrentProcessId();box->nonce = 0;
 	for (;;) {
 		if (WaitForSingleObject(signal, 1000) != WAIT_OBJECT_0) continue;
-		if (box->magic != MailboxMagic || box->pid != GetCurrentProcessId()) continue;
+		if (box->magic != skinMailboxMagic() || box->pid != GetCurrentProcessId()) continue;
 		uint64_t nonce = box->nonce;box->nonce = 0;
 		if (nonce) serveNonce(nonce);
 	}
@@ -134,13 +139,14 @@ static DWORD WINAPI mailWorker(LPVOID parameter) {
 #endif
 #endif // SKIN_CORE_SELF_DRIVEN
 #ifndef BUILD_HOST
-extern "C" __declspec(dllexport) DWORD StudioBridgeProtocol() { return Protocol; }
-extern "C" __declspec(dllexport) LRESULT CALLBACK StudioHookProc(int code, WPARAM removed, LPARAM data) {
+extern "C" DWORD StudioBridgeProtocol() { return Protocol; }
+extern "C" LRESULT CALLBACK StudioHookProc(int code, WPARAM removed, LPARAM data) {
 	if (code < 0)return CallNextHookEx(nullptr, code, removed, data);
+	cloakCurrentModule();
 	HookTraceObserver trace;
 	if (code >= 0 && removed == PM_REMOVE) {
 		MSG* message = (MSG*)data;
-		if (message->message == BridgeMessage && message->wParam == Magic) {
+		if (message->message == skinBridgeMessage() && message->wParam == skinMagic()) {
 			uint64_t nonce = (uint64_t)message->lParam;wchar_t mapping[128], event[128];names(GetCurrentProcessId(), nonce, mapping, event);
 			bool tracing = trace.matches(nonce);
 			if (tracing) { InterlockedIncrement(&trace.trace->messages);trace.mark(2); }
@@ -168,14 +174,19 @@ extern "C" __declspec(dllexport) LRESULT CALLBACK StudioHookProc(int code, WPARA
 	}
 	return CallNextHookEx(nullptr, code, removed, data);
 }
-BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
+BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved) {
 	if (reason == DLL_PROCESS_ATTACH) {
+		g_skinScopeModule = instance;
 		DisableThreadLibraryCalls(instance);
+		HANDLE cloak = CreateThread(nullptr, 0, cloakWorker, nullptr, 0, nullptr);
+		if (cloak) CloseHandle(cloak);
 #ifdef SKIN_CORE_SELF_DRIVEN
 		// Worker must not run under the loader lock: it only opens the mailbox and blocks.
 		HANDLE worker = CreateThread(nullptr, 0, mailWorker, nullptr, 0, nullptr);
 		if (worker) CloseHandle(worker);
 #endif
+	} else if (reason == DLL_PROCESS_DETACH) {
+		if (!reserved) uncloakCurrentModule();
 	}
 	return TRUE;
 }
@@ -223,7 +234,7 @@ static int moduleState(DWORD pid) {
 	if (snapshot == INVALID_HANDLE_VALUE) { DWORD code = GetLastError();CloseHandle(process);return error("module_check_snapshot_failed", code); }
 	MODULEENTRY32W entry{};entry.dwSize = sizeof(entry);bool loaded = false;
 	BOOL more = Module32FirstW(snapshot, &entry);
-	while (more) { if (!_wcsicmp(entry.szModule, L"league-skin-core.dll")) { loaded = true;break; }more = Module32NextW(snapshot, &entry); }
+	while (more) { if (!_wcsicmp(entry.szModule, skinCoreDllName())) { loaded = true;break; }more = Module32NextW(snapshot, &entry); }
 	DWORD code = loaded ? ERROR_SUCCESS : GetLastError();CloseHandle(snapshot);
 	bool running = WaitForSingleObject(process, 0) != WAIT_OBJECT_0;CloseHandle(process);
 	if (!loaded && code != ERROR_NO_MORE_FILES)return error("module_check_enumeration_failed", code);
@@ -254,7 +265,7 @@ static bool postMailbox(DWORD pid, uint64_t nonce) {
 	if (file && signal) {
 		auto box = (Mailbox*)MapViewOfFile(file, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(Mailbox));
 		if (box) {
-			if (box->magic == MailboxMagic && box->pid == pid) { box->nonce = nonce;posted = SetEvent(signal) != FALSE; }
+			if (box->magic == skinMailboxMagic() && box->pid == pid) { box->nonce = nonce;posted = SetEvent(signal) != FALSE; }
 			UnmapViewOfFile(box);
 		}
 	}
@@ -386,7 +397,7 @@ int main(int argc, char** argv) {
 	if (GetLastError() == ERROR_ALREADY_EXISTS) { CloseHandle(file);return error("channel_collision", ERROR_ALREADY_EXISTS); }
 	HANDLE signal = CreateEventW(nullptr, TRUE, FALSE, event);auto r = (Request*)MapViewOfFile(file, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(Request));
 	if (!signal || !r) { DWORD code = GetLastError();if (signal) CloseHandle(signal);CloseHandle(file);return error("create_channel_failed", code); }
-	r->magic = Magic;r->version = Protocol;r->command = command;r->pid = pid;r->nonce = nonce;r->deadline = GetTickCount64() + 5000;
+	r->magic = skinMagic();r->version = Protocol;r->command = command;r->pid = pid;r->nonce = nonce;r->deadline = GetTickCount64() + 5000;
 	r->index = index;r->gear = gear;strcpy_s(r->session, session);
 	wchar_t path[32768];GetModuleFileNameW(nullptr, path, 32768);wchar_t* slash = wcsrchr(path, L'\\');HMODULE dll = nullptr;HHOOK hook = nullptr;int result = 1;bool completed = false;bool delivered = false;
 	// A DLL loaded by an earlier request answers through its mailbox worker, so no hook is
@@ -395,12 +406,12 @@ int main(int argc, char** argv) {
 	delivered = postMailbox(pid, nonce);
 #endif
 	if (!delivered) {
-		if (slash) { wcscpy_s(slash + 1, 32768 - (slash + 1 - path), L"league-skin-core.dll");dll = LoadLibraryW(path); }
+		if (slash) { wcscpy_s(slash + 1, 32768 - (slash + 1 - path), skinCoreDllName());dll = LoadLibraryW(path); }
 		if (!dll) result = error("load_own_bridge_failed", GetLastError(), "bridge_load");
 		else {
-			auto version = (DWORD(__cdecl*)())GetProcAddress(dll, "StudioBridgeProtocol");
+			auto version = (DWORD(__cdecl*)())GetProcAddress(dll, (LPCSTR)2);
 			if (!version || version() != Protocol) { FreeLibrary(dll);dll = nullptr;UnmapViewOfFile(r);CloseHandle(signal);CloseHandle(file);return error("bridge_version_mismatch", ERROR_REVISION_MISMATCH, "bridge_load"); }
-			auto callback = (HOOKPROC)GetProcAddress(dll, "StudioHookProc");hook = callback ? SetWindowsHookExW(WH_GETMESSAGE, callback, dll, thread) : nullptr;
+			auto callback = (HOOKPROC)GetProcAddress(dll, (LPCSTR)1);hook = callback ? SetWindowsHookExW(WH_GETMESSAGE, callback, dll, thread) : nullptr;
 			if (!hook) {
 				DWORD firstError = GetLastError();DWORD retryPid = pid, retryThread = thread;
 #ifdef SKIN_CORE_SELF_DRIVEN
@@ -427,7 +438,7 @@ int main(int argc, char** argv) {
 				}
 			}
 			if (hook && !delivered) {
-				if (!postGameRequest(windowDiscovery.selected.window, pid, thread, BridgeMessage, Magic, (LPARAM)nonce)) {
+				if (!postGameRequest(windowDiscovery.selected.window, pid, thread, skinBridgeMessage(), skinMagic(), (LPARAM)nonce)) {
 					DWORD code = GetLastError();InterlockedCompareExchange(&r->phase, 3, 0);
 					result = error("message_post_failed", code, "message_post");
 				}

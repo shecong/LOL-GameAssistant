@@ -1,13 +1,14 @@
 using System.Diagnostics;
 using System.IO.Pipes;
 using LOL_GameAssistant.Helper;
+using LOL_GameAssistant.Infrastructure.Skins;
 
 namespace LOL_GameAssistant;
 
 /// <summary>让后启动的实例请求当前实例退出，再接管唯一的管道服务端。</summary>
 internal sealed class SingleInstanceCoordinator : IDisposable
 {
-    private static readonly string PipeName = $"LOL-GameAssistant-{Process.GetCurrentProcess().SessionId}";
+    private static readonly string PipeName = $"{RuntimeIdentity.PipeToken}-{Process.GetCurrentProcess().SessionId}";
     private readonly NamedPipeServerStream _server;
     private readonly CancellationTokenSource _lifetime = new();
 

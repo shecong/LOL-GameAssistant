@@ -1,4 +1,4 @@
-﻿#define AppName "sc助手"
+#define AppName "sc助手"
 #define Publisher "shecong"
 #define ProjectUrl "https://github.com/shecong/LOL-GameAssistant"
 
@@ -90,6 +90,9 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app
 
 [Run]
 Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Description: "{cm:LaunchAssistant}"; Flags: nowait postinstall skipifsilent; Check: CanLaunchAssistant
+
+[UninstallDelete]
+Type: filesandordirs; Name: "{localappdata}\LOL-GameAssistant\runtime"
 
 [Code]
 var

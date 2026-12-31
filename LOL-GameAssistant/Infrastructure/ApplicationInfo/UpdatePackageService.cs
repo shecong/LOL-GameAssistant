@@ -39,7 +39,7 @@ internal sealed partial class UpdatePackageService
         public void Dispose() => Operation.Release();
     }
 
-    public UpdatePackageService() : this(SharedClient, AppContext.BaseDirectory)
+    public UpdatePackageService() : this(SharedClient, LOL_GameAssistant.Infrastructure.Skins.RuntimeIdentity.InstallRoot)
     {
     }
 

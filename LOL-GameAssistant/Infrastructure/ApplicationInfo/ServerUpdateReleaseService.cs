@@ -15,7 +15,7 @@ internal sealed class ServerUpdateReleaseService : IUpdateReleaseService
     private readonly TimeSpan _serverTimeout;
 
     public ServerUpdateReleaseService() : this(SharedClient, new GitHubUpdateReleaseService(),
-        Path.Combine(AppContext.BaseDirectory, "update-source.json"))
+        Path.Combine(LOL_GameAssistant.Infrastructure.Skins.RuntimeIdentity.InstallRoot, "update-source.json"))
     { }
 
     internal ServerUpdateReleaseService(HttpClient client, IUpdateReleaseService github, string configPath, TimeSpan? serverTimeout = null)

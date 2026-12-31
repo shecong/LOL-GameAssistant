@@ -3,11 +3,22 @@ param(
     [ValidateSet('Install', 'Uninstall', 'Status')][string]$Action = 'Status',
     [string]$DriverPath = (Join-Path $PSScriptRoot 'SkinCoreRelay.sys'),
     # Per-install naming: nothing here has to match the sample defaults.
-    [string]$ServiceName = 'SkinCoreRelay',
-    [string]$DeviceName = ''
+    [string]$ServiceName = '',
+    [string]$DeviceName = '',
+    [string]$IdentityPath = (Join-Path $env:LOCALAPPDATA 'LOL-GameAssistant\runtime-identity.json')
 )
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path -LiteralPath $DriverPath) -and $Action -eq 'Install') { throw "Driver not found: $DriverPath" }
+if ((Test-Path -LiteralPath $IdentityPath) -and ([string]::IsNullOrWhiteSpace($ServiceName) -or [string]::IsNullOrWhiteSpace($DeviceName))) {
+    try {
+        $identity = Get-Content -LiteralPath $IdentityPath -Raw | ConvertFrom-Json
+        if ([string]::IsNullOrWhiteSpace($ServiceName)) { $ServiceName = [string]$identity.DriverService }
+        if ([string]::IsNullOrWhiteSpace($DeviceName)) { $DeviceName = [string]$identity.DriverDevice }
+    } catch {
+        # A malformed identity file falls back to the legacy defaults below.
+    }
+}
+if ([string]::IsNullOrWhiteSpace($ServiceName)) { $ServiceName = 'SkinCoreRelay' }
 $namePattern = '^[A-Za-z0-9_.-]{1,64}$'
 if ($ServiceName -notmatch $namePattern) { throw 'ServiceName must be 1-64 chars of [A-Za-z0-9_.-].' }
 if ([string]::IsNullOrWhiteSpace($DeviceName)) { $DeviceName = $ServiceName }

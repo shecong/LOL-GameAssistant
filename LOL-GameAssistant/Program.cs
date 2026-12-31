@@ -1,5 +1,6 @@
 using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Infrastructure.GameData;
+using LOL_GameAssistant.Infrastructure.Skins;
 
 namespace LOL_GameAssistant
 {
@@ -29,13 +30,14 @@ namespace LOL_GameAssistant
             // Complete elevation before acquiring the instance lock or creating any windows.
             using (new StartupDiagnostics("权限检查"))
                 if (!AdminPermissionHelper.EnsureAdminPermission()) return;
+            if (Bootstrap.RuntimeCopyBootstrap.RelaunchIfNeeded()) return;
             using var processStartup = new StartupDiagnostics("主窗口就绪前");
             TaskbarApplicationIdentity.InitializeProcess();
             ApplicationConfiguration.Initialize();
             if (!UpdateInstaller.TryBeginStartup(out var confirmation, out string startupError))
             {
                 // 更新器已有进度和错误提示。此时弹出阻塞窗口会占用主程序，妨碍替换和回滚。
-                if (Infrastructure.ApplicationInfo.UpdateRecovery.IsLocked(AppContext.BaseDirectory)) return;
+                if (Infrastructure.ApplicationInfo.UpdateRecovery.IsLocked(RuntimeIdentity.InstallRoot)) return;
                 AntdUI.Modal.open(new AntdUI.Modal.Config("更新恢复",
                     startupError, AntdUI.TType.Warn)
                 { CancelText = null });
@@ -57,7 +59,7 @@ namespace LOL_GameAssistant
             {
                 // 更新器只等待本次启动的进程，禁止在此期间替换其他安装的实例。
                 if (confirmation != null) return;
-                AntdUI.Modal.open(new AntdUI.Modal.Config("sc助手",
+                AntdUI.Modal.open(new AntdUI.Modal.Config(RuntimeIdentity.DisplayName,
                     "前一个实例未能在 15 秒内退出，请手动关闭后重试。", AntdUI.TType.Warn)
                 { CancelText = null });
                 return;

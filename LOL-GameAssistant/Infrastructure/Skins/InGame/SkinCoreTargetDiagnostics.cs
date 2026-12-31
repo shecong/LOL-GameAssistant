@@ -54,7 +54,7 @@ internal static class SkinCoreTargetDiagnostics
                 {
                     // The host has already removed its hook. Absence now does not prove the DLL never loaded.
                     bool loaded = target.Modules.Cast<ProcessModule>().Any(module =>
-                        string.Equals(module.ModuleName, "league-skin-core.dll", StringComparison.OrdinalIgnoreCase));
+                        string.Equals(module.ModuleName, RuntimeIdentity.CoreDllName, StringComparison.OrdinalIgnoreCase));
                     result = result with { CoreModuleLoadedAfterCleanup = loaded };
                 }
                 catch (Win32Exception ex) { errors.Add($"target_modules:Win32={ex.NativeErrorCode}"); }

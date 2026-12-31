@@ -3,7 +3,6 @@
 // Only scalar RVAs/rule indexes are shared, never callable process pointers.
 constexpr DWORD RuntimeCacheMagic = 0x52504331, RuntimeCacheVersion = 1;
 constexpr size_t RuntimeCacheCapacity = 16384;
-constexpr wchar_t RuntimeCacheName[] = L"Local\\LeagueSkinCore.Auto.ProfileCache.v1";
 #pragma pack(push,1)
 struct RuntimeCachedMatch { uint64_t rva;int32_t pattern; };
 struct RuntimeCacheData {
@@ -24,7 +23,9 @@ static bool runtimeCacheSame(const RuntimeCacheData& left, const RuntimeCacheDat
 		!memcmp(left.rules, right.rules, sizeof(left.rules));
 }
 static RuntimeCacheMap* runtimeCacheOpen(HANDLE* handle) {
-	*handle = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, (DWORD)RuntimeCacheCapacity, RuntimeCacheName);
+	wchar_t cacheName[128];
+	swprintf_s(cacheName, 128, L"Local\\%s.P.v1", skinNamespace());
+	*handle = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, (DWORD)RuntimeCacheCapacity, cacheName);
 	if (!*handle)return nullptr;
 	auto map = (RuntimeCacheMap*)MapViewOfFile(*handle, FILE_MAP_ALL_ACCESS, 0, 0, RuntimeCacheCapacity);
 	if (!map) { CloseHandle(*handle);*handle = nullptr;return nullptr; }

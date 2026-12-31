@@ -19,7 +19,7 @@ internal sealed record CompanionSettings(string ServerUrl, bool Enabled = false,
                 JsonSerializer.Deserialize<CompanionSettings>(File.ReadAllText(SettingsPath)) is { ServerUrl.Length: > 0 } saved)
                 return saved;
 
-            string file = Path.Combine(AppContext.BaseDirectory, "companion-server.txt");
+            string file = Path.Combine(LOL_GameAssistant.Infrastructure.Skins.RuntimeIdentity.InstallRoot, "companion-server.txt");
             string? url = Environment.GetEnvironmentVariable("LOL_COMPANION_SERVER");
             if (string.IsNullOrWhiteSpace(url) && File.Exists(file)) url = File.ReadAllText(file).Trim();
             if (!string.IsNullOrWhiteSpace(url)) return new(url.Trim());

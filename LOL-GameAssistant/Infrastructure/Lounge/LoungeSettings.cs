@@ -21,7 +21,7 @@ public sealed record LoungeSettings(string ServerUrl = "", bool ShareActivity = 
             if (File.Exists(SettingsPath)) settings = JsonSerializer.Deserialize<LoungeSettings>(File.ReadAllText(SettingsPath)) ?? settings;
             if (string.IsNullOrWhiteSpace(settings.ServerUrl))
             {
-                string deployment = Path.Combine(AppContext.BaseDirectory, "lounge-server.txt");
+                string deployment = Path.Combine(LOL_GameAssistant.Infrastructure.Skins.RuntimeIdentity.InstallRoot, "lounge-server.txt");
                 settings = settings with
                 {
                     ServerUrl = Environment.GetEnvironmentVariable("LOL_LOUNGE_SERVER") ??

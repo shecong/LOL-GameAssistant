@@ -6,7 +6,7 @@ struct HookTrace {
 	volatile LONG callbacks, messages, stage, win32;
 };
 static void hookTraceName(wchar_t(&name)[128], DWORD pid, DWORD thread) {
-	swprintf_s(name, L"Local\\LeagueSkinCore.HookTrace.v2.%lu.%lu", pid, thread);
+	swprintf_s(name, L"Local\\%s.H.%lu.%lu", skinNamespace(), pid, thread);
 }
 static const char* hookStage(LONG stage) {
 	switch (stage) {
@@ -29,7 +29,7 @@ struct HookTraceOwner {
 		if (GetLastError() == ERROR_ALREADY_EXISTS) { CloseHandle(file);file = nullptr;return; }
 		trace = (HookTrace*)MapViewOfFile(file, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(HookTrace));
 		if (!trace)return;
-		trace->magic = Magic;trace->version = 1;trace->pid = pid;trace->thread = thread;trace->nonce = nonce;
+		trace->magic = skinMagic();trace->version = 1;trace->pid = pid;trace->thread = thread;trace->nonce = nonce;
 		activeHookTrace = trace;
 	}
 	~HookTraceOwner() {
@@ -45,7 +45,7 @@ struct HookTraceObserver {
 		hookTraceName(name, GetCurrentProcessId(), GetCurrentThreadId());
 		file = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, name);
 		if (file)trace = (HookTrace*)MapViewOfFile(file, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(HookTrace));
-		if (trace && trace->magic == Magic && trace->version == 1 && trace->pid == GetCurrentProcessId() && trace->thread == GetCurrentThreadId()) {
+		if (trace && trace->magic == skinMagic() && trace->version == 1 && trace->pid == GetCurrentProcessId() && trace->thread == GetCurrentThreadId()) {
 			InterlockedIncrement(&trace->callbacks);InterlockedCompareExchange(&trace->stage, 1, 0);
 		}
 		else if (trace) { UnmapViewOfFile(trace);trace = nullptr; }

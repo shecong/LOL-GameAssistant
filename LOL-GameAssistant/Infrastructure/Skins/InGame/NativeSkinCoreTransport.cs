@@ -12,16 +12,18 @@ public sealed class NativeSkinCoreTransport(string directory, bool kernelRelay =
     Action<SkinCoreException>? diagnostic = null, Func<bool>? diagnosticsEnabled = null) : ISkinCoreTransport
 {
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
+    private readonly string _runtimeDirectory = RuntimeStaging.Prepare(directory, kernelRelay) ?? directory;
+    private string HostPath => Path.Combine(_runtimeDirectory, RuntimeIdentity.HostName(kernelRelay));
+    private string BridgePath => Path.Combine(_runtimeDirectory, RuntimeIdentity.CoreDllName);
 
-    // Keep validated locator RVAs alive while host processes come and go.
-    // Failure to create the optional cache never prevents a normal scan.
-    private static readonly Lazy<MemoryMappedFile?> ProfileCache = new(() =>
+    // Only held for the duration of one host request; no long-lived named section sits around between requests.
+    private static MemoryMappedFile? CreateProfileCache()
     {
         if (!OperatingSystem.IsWindows()) return null;
-        try { return MemoryMappedFile.CreateOrOpen(@"Local\LeagueSkinCore.Auto.ProfileCache.v1", 16384); }
+        try { return MemoryMappedFile.CreateOrOpen($@"Local\{RuntimeIdentity.Namespace}.P.v1", 16384); }
         catch (IOException) { return null; }
         catch (UnauthorizedAccessException) { return null; }
-    });
+    }
 
     internal static SkinCoreReply ParseReply(string json, bool outcomeUnknown = false) => JsonSerializer.Deserialize<SkinCoreReply>(json, JsonOptions)
         ?? throw new SkinCoreException("invalid_bridge_reply", outcomeUnknown,
@@ -78,7 +80,7 @@ public sealed class NativeSkinCoreTransport(string directory, bool kernelRelay =
         {
             Command = arguments.Count > 0 ? arguments[0] : "",
             Backend = kernelRelay ? "kernel_relay" : "classic",
-            HostPath = Path.Combine(directory, kernelRelay ? "league-skin-hybrid-host.exe" : "league-skin-core-host.exe"),
+            HostPath = HostPath,
             ElapsedMs = elapsedMs,
             ProcessArchitecture = RuntimeInformation.ProcessArchitecture.ToString(),
             OsArchitecture = RuntimeInformation.OSArchitecture.ToString(),
@@ -101,8 +103,8 @@ public sealed class NativeSkinCoreTransport(string directory, bool kernelRelay =
 
     private async Task<SkinCoreReply> InvokeCoreAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken)
     {
-        string host = Path.Combine(directory, kernelRelay ? "league-skin-hybrid-host.exe" : "league-skin-core-host.exe");
-        if (!File.Exists(host) || !File.Exists(Path.Combine(directory, "league-skin-core.dll")))
+        string host = HostPath;
+        if (!File.Exists(host) || !File.Exists(BridgePath))
             throw new SkinCoreException(kernelRelay ? "hybrid_files_missing" : "core_files_missing");
         if (arguments.Count == 0 || arguments[0] is not ("catalog" or "status" or "profile" or "entry" or "restore" or "object-catalog" or "objects" or "objects-restore" or "module-state" or "camera-status" or "camera" or "camera-view" or "visibility-status" or "vision-fallback" or "tower-range" or "attack-range" or "rank-border" or "rank-border-catalog" or "rank-border-auto" or "driver-status") ||
             (arguments[0] == "driver-status" && !kernelRelay))
@@ -116,11 +118,12 @@ public sealed class NativeSkinCoreTransport(string directory, bool kernelRelay =
             RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
-            WorkingDirectory = directory
+            WorkingDirectory = _runtimeDirectory
         };
         foreach (string argument in arguments) info.ArgumentList.Add(argument);
         cancellationToken.ThrowIfCancellationRequested();
-        _ = ProfileCache.Value;
+        RuntimeStaging.RefreshRelayFile(directory, _runtimeDirectory);
+        using var profileCache = CreateProfileCache();
         using var process = Process.Start(info) ?? throw new SkinCoreException("host_start_failed");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(9));

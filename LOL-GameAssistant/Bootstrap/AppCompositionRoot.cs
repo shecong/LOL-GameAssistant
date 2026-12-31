@@ -150,7 +150,7 @@ public static class AppCompositionRoot
         AppContext.BaseDirectory,
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "FileSkinResources"),
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LOL-GameAssistant", "Cslol"),
-        Path.Combine(AppContext.BaseDirectory, "update-source.json"),
+        Path.Combine(LOL_GameAssistant.Infrastructure.Skins.RuntimeIdentity.InstallRoot, "update-source.json"),
         memoryEnabled: () => SkinCoreService.Enabled || ApplicationSettingsStore.Load().SkinEngineMode != LOL_GameAssistant.Domain.Skins.SkinEngineMode.File)
     {
         ReadClientInstallDirectory = token => ClientInstallDirectory.ReadAsync(LcuRequestSender, token)

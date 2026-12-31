@@ -1,12 +1,13 @@
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using LOL_GameAssistant.Infrastructure.Skins;
 
 namespace LOL_GameAssistant.Helper;
 
 /// <summary>为 Shell 提供固定身份及可直接读取的图标，兼容单文件发布与提权启动。</summary>
 internal static class TaskbarApplicationIdentity
 {
-    internal const string ApplicationId = "SC.LOLGameAssistant.Desktop";
+    internal static string ApplicationId => RuntimeIdentity.AppUserModelId;
     private static readonly Guid PropertySet = new("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3");
     private static readonly Lazy<string> IconResource = new(CreateIconResource);
 
@@ -22,9 +23,9 @@ internal static class TaskbarApplicationIdentity
         {
             WithStore(handle, store =>
             {
-                Set(store, 2, $"\"{Path.Combine(AppContext.BaseDirectory, "sc助手.exe")}\"");
+                Set(store, 2, $"\"{Path.Combine(RuntimeIdentity.InstallRoot, "sc助手.exe")}\"");
                 Set(store, 3, IconResource.Value);
-                Set(store, 4, "sc助手");
+                Set(store, 4, RuntimeIdentity.DisplayName);
                 // 最后设置 ID：Shell 此时会重新读取窗口的图标和启动信息。
                 Set(store, 5, ApplicationId);
             });

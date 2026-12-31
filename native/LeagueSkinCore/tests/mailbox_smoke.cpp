@@ -1,12 +1,13 @@
-﻿// mailbox_smoke.cpp — proves the self-driven delivery path without a game window:
+// mailbox_smoke.cpp — proves the self-driven delivery path without a game window:
 // loads league-skin-core.dll in this process, posts a request through the mailbox and
 // waits for the result event. The DLL should claim, execute (status will fail without a
 // game) and signal — the point is that no window hook was ever installed.
 #include <windows.h>
 #include <cstdio>
 #include <cstdint>
+#include "../native/runtime_scope.h"
 
-constexpr DWORD Protocol = 2, Magic = 0x4c53434b, MailboxMagic = 0x4c53434d;
+constexpr DWORD Protocol = 2;
 
 constexpr size_t ReplySize = 1024 * 1024;
 struct Request {
@@ -20,12 +21,12 @@ struct Request {
 struct Mailbox { DWORD magic, version, pid, reserved; uint64_t nonce; };
 
 static void RequestNames(DWORD pid, uint64_t nonce, wchar_t* mapping, wchar_t* event) {
-	swprintf_s(mapping, 128, L"Local\\LeagueSkinCore.Auto.v1.Request.%lu.%016llx", pid, nonce);
-	swprintf_s(event, 128, L"Local\\LeagueSkinCore.Auto.v1.Result.%lu.%016llx", pid, nonce);
+	swprintf_s(mapping, 128, L"Local\\%s.R.%lu.%016llx", skinNamespace(), pid, nonce);
+	swprintf_s(event, 128, L"Local\\%s.E.%lu.%016llx", skinNamespace(), pid, nonce);
 }
 static void MailboxNames(DWORD pid, wchar_t* mapping, wchar_t* event) {
-	swprintf_s(mapping, 128, L"Local\\LeagueSkinCore.Auto.v1.MailboxData.%lu", pid);
-	swprintf_s(event, 128, L"Local\\LeagueSkinCore.Auto.v1.Mailbox.%lu", pid);
+	swprintf_s(mapping, 128, L"Local\\%s.M.%lu", skinNamespace(), pid);
+	swprintf_s(event, 128, L"Local\\%s.W.%lu", skinNamespace(), pid);
 }
 
 int main(int argc, char** argv) {
@@ -48,7 +49,7 @@ int main(int argc, char** argv) {
 	if (!file || !signal) { printf("channel failed %lu\n", GetLastError()); return 3; }
 	auto r = (Request*)MapViewOfFile(file, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(Request));
 	if (!r) { printf("map failed %lu\n", GetLastError()); return 4; }
-	r->magic = Magic; r->version = Protocol; r->command = 6; r->pid = pid; r->nonce = nonce;
+	r->magic = skinMagic(); r->version = Protocol; r->command = 6; r->pid = pid; r->nonce = nonce;
 	r->deadline = GetTickCount64() + 5000; r->index = -1; r->gear = -1; r->phase = 0; r->result[0] = 0;
 
 	// Wait for the DLL worker to publish its mailbox (it starts in DllMain).
@@ -61,7 +62,7 @@ int main(int argc, char** argv) {
 	HANDLE boxFile = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, boxMap);
 	if (!boxFile) { printf("mailbox mapping missing\n"); return 6; }
 	auto box = (Mailbox*)MapViewOfFile(boxFile, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(Mailbox));
-	if (!box || box->magic != MailboxMagic || box->pid != pid) { printf("mailbox invalid\n"); return 7; }
+	if (!box || box->magic != skinMailboxMagic() || box->pid != pid) { printf("mailbox invalid\n"); return 7; }
 	box->nonce = nonce;
 	if (!SetEvent(boxSignal)) { printf("mailbox signal failed %lu\n", GetLastError()); return 8; }
 

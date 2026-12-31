@@ -101,18 +101,18 @@ int main() {
 		wchar_t dllPath[32768];GetModuleFileNameW(nullptr, dllPath, 32768);
 		wchar_t* dllName = wcsrchr(dllPath, L'\\');assert(dllName);wcscpy_s(dllName + 1, 32768 - (dllName + 1 - dllPath), L"league-skin-core.dll");
 		HMODULE bridge = LoadLibraryW(dllPath);assert(bridge);
-		auto callback = (HOOKPROC)GetProcAddress(bridge, "StudioHookProc");assert(callback);
-		auto bridgeVersion = (DWORD(__cdecl*)())GetProcAddress(bridge, "StudioBridgeProtocol");assert(bridgeVersion && bridgeVersion() == Protocol);
+		auto callback = (HOOKPROC)GetProcAddress(bridge, (LPCSTR)1);assert(callback);
+		auto bridgeVersion = (DWORD(__cdecl*)())GetProcAddress(bridge, (LPCSTR)2);assert(bridgeVersion && bridgeVersion() == Protocol);
 		DWORD pid = GetCurrentProcessId(), thread = GetCurrentThreadId();uint64_t nonce = 0x123456789abcdef0ULL;
 		HookTraceOwner trace(pid, thread, nonce);assert(trace.trace);
 		HookTraceOwner collision(pid, thread, nonce + 1);assert(!collision.trace && activeHookTrace == trace.trace);
 		MSG message{};message.message = WM_NULL;
 		callback(HC_ACTION, PM_REMOVE, (LPARAM)&message);
 		assert(trace.trace->callbacks == 1 && trace.trace->messages == 0 && trace.trace->stage == 1);
-		message.message = WM_APP + 0x532;message.wParam = Magic;message.lParam = (LPARAM)nonce;
+		message.message = WM_APP + 0x532;message.wParam = skinMagic();message.lParam = (LPARAM)nonce;
 		callback(HC_ACTION, PM_REMOVE, (LPARAM)&message);
 		assert(message.message == WM_APP + 0x532 && trace.trace->messages == 0); // Never consume another protocol's request.
-		auto invoke = [&]() {message.message = BridgeMessage;message.wParam = Magic;message.lParam = (LPARAM)nonce;callback(HC_ACTION, PM_REMOVE, (LPARAM)&message);};
+		auto invoke = [&]() {message.message = skinBridgeMessage();message.wParam = skinMagic();message.lParam = (LPARAM)nonce;callback(HC_ACTION, PM_REMOVE, (LPARAM)&message);};
 		invoke();assert(trace.trace->stage == 3 && trace.trace->win32 == ERROR_FILE_NOT_FOUND);
 		wchar_t mapping[128], event[128];names(pid, nonce, mapping, event);
 		HANDLE file = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(Request), mapping);assert(file);
@@ -125,8 +125,8 @@ int main() {
 		HWND routingWindow = CreateWindowExW(0, L"STATIC", L"Hook routing fixture", WS_OVERLAPPEDWINDOW,
 			0, 0, 640, 480, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);assert(routingWindow);
 		HHOOK installed = SetWindowsHookExW(WH_GETMESSAGE, callback, bridge, thread);assert(installed);
-		assert(postGameRequest(routingWindow, pid, thread, BridgeMessage, Magic, (LPARAM)nonce));
-		MSG delivered{};assert(PeekMessageW(&delivered, routingWindow, BridgeMessage, BridgeMessage, PM_REMOVE));
+		assert(postGameRequest(routingWindow, pid, thread, skinBridgeMessage(), skinMagic(), (LPARAM)nonce));
+		MSG delivered{};assert(PeekMessageW(&delivered, routingWindow, skinBridgeMessage(), skinBridgeMessage(), PM_REMOVE));
 		assert(trace.trace->messages == 4 && trace.trace->stage == 6 && request->phase == 0);
 		assert(delivered.message == WM_NULL);assert(UnhookWindowsHookEx(installed));DestroyWindow(routingWindow);
 		UnmapViewOfFile(request);CloseHandle(signal);CloseHandle(file);FreeLibrary(bridge);
@@ -201,7 +201,7 @@ int main() {
 	assert(!cameraInvoked && strstr(cameraRequest->result, "profile_signature_missing"));
 	HeapFree(GetProcessHeap(), 0, cameraRequest);VirtualFree(cameraImage, 0, MEM_RELEASE);
 	auto request = (Request*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(Request));
-	request->magic = Magic;request->version = Protocol;request->pid = 42;request->nonce = 99;
+	request->magic = skinMagic();request->version = Protocol;request->pid = 42;request->nonce = 99;
 	for (int command = 0;command < 6;command++) { request->command = command;assert(!claim(request, 42, 99)); }
 	request->command = 6;assert(!claim(request, 41, 99));assert(!claim(request, 42, 98));
 	request->version = 1;assert(!claim(request, 42, 99));request->version = Protocol;

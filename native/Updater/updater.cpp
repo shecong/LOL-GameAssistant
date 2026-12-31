@@ -307,19 +307,26 @@ void Rollback(const Job& job) {
         if (fs::exists(DiskPath(temp))) fs::remove(DiskPath(temp));
     }
 }
+bool IsRuntimeCopyPath(const std::wstring& path) {
+    // Staged copies live under the user's LocalAppData runtime folder; their exe name is
+    // per-install, so the image path is the reliable way to recognize them.
+    return Lower(path).find(L"\\lol-gameassistant\\runtime\\") != std::wstring::npos;
+}
+
 bool ApplicationRunning(const Job& job) {
     Handle snapshot(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
     Require(snapshot.value != INVALID_HANDLE_VALUE, "Cannot enumerate processes");
     PROCESSENTRY32W entry{sizeof(entry)};
     Require(Process32FirstW(snapshot.value, &entry), "Cannot read process snapshot");
     do {
-        if (_wcsicmp(entry.szExeFile, job.entry.c_str()) != 0) continue;
         Handle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID));
         if (!process.value) continue;
         std::array<wchar_t, 32768> name;
         DWORD size = (DWORD)name.size();
-        if (QueryFullProcessImageNameW(process.value, 0, name.data(), &size) &&
-            Lower(std::wstring(name.data(), size)) == Lower((job.install / job.entry).wstring())) return true;
+        if (!QueryFullProcessImageNameW(process.value, 0, name.data(), &size)) continue;
+        std::wstring full(name.data(), size);
+        if (Lower(full) == Lower((job.install / job.entry).wstring())) return true;
+        if (IsRuntimeCopyPath(full)) return true;
     } while (Process32NextW(snapshot.value, &entry));
     // 其他用户会话的进程路径可能不可读。只检查本安装的入口有无被占用，不按同名进程推断。
     fs::path executable = job.install / job.entry;
@@ -344,21 +351,45 @@ void LaunchOld(const Job& job) {
     CloseHandle(process.hThread); CloseHandle(process.hProcess);
 }
 
+void TerminateRuntimeCopiesSince(const FILETIME& since) {
+    Handle snapshot(CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
+    if (snapshot.value == INVALID_HANDLE_VALUE) return;
+    PROCESSENTRY32W entry{sizeof(entry)};
+    if (!Process32FirstW(snapshot.value, &entry)) return;
+    do {
+        Handle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | SYNCHRONIZE,
+            FALSE, entry.th32ProcessID));
+        if (!process.value) continue;
+        std::array<wchar_t, 32768> name;
+        DWORD size = (DWORD)name.size();
+        if (!QueryFullProcessImageNameW(process.value, 0, name.data(), &size)) continue;
+        if (!IsRuntimeCopyPath(std::wstring(name.data(), size))) continue;
+        FILETIME created{}, exited{}, kernel{}, user{};
+        if (!GetProcessTimes(process.value, &created, &exited, &kernel, &user)) continue;
+        if (CompareFileTime(&created, &since) < 0) continue;
+        TerminateProcess(process.value, 1);
+        WaitForSingleObject(process.value, 5000);
+    } while (Process32NextW(snapshot.value, &entry));
+}
+
 void ConfirmNew(const Job& job) {
     std::wstring name = L"Local\\LOLGameAssistant.Update.Confirm." + job.token;
     Handle confirmed(CreateEventW(nullptr, TRUE, FALSE, name.c_str()));
     Require(confirmed.value != nullptr, "Cannot create startup confirmation event");
     Require(ResetEvent(confirmed.value), "Cannot reset startup confirmation event");
+    FILETIME launchedAfter{};
+    GetSystemTimeAsFileTime(&launchedAfter);
     auto info = Launch(job, true);
     Handle process(info.hProcess), thread(info.hThread);
-    HANDLE waits[] = { confirmed.value, process.value };
-    DWORD result = WaitForMultipleObjects(2, waits, FALSE, 60000);
-    if (result == WAIT_OBJECT_0 && WaitForSingleObject(process.value, 1500) == WAIT_TIMEOUT) return;
-    // 仅能结束本次 CreateProcess 返回的进程。已退出的实例直接走恢复流程。
+    // The launched sc助手.exe is a bootstrap that hands over to a runtime copy and exits;
+    // the confirmation event is the authority, not the lifetime of the bootstrap process.
+    if (WaitForSingleObject(confirmed.value, 60000) == WAIT_OBJECT_0) return;
+    // Only stop the process started by this updater and runtime copies created after the launch.
     if (WaitForSingleObject(process.value, 0) == WAIT_TIMEOUT) {
         Require(TerminateProcess(process.value, 1), "Cannot stop unconfirmed new application");
         Require(WaitForSingleObject(process.value, 15000) == WAIT_OBJECT_0, "New application is still using installed files");
     }
+    TerminateRuntimeCopiesSince(launchedAfter);
     throw std::runtime_error("New application did not confirm startup; restoring previous version");
 }
 // 文件排他锁按实际安装目录生效，也覆盖同机不同登录会话和路径别名。

@@ -12,6 +12,7 @@ using LOL_GameAssistant.Domain.LeagueClient;
 using LOL_GameAssistant.Domain.Settings;
 using LOL_GameAssistant.Helper;
 using LOL_GameAssistant.Infrastructure.Settings;
+using LOL_GameAssistant.Infrastructure.Skins;
 using GameFlowPhase = LOL_GameAssistant.Domain.LeagueClient.GameFlowPhase;
 
 namespace LOL_GameAssistant
@@ -270,6 +271,8 @@ namespace LOL_GameAssistant
             _gameClientLauncher = gameClientLauncher;
             _recommendationCoordinator = recommendationCoordinator;
             InitializeComponent();
+            Text = RuntimeIdentity.DisplayName;
+            HeadContent.Text = RuntimeIdentity.DisplayName;
             Wallpaper = new WallpaperPainter(new WallpaperFiles(_settingsStore.GetStoragePath()),
                 useGlass: !SystemInformation.HighContrast);
             Wallpaper.Attach(this, glass: !UiTheme.Palette.IsDark);
@@ -416,7 +419,7 @@ namespace LOL_GameAssistant
         /// <summary>响应语言切换，刷新界面文本和相关状态提示。</summary>
         private void UiLanguageChanged(object? sender, EventArgs e)
         {
-            if (_trayIcon != null) _trayIcon.Text = UiLanguage.T("sc助手 运行中");
+            if (_trayIcon != null) _trayIcon.Text = UiLanguage.T("sc助手 运行中").Replace("sc助手", RuntimeIdentity.DisplayName);
             LayoutNavigation();
         }
 
@@ -865,7 +868,7 @@ namespace LOL_GameAssistant
                 // 气泡提示要求托盘图标可见；提示显示期间先保持图标，
                 // 6 秒后再交回"窗口隐藏才显示图标"的规则，避免把最后的入口关掉。
                 _trayIcon.Visible = true;
-                _trayIcon.ShowBalloonTip(5000, "sc助手", UiLanguage.T("对局已结束，可查看战绩详情。"), ToolTipIcon.Info);
+                _trayIcon.ShowBalloonTip(5000, RuntimeIdentity.DisplayName, UiLanguage.T("对局已结束，可查看战绩详情。"), ToolTipIcon.Info);
                 _ = Task.Delay(6000).ContinueWith(_ => RunOnUiThread(UpdateTrayVisibility));
             }
         }
@@ -875,7 +878,7 @@ namespace LOL_GameAssistant
         {
             _trayIcon = new NotifyIcon
             {
-                Text = UiLanguage.T("sc助手 运行中"),
+                Text = UiLanguage.T("sc助手 运行中").Replace("sc助手", RuntimeIdentity.DisplayName),
                 Icon = AppIcon.Shared,
                 Visible = false
             };
@@ -983,7 +986,7 @@ namespace LOL_GameAssistant
                 UpdateTrayVisibility();
                 if (_trayIcon != null)
                 {
-                    _trayIcon.ShowBalloonTip(2000, "sc助手", "已最小化到系统托盘，单击或双击图标恢复窗口", ToolTipIcon.Info);
+                _trayIcon.ShowBalloonTip(2000, RuntimeIdentity.DisplayName, "已最小化到系统托盘，单击或双击图标恢复窗口", ToolTipIcon.Info);
                 }
             }
             else
@@ -1054,7 +1057,7 @@ namespace LOL_GameAssistant
                 UpdateTrayVisibility();
                 if (_trayIcon != null)
                 {
-                    _trayIcon.ShowBalloonTip(2000, "sc助手", "已最小化到系统托盘", ToolTipIcon.Info);
+                _trayIcon.ShowBalloonTip(2000, RuntimeIdentity.DisplayName, "已最小化到系统托盘", ToolTipIcon.Info);
                 }
             }
         }

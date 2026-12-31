@@ -10,7 +10,6 @@
 #undef main
 #endif
 #include "../../SkinCoreRelay/public.h"
-constexpr UINT KernelMessage = WM_APP + 0x53a;
 #include "kernel_channel.h"
 #ifdef BUILD_HOST
 #include <vector>

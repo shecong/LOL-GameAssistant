@@ -13,7 +13,8 @@ internal static class UpdateInstaller
     public static async Task LaunchAsync(PreparedUpdate update)
     {
         using var operation = UpdatePackageService.BeginOperation();
-        string root = Path.Combine(AppContext.BaseDirectory, ".update");
+        string installRoot = LOL_GameAssistant.Infrastructure.Skins.RuntimeIdentity.InstallRoot;
+        string root = Path.Combine(installRoot, ".update");
         if (!Guid.TryParseExact(update.Token, "N", out _) ||
             !string.Equals(Path.GetFullPath(update.Directory), Path.Combine(root, update.Token), StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(Path.GetFullPath(update.JobPath), Path.Combine(root, update.Token, "job.ini"), StringComparison.OrdinalIgnoreCase))
@@ -35,7 +36,7 @@ internal static class UpdateInstaller
             // 只在发布标记时持有目录锁。启动 runner 前必须释放，交接后由它接管锁。
             using (UpdateRecovery.Lock(root))
             {
-                UpdateRecovery.EnsureIdle(AppContext.BaseDirectory);
+                UpdateRecovery.EnsureIdle(installRoot);
                 if (UpdateRecovery.ReadControl(Path.Combine(update.Directory, "state.txt")) != null)
                     throw new IOException("此更新任务已经执行，请重新下载。");
                 PublishMarker(active, update.Token);
@@ -100,7 +101,7 @@ internal static class UpdateInstaller
     }
 
     internal static bool TryBeginStartup(out EventWaitHandle? confirmation, out string error) =>
-        TryBeginStartup(AppContext.BaseDirectory, Environment.GetCommandLineArgs(), out confirmation, out error);
+        TryBeginStartup(LOL_GameAssistant.Infrastructure.Skins.RuntimeIdentity.InstallRoot, Environment.GetCommandLineArgs(), out confirmation, out error);
 
     internal static bool TryBeginStartup(string installDirectory, string[] args, out EventWaitHandle? confirmation, out string error)
     {

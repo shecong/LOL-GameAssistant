@@ -9,9 +9,8 @@
 #include <windows.h>
 #include <stdio.h>
 #include <wchar.h>
+#include <string.h>
 
-#define LOADER_CORE_NAME L"league-skin-core.dll"
-#define LOADER_HOOK_EXPORT "StudioHookProc"
 #define LOADER_LOG_MAX 512
 
 static HINSTANCE g_self;
@@ -19,6 +18,44 @@ static HMODULE g_core;
 static HHOOK g_hook;
 static HANDLE g_instance;
 static DWORD g_attachThread;
+
+// The staged runtime directory carries scope.txt with the per-install DLL file name.
+// Fall back to the build name for direct Tools/ usage.
+static void LoaderCoreName(wchar_t* name, size_t chars)
+{
+	wcscpy_s(name, chars, L"league-skin-core.dll");
+	wchar_t path[MAX_PATH];
+	DWORD length = GetModuleFileNameW(g_self, path, MAX_PATH);
+	if (length == 0 || length >= MAX_PATH) return;
+	wchar_t* slash = wcsrchr(path, L'\\');
+	if (slash == NULL) return;
+	slash[1] = 0;
+	if (wcslen(path) + 12 >= MAX_PATH) return;
+	wcscat_s(path, MAX_PATH, L"scope.txt");
+	HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+	if (file == INVALID_HANDLE_VALUE) return;
+	char text[2048] = { 0 };
+	DWORD read = 0;
+	if (ReadFile(file, text, sizeof(text) - 1, &read, NULL) && read > 0)
+	{
+		char* line = text;
+		while (line && *line)
+		{
+			char* next = strchr(line, '\n');
+			if (next) *next++ = 0;
+			char* cr = strchr(line, '\r');
+			if (cr) *cr = 0;
+			if (strncmp(line, "dll=", 4) == 0 && line[4] != 0)
+			{
+				if (MultiByteToWideChar(CP_UTF8, 0, line + 4, -1, name, (int)chars) <= 0)
+					wcscpy_s(name, chars, L"league-skin-core.dll");
+				break;
+			}
+			line = next;
+		}
+	}
+	CloseHandle(file);
+}
 
 static void LoaderLog(const wchar_t* stage, DWORD code)
 {
@@ -47,13 +84,15 @@ static void LoaderInstall(void)
 	wchar_t* slash = wcsrchr(corePath, L'\\');
 	if (slash == NULL) { LoaderLog(L"module_path_invalid", 0); return; }
 	slash[1] = 0;
-	if (wcslen(corePath) + wcslen(LOADER_CORE_NAME) >= MAX_PATH) { LoaderLog(L"core_path_too_long", 0); return; }
-	wcscat_s(corePath, MAX_PATH, LOADER_CORE_NAME);
+	wchar_t coreName[260];
+	LoaderCoreName(coreName, 260);
+	if (wcslen(corePath) + wcslen(coreName) >= MAX_PATH) { LoaderLog(L"core_path_too_long", 0); return; }
+	wcscat_s(corePath, MAX_PATH, coreName);
 
 	g_core = LoadLibraryW(corePath);
 	if (g_core == NULL) { LoaderLog(L"core_load_failed", GetLastError()); return; }
 
-	HOOKPROC procedure = (HOOKPROC)GetProcAddress(g_core, LOADER_HOOK_EXPORT);
+	HOOKPROC procedure = (HOOKPROC)GetProcAddress(g_core, (LPCSTR)1);
 	if (procedure == NULL) { LoaderLog(L"core_export_missing", GetLastError()); return; }
 
 	g_hook = SetWindowsHookExW(WH_GETMESSAGE, procedure, g_core, g_attachThread);
