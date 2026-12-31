@@ -121,6 +121,8 @@ function submit(action) {
   const option = selection(action)
   if (!action.enabled || props.busy || (hasOptions(action) && !option)) return
   const warning = action.id === 'in.refresh' ? '读取时可能自动使用之前保存的预选。' :
+    action.id === 'in.enable' ? '近期检测封号严重，请关闭选人页解锁功能，尽量使用游戏外换肤模式。' :
+    action.id === 'file.enable' ? '近期检测封号严重，请关闭选人页解锁功能，在助手中应用皮肤。' :
     action.id === 'foreign.confirm' ? '此操作会修改外服游戏文件，可能需要重启客户端。请在对局结束后核对文件还原状态。' :
     /\.(?:enable|confirm)$/.test(action.id) ? '确认后电脑将直接执行。第三方换肤存在账号处罚风险。' : ''
   confirmControl(action, option, warning)

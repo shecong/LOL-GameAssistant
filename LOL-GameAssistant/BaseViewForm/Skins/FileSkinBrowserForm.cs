@@ -148,6 +148,7 @@ public sealed partial class FileSkinBrowserForm : UserControl, IThemeAware
             else if (_files.IsRunning) await StopRunningAsync();
             UpdateControls();
         };
+        SkinModeWarning.BindSwitch(_enabled, () => SkinModeWarning.Confirm(this, SkinEngineMode.File));
         _enabled.CheckedChanged += async (_, _) => { if (!_syncingEnabled) await ToggleEnabledAsync(_enabled.Checked); };
         _engines.Changed += EngineChanged;
         _save.Click += (_, _) => SavePreset();

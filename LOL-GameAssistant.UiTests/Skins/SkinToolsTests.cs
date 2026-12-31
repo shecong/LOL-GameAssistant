@@ -482,7 +482,11 @@ public sealed class SkinToolsTests
                 var settings = new Settings();
                 settings.Load().SkinCoreEnabled = true;
                 using var host = new Form { ClientSize = new Size(1500, 850), ShowInTaskbar = false };
-                using var page = new SkinToolsForm(core, settings, assets);
+                var prompts = new List<SkinEngineMode>();
+                using var page = new SkinToolsForm(core, settings, assets)
+                {
+                    ConfirmSkinRisk = mode => { prompts.Add(mode); return false; }
+                };
                 host.Controls.Add(page); host.Show();
                 page.OnGamePhaseChanged(true);
                 var poster = Descendants(page).OfType<AntdUI.Avatar>().Single(picture => picture.Name == "SkinPoster");
@@ -503,7 +507,11 @@ public sealed class SkinToolsTests
                 objectTab.PerformClick();
                 Assert.Equal(AntdUI.TTypeMini.Primary, objectTab.Type);
                 Assert.Equal(AntdUI.TTypeMini.Default, heroTab.Type);
+                Assert.Empty(prompts);
+                fileTab.PerformClick();
+                Assert.Equal(AntdUI.TTypeMini.Primary, fileTab.Type);
                 heroTab.PerformClick();
+                Assert.Empty(prompts);
                 Assert.True(selector.Visible);
                 Assert.Equal(AntdUI.TTypeMini.Primary, heroTab.Type);
                 var restore = (Task)typeof(SkinToolsForm).GetMethod("ChangeAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(page, [true])!;
@@ -858,6 +866,27 @@ public sealed class SkinToolsTests
                 Assert.Equal(savedSkin ? 1 : 0, settings.Load().RememberedHeroSkins.Count);
             });
 
+    [Fact]
+    public void SkinWarningOnlyConfirmsUserEnableClicks() => MatchListScrollingTests.OnUiThread(() =>
+    {
+        using var toggle = new AntdUI.Switch();
+        int prompts = 0;
+        SkinModeWarning.BindSwitch(toggle, () => ++prompts > 1);
+        void Click() => typeof(AntdUI.Switch).GetMethod("OnClick", System.Reflection.BindingFlags.Instance |
+            System.Reflection.BindingFlags.NonPublic)!.Invoke(toggle, [EventArgs.Empty]);
+
+        toggle.Checked = true;
+        Click();
+        Assert.False(toggle.Checked);
+        Assert.Equal(0, prompts);
+        Click();
+        Assert.False(toggle.Checked);
+        Assert.Equal(1, prompts);
+        Click();
+        Assert.True(toggle.Checked);
+        Assert.Equal(2, prompts);
+    });
+
     [Theory]
     [InlineData(SkinEngineMode.Memory)]
     [InlineData(SkinEngineMode.File)]
@@ -876,11 +905,20 @@ public sealed class SkinToolsTests
             settings.Load().SkinEngineMode = enabled ? requested : SkinEngineMode.None;
             return Task.CompletedTask;
         });
-        using var page = new SkinToolsForm(new Core(), settings, EmptySkinResources(), engines: engines);
+        var prompts = new List<SkinEngineMode>();
+        using var page = new SkinToolsForm(new Core(), settings, EmptySkinResources(), engines: engines)
+        {
+            ConfirmSkinRisk = requested => { prompts.Add(requested); return prompts.Count > 1; }
+        };
         Assert.True(page.ManagementEnabled);
+        SecondPhaseRegressionTests.Pump(page.SetManagementEnabledAsync(true, default));
         SecondPhaseRegressionTests.Pump(page.SetManagementEnabledAsync(false, default));
         Assert.False(page.ManagementEnabled);
+        Assert.Empty(prompts);
         SecondPhaseRegressionTests.Pump(page.SetManagementEnabledAsync(true, default));
+        Assert.False(page.ManagementEnabled);
+        SecondPhaseRegressionTests.Pump(page.SetManagementEnabledAsync(true, default));
+        Assert.Equal([mode, mode], prompts);
         Assert.True(page.ManagementEnabled);
         Assert.Equal([(mode, false), (mode, true)], calls);
     });

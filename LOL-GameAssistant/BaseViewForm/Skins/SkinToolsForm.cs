@@ -11,6 +11,8 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
     private readonly ISkinCoreService _core;
     private readonly IApplicationSettingsStore _settings;
     private readonly ISkinEngineCoordinator _skinEngines;
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    internal Func<SkinEngineMode, bool> ConfirmSkinRisk { get; init; }
     private bool _syncingEnabled;
     private readonly bool _inGameSkinSupported;
     private readonly AntdUI.Switch _enabled = new() { Name = "SkinCoreEnabled", Width = 52, Height = 30 };
@@ -101,6 +103,7 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
         DpiChangedAfterParent += (_, _) => PositionContent();
         buttons.SizeChanged += (_, _) => PositionContent();
         PositionContent();
+        ConfirmSkinRisk = mode => SkinModeWarning.Confirm(this, mode);
         BuildSkinNavigation(viewport);
         var initialSettings = settings.Load();
         InitializeSkinSort(initialSettings.SkinCommunitySortEnabled);
@@ -119,6 +122,7 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
         if (!_inGameSkinSupported) _status.Text = UiLanguage.T(WindowsInGameSkinSupport.UnsupportedMessage);
         _core.SetEnabled(_enabled.Checked);
         InitializeCameraAutomation();
+        SkinModeWarning.BindSwitch(_enabled, () => ConfirmSkinRisk(SkinEngineMode.Memory));
         _enabled.CheckedChanged += async (_, _) => { if (!_syncingEnabled) await ToggleEnabledAsync(); };
         _skinEngines.Changed += SkinEngineChanged;
         _search.TextChanged += (_, _) => FilterEntries();
@@ -189,8 +193,10 @@ public sealed partial class SkinToolsForm : UserControl, IThemeAware
 
     internal async Task SetManagementEnabledAsync(bool enabled, CancellationToken token)
     {
+        if (enabled && ManagementEnabled) return;
         RememberSkinMode(_settings.Load().SkinEngineMode);
         var mode = _lastManagedSkinMode ?? SkinEngineMode.Memory;
+        if (enabled && !ConfirmSkinRisk(mode)) return;
         if (mode == SkinEngineMode.File)
         {
             var browser = Controls.OfType<DeferredPageHost>()
